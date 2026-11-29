@@ -1,6 +1,7 @@
 import os
 import requests
 import xml.etree.ElementTree as ET
+from datetime import date
 from dotenv import load_dotenv
 from database import init_db, save_deals
 
@@ -37,14 +38,25 @@ def parse_real_estate_xml(xml_data):
         
     return parsed_list
 
-def fetch_real_estate_data():
+def recent_months(n=3, today=None):
+    """이번 달을 포함한 최근 n개월을 'YYYYMM' 문자열 목록으로 반환 (오래된 달부터)"""
+    today = today or date.today()
+    y, m = today.year, today.month
+    months = []
+    for _ in range(n):
+        months.append(f"{y}{m:02d}")
+        m -= 1
+        if m == 0:          # 1월에서 한 달 빼면 작년 12월
+            y, m = y - 1, 12
+    return months[::-1]
+
+def fetch_real_estate_data(deal_ymd):
     api_key = os.getenv("MOLIT_API_KEY")
     base_url = "http://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent"
     lawd_cd = "11110"   # 종로구
-    deal_ymd = "202610" # 2026년 10월
     num_of_rows = 1000  # 한 페이지당 요청 건수 (미지정 시 API 기본값 10건)
 
-    print("국토부 API 데이터 수집 및 파싱 시작...")
+    print(f"국토부 API 데이터 수집 및 파싱 시작... (계약월 {deal_ymd})")
 
     all_deals = []
     page = 1
@@ -83,8 +95,8 @@ def fetch_real_estate_data():
 
 if __name__ == "__main__":
     init_db()  # DB 및 테이블 초기화
-    deals = fetch_real_estate_data()
-    
-    if deals:
-        saved_count = save_deals(deals)
-        print(f"DB 저장 완료: 총 {saved_count}건이 rhc_database.db에 적재되었습니다.")
+    for deal_ymd in recent_months(3):
+        deals = fetch_real_estate_data(deal_ymd)
+        if deals:
+            saved_count = save_deals(deals)
+            print(f"[{deal_ymd}] DB 저장 완료: 신규 {saved_count}건이 rhc_database.db에 적재되었습니다.")
