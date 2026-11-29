@@ -177,6 +177,9 @@
     </section>
     <section>
       <h2>매물 B</h2>
+      <label>건물 검색<input class="search" id="qB" type="search" placeholder="건물명 입력" autocomplete="off"></label>
+      <p class="status" id="sB"></p>
+      <ul class="results" id="resB" hidden></ul>
       <label>이름<input class="name" id="nB" value="외곽 지역"></label>
       <label>보증금 (만원)<input id="dB" type="number" value="3000"></label>
       <label>보증금 대출 비율 (%)<input id="lB" type="number" value="50" min="0" max="100"></label>
@@ -480,6 +483,7 @@ document.querySelectorAll('input, select').forEach(el => {
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
 });
 setupSearch('A');
+setupSearch('B');
 render();
 </script>
 </body>
