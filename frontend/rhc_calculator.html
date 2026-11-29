@@ -6,7 +6,7 @@
     [1] HEAD   : 메타, 폰트, Chart.js 로드
     [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃 / 2-4 입력 / 2-5 카드·표·차트 / 2-6 건물 검색
     [3] HTML   : 3-1 제목 / 3-2 내 조건 / 3-3 매물 A·B / 3-4 기본비용 카드 / 3-5 RHC 카드 / 3-6 판정 / 3-7 차트·표
-    [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 계산 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 건물 검색 / 4-7 이벤트·시작
+    [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 계산 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 건물 검색 / 4-7 거래 불러오기 / 4-8 이벤트·시작
   단위: 금액은 모두 "만원/월", 시급은 내부적으로 "만원/시간"으로 계산합니다.
   실행: 파일을 브라우저로 열면 됩니다. (VS Code 의 Live Server 확장 추천)
 -->
@@ -223,7 +223,7 @@
     </section>
   </div>
 
-  <p class="note">시간 가치 = 적용 시급 × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득 ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액(보증금 × 대출 비율) × 연 금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 통근 시간은 입력값이고 외부 API(실거래가, 경로 탐색)는 연동하지 않았습니다.</p>
+  <p class="note">시간 가치 = 적용 시급 × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득 ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액(보증금 × 대출 비율) × 연 금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최신 거래 1건으로 채워지며, 직접 수정할 수 있습니다. 통근 시간은 입력값이고 경로 탐색 API는 연동하지 않았습니다.</p>
 </main>
 
 <!-- ═══════════════ [4] JS ═══════════════ -->
@@ -436,12 +436,45 @@ function setupSearch(p) {
     box.value = '';
     list.hidden = true;
     list.replaceChildren();
-    status.textContent = `선택: ${b.building_name} (${b.dong} ${b.jibun})`;
+    status.textContent = `선택: ${b.building_name} (${b.dong} ${b.jibun}) · 거래 불러오는 중…`;
     render();
+    fillFromDeals(p, b);
   }
 }
 
-/* ── 4-7 이벤트 · 시작 ──────────────────────────────── */
+/* ── 4-7 거래 불러오기 (/deals) → 보증금·월세 자동 입력 ── */
+// 규칙: 최신 거래 1건 (API 가 최신순으로 줌). 채운 뒤에도 사용자가 직접 수정할 수 있습니다.
+async function fillFromDeals(p, b) {
+  const status = $('s' + p);
+  const where = `${b.building_name} (${b.dong} ${b.jibun})`;
+  const params = new URLSearchParams({
+    region_code: b.region_code, dong: b.dong, jibun: b.jibun, building_name: b.building_name,
+  });
+  try {
+    const res = await fetch(`${API_BASE}/deals?${params}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const deals = await res.json();
+    if (picked[p] !== b) return;                      // 그 사이 다른 건물을 골랐으면 옛 결과는 버림
+    if (deals.length === 0) { status.textContent = `선택: ${where} · 거래 내역이 없어 값을 채우지 않았습니다.`; return; }
+
+    const d = deals[0];                               // 최신 거래
+    $('d' + p).value = d.deposit;                     // 단위: 만원 (DB 와 동일)
+    $('r' + p).value = d.monthly_rent;                // 전세는 0
+    syncLoan({ target: $('d' + p) });                 // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
+    render();
+
+    const area = Math.round(d.exclusive_area * 10) / 10;
+    status.textContent =
+      `선택: ${where} · 최근 거래 ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.deal_type}, `
+      + `전용 ${area}㎡, ${d.floor}층 기준 (거래 ${deals.length}건 중 최신) · 값은 직접 수정 가능`;
+  } catch (err) {
+    if (picked[p] !== b) return;
+    console.error('[RHC] /deals 요청 실패', err);
+    status.textContent = `선택: ${where} · 거래를 불러오지 못했습니다. 서버 상태를 확인하세요.`;
+  }
+}
+
+/* ── 4-8 이벤트 · 시작 ──────────────────────────────── */
 document.querySelectorAll('input, select').forEach(el => {
   if (el.classList.contains('search')) return;        // 검색칸은 계산과 무관하므로 제외 (setupSearch 가 따로 처리)
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
