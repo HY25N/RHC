@@ -253,10 +253,10 @@ function calcListing(p, days, hourly) {
 
 // 내 조건: 선택한 방식에 따라 입력칸 보이기/숨기기
 function renderIncomeUI(mode, hourly, days, hrs) {
-  // 1. 월급으로 계산일 때: 월 소득만 표시
+  // 1. 월급/시급 입력칸 전환. 하루 근무 시간은 두 방식 모두 시급 계산에 쓰이므로 항상 표시
   $('rowInc').hidden  = mode !== 'income';
   $('rowWage').hidden = mode !== 'wage';
-  $('rowHrs').hidden = mode !== 'wage';
+  $('rowHrs').hidden = false;
 
   // 2. 시급으로 계산일 때
   $('rowCalc').hidden = mode === 'income';
