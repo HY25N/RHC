@@ -4,9 +4,9 @@
   ─────────────────────────────────────────────
   파일 구성 (Ctrl+F 로 "[숫자]" 검색하면 바로 이동)
     [1] HEAD   : 메타, 폰트, Chart.js 로드
-    [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃 / 2-4 입력 / 2-5 카드·표·차트 / 2-6 건물 검색
+    [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃 / 2-4 입력 / 2-5 카드·표·차트 / 2-6 건물 검색 / 2-7 거래 목록
     [3] HTML   : 3-1 제목 / 3-2 내 조건 / 3-3 매물 A·B / 3-4 기본비용 카드 / 3-5 RHC 카드 / 3-6 판정 / 3-7 차트·표
-    [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 계산 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 건물 검색 / 4-7 거래 불러오기 / 4-8 이벤트·시작
+    [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 계산 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 건물 검색 / 4-7 거래 목록 / 4-8 이벤트·시작
   단위: 금액은 모두 "만원/월", 시급은 내부적으로 "만원/시간"으로 계산합니다.
   실행: 파일을 브라우저로 열면 됩니다. (VS Code 의 Live Server 확장 추천)
 -->
@@ -118,6 +118,16 @@
     .results li:hover, .results li:focus-visible { background: var(--bg); outline: none; }
     .results small { color: var(--mute); margin-left: 6px; }
     .status { color: var(--mute); font-size: 13px; margin: 0 0 8px; min-height: 1em; }
+    
+    /* ── 2-7 거래 목록 ────────────────────────────────── */
+    .deals { margin: 0 0 8px; }
+    .dealbox { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; margin-top: 4px; }
+    .dealbox table { font-size: 13px; }
+    .dealbox th, .dealbox td { padding: 5px 6px; }
+    .dealbox thead th { position: sticky; top: 0; background: var(--panel); }
+    .dealbox tbody tr { cursor: pointer; }
+    .dealbox tbody tr:hover { background: var(--bg); }
+    .dealbox tbody tr.on { background: var(--bg); font-weight: 700; }
   </style>
 </head>
 
@@ -164,6 +174,22 @@
       <label>건물 검색<input class="search" id="qA" type="search" placeholder="건물명 입력" autocomplete="off"></label>
       <p class="status" id="sA"></p>
       <ul class="results" id="resA" hidden></ul>
+      <div class="deals" id="dealsA" hidden>
+        <label>면적 (전용)<select id="areaA"></select></label>
+        <label>정렬<select id="sortA">
+          <option value="recent">최근 계약순</option>
+          <option value="depDesc">보증금 높은순</option>
+          <option value="depAsc">보증금 낮은순</option>
+          <option value="rentDesc">월세 높은순</option>
+          <option value="rentAsc">월세 낮은순</option>
+        </select></label>
+        <div class="dealbox">
+          <table>
+            <thead><tr><th>계약일</th><th>유형</th><th>보증금</th><th>월세</th><th>층</th></tr></thead>
+            <tbody id="dealRowsA"></tbody>
+          </table>
+        </div>
+      </div>
       <label>이름<input class="name" id="nA" value="직장 근처 역세권"></label>
       <label>보증금 (만원)<input id="dA" type="number" value="5000"></label>
       <label>보증금 대출 비율 (%)<input id="lA" type="number" value="50" min="0" max="100"></label>
@@ -180,6 +206,22 @@
       <label>건물 검색<input class="search" id="qB" type="search" placeholder="건물명 입력" autocomplete="off"></label>
       <p class="status" id="sB"></p>
       <ul class="results" id="resB" hidden></ul>
+      <div class="deals" id="dealsB" hidden>
+        <label>면적 (전용)<select id="areaB"></select></label>
+        <label>정렬<select id="sortB">
+          <option value="recent">최근 계약순</option>
+          <option value="depDesc">보증금 높은순</option>
+          <option value="depAsc">보증금 낮은순</option>
+          <option value="rentDesc">월세 높은순</option>
+          <option value="rentAsc">월세 낮은순</option>
+        </select></label>
+        <div class="dealbox">
+          <table>
+            <thead><tr><th>계약일</th><th>유형</th><th>보증금</th><th>월세</th><th>층</th></tr></thead>
+            <tbody id="dealRowsB"></tbody>
+          </table>
+        </div>
+      </div>
       <label>이름<input class="name" id="nB" value="외곽 지역"></label>
       <label>보증금 (만원)<input id="dB" type="number" value="3000"></label>
       <label>보증금 대출 비율 (%)<input id="lB" type="number" value="50" min="0" max="100"></label>
@@ -226,7 +268,7 @@
     </section>
   </div>
 
-  <p class="note">시간 가치 = 적용 시급 × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득 ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액(보증금 × 대출 비율) × 연 금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최신 거래 1건으로 채워지며, 직접 수정할 수 있습니다. 통근 시간은 입력값이고 경로 탐색 API는 연동하지 않았습니다.</p>
+  <p class="note">시간 가치 = 적용 시급 × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득 ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액(보증금 × 대출 비율) × 연 금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 통근 시간은 입력값이고 경로 탐색 API는 연동하지 않았습니다.</p>
 </main>
 
 <!-- ═══════════════ [4] JS ═══════════════ -->
@@ -445,11 +487,24 @@ function setupSearch(p) {
   }
 }
 
-/* ── 4-7 거래 불러오기 (/deals) → 보증금·월세 자동 입력 ── */
-// 규칙: 최신 거래 1건 (API 가 최신순으로 줌). 채운 뒤에도 사용자가 직접 수정할 수 있습니다.
+/* ── 4-7 거래 목록 (/deals) → 면적 선택 · 정렬 · 클릭해서 채우기 ── */
+const dealsOf  = { A: [], B: [] };                     // 고른 건물의 전체 거래 (API 가 최신순으로 줌)
+const usedDeal = { A: null, B: null };                 // 지금 보증금·월세에 채운 거래 (표에서 굵게 표시)
+const MAX_ROWS = 20;                                    // 면적마다 최근 계약 20건까지만 표시
+const areaKey  = d => Math.round(d.exclusive_area);     // 84.8 → 85 처럼 1㎡ 단위로 묶음
+const SORTS = {                                         // 정렬 규칙 (값이 같으면 최근 계약이 위로)
+  recent:   () => 0,
+  depDesc:  (x, y) => y.deposit - x.deposit,
+  depAsc:   (x, y) => x.deposit - y.deposit,
+  rentDesc: (x, y) => y.monthly_rent - x.monthly_rent,
+  rentAsc:  (x, y) => x.monthly_rent - y.monthly_rent,
+};
+
+// 건물을 고르면 거래를 불러와 면적 목록을 만들고, 최신 거래의 면적을 먼저 보여줌
 async function fillFromDeals(p, b) {
   const status = $('s' + p);
   const where = `${b.building_name} (${b.dong} ${b.jibun})`;
+  $('deals' + p).hidden = true;
   const params = new URLSearchParams({
     region_code: b.region_code, dong: b.dong, jibun: b.jibun, building_name: b.building_name,
   });
@@ -460,16 +515,19 @@ async function fillFromDeals(p, b) {
     if (picked[p] !== b) return;                      // 그 사이 다른 건물을 골랐으면 옛 결과는 버림
     if (deals.length === 0) { status.textContent = `선택: ${where} · 거래 내역이 없어 값을 채우지 않았습니다.`; return; }
 
-    const d = deals[0];                               // 최신 거래
-    $('d' + p).value = d.deposit;                     // 단위: 만원 (DB 와 동일)
-    $('r' + p).value = d.monthly_rent;                // 전세는 0
-    syncLoan({ target: $('d' + p) });                 // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
-    render();
-
-    const area = Math.round(d.exclusive_area * 10) / 10;
-    status.textContent =
-      `선택: ${where} · 최근 거래 ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.deal_type}, `
-      + `전용 ${area}㎡, ${d.floor}층 기준 (거래 ${deals.length}건 중 최신) · 값은 직접 수정 가능`;
+    dealsOf[p] = deals;
+    const count = {};                                  // 면적별 거래 건수
+    deals.forEach(d => { count[areaKey(d)] = (count[areaKey(d)] || 0) + 1; });
+    $('area' + p).replaceChildren(...Object.keys(count).map(Number).sort((x, y) => x - y).map(k => {
+      const opt = document.createElement('option');
+      opt.value = k;
+      opt.textContent = `${k}㎡ (${count[k]}건)`;
+      return opt;
+    }));
+    $('area' + p).value = areaKey(deals[0]);          // 최신 거래의 면적부터
+    $('sort' + p).value = 'recent';
+    $('deals' + p).hidden = false;
+    showDeals(p, true);
   } catch (err) {
     if (picked[p] !== b) return;
     console.error('[RHC] /deals 요청 실패', err);
@@ -477,13 +535,49 @@ async function fillFromDeals(p, b) {
   }
 }
 
+// 고른 면적의 최근 20건을 정렬해서 표로 그림. fillLatest 가 true 면 그중 최신 거래로 값을 채움
+function showDeals(p, fillLatest) {
+  const recent = dealsOf[p].filter(d => areaKey(d) === +$('area' + p).value).slice(0, MAX_ROWS);
+  if (fillLatest) applyDeal(p, recent[0]);
+  const rows = [...recent].sort(SORTS[$('sort' + p).value]);
+  $('dealRows' + p).replaceChildren(...rows.map(d => {
+    const tr = document.createElement('tr');
+    [`${d.deal_year}.${d.deal_month}.${d.deal_day}`, d.deal_type, fmt(d.deposit), fmt(d.monthly_rent), d.floor + '층']
+      .forEach(text => { const td = document.createElement('td'); td.textContent = text; tr.append(td); });
+    tr.classList.toggle('on', d === usedDeal[p]);
+    tr.title = '클릭하면 이 거래의 보증금·월세로 채웁니다';
+    tr.addEventListener('click', () => { applyDeal(p, d); showDeals(p, false); });
+    return tr;
+  }));
+}
+
+// 거래 1건의 보증금·월세를 입력칸에 채움 (단위: 만원, 전세는 월세 0)
+function applyDeal(p, d) {
+  usedDeal[p] = d;
+  $('d' + p).value = d.deposit;
+  $('r' + p).value = d.monthly_rent;
+  syncLoan({ target: $('d' + p) });                   // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
+  render();
+  $('s' + p).textContent =
+    `선택: ${picked[p].building_name} · ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.deal_type} 거래로 채움`
+    + ` · 표에서 다른 거래를 누르면 바뀌고, 값은 직접 수정할 수 있습니다`;
+}
+
+// 면적·정렬 선택칸 연결
+function setupDeals(p) {
+  $('area' + p).addEventListener('input', () => showDeals(p, true));   // 면적을 바꾸면 그 면적의 최신 거래로 채움
+  $('sort' + p).addEventListener('input', () => showDeals(p, false));  // 정렬만 바꾸면 값은 그대로
+}
+
 /* ── 4-8 이벤트 · 시작 ──────────────────────────────── */
 document.querySelectorAll('input, select').forEach(el => {
-  if (el.classList.contains('search')) return;        // 검색칸은 계산과 무관하므로 제외 (setupSearch 가 따로 처리)
+  if (el.classList.contains('search') || el.closest('.deals')) return;        // 검색칸, 거래 목록은 계산 입력이 아니므로 제외 (따로 처리)
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
 });
 setupSearch('A');
 setupSearch('B');
+setupDeals('A');
+setupDeals('B');
 render();
 </script>
 </body>
