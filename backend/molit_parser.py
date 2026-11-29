@@ -71,10 +71,25 @@ def fetch_real_estate_data(deal_ymd):
                 print(f"API 호출 실패 (상태 코드: {response.status_code})")
                 break
 
+            root = ET.fromstring(response.text)
+
+            # 공공데이터포털 게이트웨이 오류 (예: HTTP_ERROR 04, 인증키 오류 30 등)
+            err_msg = root.findtext(".//errMsg")
+            if err_msg:
+                reason = root.findtext(".//returnReasonCode", "?")
+                print(f"API 오류: {err_msg} (코드 {reason}) - {root.findtext('.//returnAuthMsg', '')}")
+                break
+
+            # 국토부 API 자체 오류 (정상 코드는 000 또는 00)
+            result_code = root.findtext(".//resultCode", "")
+            if result_code and result_code not in ("000", "00"):
+                print(f"API 오류: {root.findtext('.//resultMsg', '')} (resultCode {result_code})")
+                break
+
             all_deals.extend(parse_real_estate_xml(response.text))
 
             # 전체 건수(totalCount)만큼 가져왔으면 종료
-            total_count = int(ET.fromstring(response.text).findtext(".//totalCount", "0"))
+            total_count = int(root.findtext(".//totalCount", "0"))
             if page * num_of_rows >= total_count:
                 break
             page += 1
