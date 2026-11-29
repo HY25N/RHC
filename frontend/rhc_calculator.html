@@ -4,9 +4,9 @@
   ─────────────────────────────────────────────
   파일 구성 (Ctrl+F 로 "[숫자]" 검색하면 바로 이동)
     [1] HEAD   : 메타, 폰트, Chart.js 로드
-    [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃 / 2-4 입력 / 2-5 카드·표·차트
+    [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃 / 2-4 입력 / 2-5 카드·표·차트 / 2-6 건물 검색
     [3] HTML   : 3-1 제목 / 3-2 내 조건 / 3-3 매물 A·B / 3-4 기본비용 카드 / 3-5 RHC 카드 / 3-6 판정 / 3-7 차트·표
-    [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 계산 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 이벤트·시작
+    [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 계산 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 건물 검색 / 4-7 이벤트·시작
   단위: 금액은 모두 "만원/월", 시급은 내부적으로 "만원/시간"으로 계산합니다.
   실행: 파일을 브라우저로 열면 됩니다. (VS Code 의 Live Server 확장 추천)
 -->
@@ -108,6 +108,16 @@
     th { color: var(--mute); font-weight: 500; }
     tr.total td { font-weight: 700; border-bottom: 0; }
     .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+
+    /* ── 2-6 건물 검색 ────────────────────────────────── */
+    input.search { width: 150px; text-align: left; }
+    .results { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow-y: auto;
+               border: 1px solid var(--line); border-radius: 6px; }
+    .results li { padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px; }
+    .results li:last-child { border-bottom: 0; }
+    .results li:hover, .results li:focus-visible { background: var(--bg); outline: none; }
+    .results small { color: var(--mute); margin-left: 6px; }
+    .status { color: var(--mute); font-size: 13px; margin: 0 0 8px; min-height: 1em; }
   </style>
 </head>
 
@@ -151,6 +161,9 @@
          r 월세 · m 관리비 · u 공과금 · t 편도통근(분) · f 월교통비 -->
     <section>
       <h2>매물 A</h2>
+      <label>건물 검색<input class="search" id="qA" type="search" placeholder="건물명 입력" autocomplete="off"></label>
+      <p class="status" id="sA"></p>
+      <ul class="results" id="resA" hidden></ul>
       <label>이름<input class="name" id="nA" value="직장 근처 역세권"></label>
       <label>보증금 (만원)<input id="dA" type="number" value="5000"></label>
       <label>보증금 대출 비율 (%)<input id="lA" type="number" value="50" min="0" max="100"></label>
@@ -219,6 +232,8 @@
 const LABELS = ['월세', '관리비', '공과금', '보증금 대출 이자', '통근 기회비용']; // 표·차트 항목 순서
 const COLOR_VARS = ['--c1', '--c2', '--c3', '--c5', '--c4'];                      // LABELS 와 같은 순서
 let chart;                                                                          // Chart.js 인스턴스
+const API_BASE = 'http://127.0.0.1:8000';                                           // 백엔드 주소 (backend 폴더에서 uvicorn api:app)
+const picked = { A: null, B: null };                                                // 검색에서 고른 건물 (다음 단계에서 /deals 조회에 사용)
 
 /* ── 4-2 유틸 ───────────────────────────────────────── */
 const $   = id => document.getElementById(id);
@@ -368,10 +383,70 @@ function syncLoan(e) {
     $('l' + p).value = +(Math.min(num('a' + p), deposit) / deposit * 100).toFixed(1);
 }
 
-/* ── 4-6 이벤트 · 시작 ──────────────────────────────── */
-document.querySelectorAll('input, select').forEach(el =>
-  el.addEventListener('input', ev => { syncLoan(ev); render(); })
-);
+/* ── 4-6 건물 검색 (/buildings) ──────────────────────── */
+// 검색어를 치고 잠깐 멈추면 백엔드에 건물 목록을 요청합니다. p 는 'A' 또는 'B'
+function setupSearch(p) {
+  const box = $('q' + p), list = $('res' + p), status = $('s' + p);
+  let timer, lastQuery = '';
+
+  box.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => searchBuildings(box.value.trim()), 300);   // 0.3초 동안 입력이 없을 때만 요청
+  });
+
+  async function searchBuildings(q) {
+    lastQuery = q;
+    list.hidden = true;
+    list.replaceChildren();
+    if (!q) { status.textContent = ''; return; }
+    status.textContent = '검색 중…';
+    try {
+      const res = await fetch(`${API_BASE}/buildings?q=${encodeURIComponent(q)}`);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const rows = await res.json();
+      if (q !== lastQuery) return;                    // 그 사이 검색어가 바뀌었으면 옛 결과는 버림
+      showResults(rows);
+    } catch (err) {
+      if (q !== lastQuery) return;
+      console.error('[RHC] /buildings 요청 실패', err);
+      status.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
+    }
+  }
+
+  function showResults(rows) {
+    if (rows.length === 0) { status.textContent = '검색 결과가 없습니다.'; return; }
+    status.textContent = `${rows.length}건${rows.length === 50 ? ' (최대 50건까지만 표시)' : ''} · 클릭해서 선택`;
+    rows.forEach(b => {
+      const li = document.createElement('li');
+      li.tabIndex = 0;
+      li.textContent = b.building_name;               // textContent 사용: 건물명에 특수문자가 있어도 안전
+      const small = document.createElement('small');
+      small.textContent = `${b.dong} ${b.jibun} · 거래 ${b.deal_count}건`;
+      li.append(small);
+      li.addEventListener('click', () => choose(b));
+      li.addEventListener('keydown', e => { if (e.key === 'Enter') choose(b); });
+      list.append(li);
+    });
+    list.hidden = false;
+  }
+
+  function choose(b) {
+    picked[p] = b;
+    $('n' + p).value = b.building_name;
+    box.value = '';
+    list.hidden = true;
+    list.replaceChildren();
+    status.textContent = `선택: ${b.building_name} (${b.dong} ${b.jibun})`;
+    render();
+  }
+}
+
+/* ── 4-7 이벤트 · 시작 ──────────────────────────────── */
+document.querySelectorAll('input, select').forEach(el => {
+  if (el.classList.contains('search')) return;        // 검색칸은 계산과 무관하므로 제외 (setupSearch 가 따로 처리)
+  el.addEventListener('input', ev => { syncLoan(ev); render(); });
+});
+setupSearch('A');
 render();
 </script>
 </body>
