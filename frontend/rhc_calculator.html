@@ -349,10 +349,12 @@ function renderVerdict(A, B, hourly) {
   const aWin = A.total <= B.total;
   const win = aWin ? A : B, lose = aWin ? B : A;
   const diff = lose.total - win.total;
+  const who = aWin ? 'A' : 'B';
+  const label = win.name === `매물 ${who}` ? win.name : `매물 ${who}(${win.name})`;   // 같은 건물끼리 비교해도 어느 쪽인지 보이게
   const sticker = A.base - B.base;   // 기본 비용만 비교했을 때 A - B
   $('verdict').textContent = diff < 0.05
     ? '두 매물의 실질 주거비가 거의 같습니다.'
-    : `'${win.name}'이(가) 월 ${fmt(diff)}만원 유리합니다.`;
+    : `${label}가 월 ${fmt(diff)}만원 유리합니다.`;
   const kept = (sticker <= 0) === aWin || Math.abs(sticker) < 0.05;   // 기본 비용 순위와 RHC 순위가 같은지
   $('detail').textContent =
     `연간 차이 ${fmt(diff * 12)}만원. 월세·관리비·공과금만 비교하면 A가 B보다 월 ${fmt(Math.abs(sticker))}만원 ${sticker > 0 ? '비싸' : '저렴'}지만, `
