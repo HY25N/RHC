@@ -59,6 +59,7 @@ def fetch_real_estate_data(deal_ymd):
 
     all_deals = []
     page = 1
+    failed = False      # 호출 중 오류가 났는지 (마지막 안내 문구를 다르게 출력)
     
     try:
         while True:
@@ -68,6 +69,7 @@ def fetch_real_estate_data(deal_ymd):
         
             if response.status_code != 200:
                 print(f"API 호출 실패 (상태 코드: {response.status_code})")
+                failed = True
                 break
 
             root = ET.fromstring(response.text)
@@ -77,12 +79,14 @@ def fetch_real_estate_data(deal_ymd):
             if err_msg:
                 reason = root.findtext(".//returnReasonCode", "?")
                 print(f"API 오류: {err_msg} (코드 {reason}) - {root.findtext('.//returnAuthMsg', '')}")
+                failed = True
                 break
 
             # 국토부 API 자체 오류 (정상 코드는 000 또는 00)
             result_code = root.findtext(".//resultCode", "")
             if result_code and result_code not in ("000", "00"):
                 print(f"API 오류: {root.findtext('.//resultMsg', '')} (resultCode {result_code})")
+                failed = True
                 break
 
             all_deals.extend(parse_real_estate_xml(response.text))
@@ -93,7 +97,10 @@ def fetch_real_estate_data(deal_ymd):
                 break
             page += 1
 
-        print(f"총 {len(all_deals)}건의 거래 데이터를 성공적으로 파싱했습니다.\n")
+        if failed:
+            print(f"수집 중단: 오류 전까지 {len(all_deals)}건만 가져왔습니다.\n")
+        else:
+            print(f"총 {len(all_deals)}건의 거래 데이터를 성공적으로 파싱했습니다.\n")
             
         for i, data in enumerate(all_deals[:3], 1):
             print(f"[{i}] {data['building_name']} ({data['dong']})")
