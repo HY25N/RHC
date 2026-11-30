@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<!--
+  RHC · 실질 주거비 계산기 (단일 파일 버전)
+  ─────────────────────────────────────────────
+  파일 구성 (Ctrl+F 로 "[숫자]" 검색하면 바로 이동)
+    [1] HEAD   : 메타, 폰트, Chart.js 로드
+    [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃 / 2-4 입력 / 2-5 카드·표·차트 / 2-6 건물 검색 / 2-7 거래 목록
+    [3] HTML   : 3-1 제목 / 3-2 내 조건 / 3-3 매물 A·B / 3-4 기본비용 카드 / 3-5 RHC 카드 / 3-6 판정 / 3-7 차트·표
+    [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 계산 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 건물 검색 / 4-7 거래 목록 / 4-8 이벤트·시작
+  단위: 금액은 모두 "만원/월", 시급은 내부적으로 "만원/시간"으로 계산합니다.
+  실행: 파일을 브라우저로 열면 됩니다. (VS Code 의 Live Server 확장 추천)
+-->
+<html lang="ko">
+
+<!-- ═══════════════ [1] HEAD ═══════════════ -->
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>RHC · 실질 주거비 계산기</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+  <!-- ═══════════════ [2] CSS ═══════════════ -->
+  <style>
+    /* ── 2-1 색상 토큰 (라이트 / 다크) ─────────────────── */
+    :root {
+      --bg: #f3f6f8;      /* 페이지 배경 */
+      --panel: #ffffff;   /* 카드 배경 */
+      --ink: #14212b;     /* 본문 글자 */
+      --mute: #5d6b76;    /* 보조 글자 */
+      --line: #d8e0e6;    /* 테두리 */
+      --ok: #1f7a5a;      /* 유리한 쪽 강조 */
+      /* 차트 5개 항목 색: 월세 / 관리비 / 공과금 / 대출이자 / 통근비용 */
+      --c1: #1d4e89;
+      --c2: #5b8fb9;
+      --c3: #d9a441;
+      --c5: #7a5aa6;
+      --c4: #c8503c;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f171d; --panel: #17222b; --ink: #e8eef2; --mute: #9aa8b3; --line: #2a3945; --ok: #4cc79b;
+        --c1: #6ea8e6; --c2: #4a7ba3; --c3: #e0b25a; --c5: #a58bd6; --c4: #e57a67;
+      }
+    }
+
+    /* ── 2-2 기본 ─────────────────────────────────────── */
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 400 15px/1.6 "IBM Plex Sans KR", system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    }
+    main { max-width: 1040px; margin: 0 auto; padding: 28px 18px 56px; }
+    h1 { font-size: 28px; line-height: 1.3; margin: 0 0 8px; font-weight: 700; }
+    h2 { font-size: 16px; margin: 0 0 12px; font-weight: 700; }
+    .sub  { color: var(--mute); margin: 0 0 24px; white-space: nowrap; overflow-x: auto; }
+    .note { color: var(--mute); font-size: 13px; margin: 16px 0 0; }
+    .formula {
+      background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c1);
+      border-radius: 6px; padding: 12px 16px; margin-bottom: 22px;
+      overflow-x: auto; white-space: nowrap; font-weight: 500;
+    }
+
+    /* ── 2-3 레이아웃 ─────────────────────────────────── */
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .full { grid-column: 1 / -1; }
+    section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+    @media (max-width: 720px) {
+      .grid { grid-template-columns: 1fr; }
+      h1 { font-size: 23px; }
+    }
+
+    /* ── 2-4 입력창 ───────────────────────────────────── */
+    label {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 10px; margin: 8px 0; color: var(--mute); font-size: 14px;
+    }
+    input, select {
+      width: 120px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px;
+      background: var(--bg); color: var(--ink); font: inherit; text-align: right;
+    }
+    input:focus-visible, select:focus-visible { outline: 2px solid var(--c1); outline-offset: 1px; }
+    input.name   { width: 150px; text-align: left; }
+    select#mode  { width: 190px; text-align: center; text-align-last:center;}
+    select#mode option {text-align:center;}
+    input.readonly { background: transparent; border-style: dashed; }
+
+    /* ── 2-5 카드 · 판정 · 차트 · 표 ──────────────────── */
+    .kpi { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+    .kpi div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
+    .kpi b { display: block; font-size: 30px; line-height: 1.2; }
+    .kpi span { color: var(--mute); font-size: 13px; }
+    .kpi .base { display: block; color: var(--ink); font-weight: 500; font-size: 14px; margin: 4px 0 2px; }
+    .win { border-color: var(--ok) !important; }
+    .win b { color: var(--ok); }
+
+    #verdict { font-size: 17px; font-weight: 700; margin: 0 0 4px; }
+    #detail  { color: var(--mute); margin: 0; }
+
+    .chartbox { position: relative; height: 260px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    th { color: var(--mute); font-weight: 500; }
+    tr.total td { font-weight: 700; border-bottom: 0; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+
+    /* ── 2-6 건물 검색 ────────────────────────────────── */
+    input.search { width: 150px; text-align: left; }
+    .results { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow-y: auto;
+               border: 1px solid var(--line); border-radius: 6px; }
+    .results li { padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px; }
+    .results li:last-child { border-bottom: 0; }
+    .results li:hover, .results li:focus-visible { background: var(--bg); outline: none; }
+    .results small { color: var(--mute); margin-left: 6px; }
+    .status { color: var(--mute); font-size: 13px; margin: 0 0 8px; min-height: 1em; }
+    
+    /* ── 2-7 거래 목록 ────────────────────────────────── */
+    .deals { margin: 0 0 8px; }
+    .dealbox { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; margin-top: 4px; }
+    .dealbox table { font-size: 13px; }
+    .dealbox th, .dealbox td { padding: 5px 6px; }
+    .dealbox thead th { position: sticky; top: 0; background: var(--panel); }
+    .dealbox tbody tr { cursor: pointer; }
+    .dealbox tbody tr:hover { background: var(--bg); }
+    .dealbox tbody tr.on { background: var(--bg); font-weight: 700; }
+  </style>
+</head>
+
+<!-- ═══════════════ [3] HTML ═══════════════ -->
+<body>
+<main>
+
+  <!-- 3-1 제목 · 공식 -->
+  <h1>RHC · 실질 주거비 계산기</h1>
+  <p class="sub">월세와 관리비만 비교하면 보이지 않는 비용이 있습니다. 출퇴근에 쓰는 시간을 내 시급으로 바꿔 주거비에 더해, 두 매물의 진짜 월 부담을 비교합니다.</p>
+  <div class="formula">RHC = 월세 + 관리비 + 공과금 + 보증금 대출 이자 + 통근 기회비용 (시간 가치 + 교통비)</div>
+
+  <div class="grid">
+
+    <!-- 3-2 내 조건 -->
+    <section class="full">
+      <h2>내 조건</h2>
+      <div class="grid">
+        <div>
+          <label id="rowInc">월 소득 (만원)<input id="inc" type="number" value="1000" min="0"></label>
+          <label id="rowWage" hidden>시급 (원)<input id="wage" type="number" value="12000" min="0" step="100"></label>
+          <label id="rowHrs">하루 근무 시간 (시간)<input id="hrs" type="number" value="8" min="1" step="0.5"></label>
+          <label>월 근무일 (일)<input id="days" type="number" value="22" min="1"></label>
+        </div>
+        <div>
+          <label>소득 입력 방식
+            <select id="mode">
+              <option value="income">월급으로 계산</option>
+              <option value="wage">시급으로 계산</option>
+            </select>
+          </label>
+          <label id="rowCalc" hidden>월 소득 (만원, 자동 계산)<input id="incCalc" class="readonly" readonly tabindex="-1"></label>
+          <p class="note" id="hv" style="margin:8px 0 0;text-align:right"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-3 매물 A / B
+         입력칸 id 규칙: 접두어 + A 또는 B
+         n 이름 · d 보증금 · l 대출비율 · a 대출금액 · y 대출금리
+         r 월세 · m 관리비 · u 공과금 · t 편도통근(분) · f 월교통비 -->
+    <section>
+      <h2>매물 A</h2>
+      <label>건물 검색<input class="search" id="qA" type="search" placeholder="건물명 입력" autocomplete="off"></label>
+      <p class="status" id="sA"></p>
+      <ul class="results" id="resA" hidden></ul>
+      <div class="deals" id="dealsA" hidden>
+        <label>면적 (전용)<select id="areaA"></select></label>
+        <label>정렬<select id="sortA">
+          <option value="recent">최근 계약순</option>
+          <option value="depDesc">보증금 높은순</option>
+          <option value="depAsc">보증금 낮은순</option>
+          <option value="rentDesc">월세 높은순</option>
+          <option value="rentAsc">월세 낮은순</option>
+        </select></label>
+        <div class="dealbox">
+          <table>
+            <thead><tr><th>계약일</th><th>유형</th><th>보증금</th><th>월세</th><th>층</th></tr></thead>
+            <tbody id="dealRowsA"></tbody>
+          </table>
+        </div>
+      </div>
+      <label>이름<input class="name" id="nA" value="직장 근처 역세권"></label>
+      <label>보증금 (만원)<input id="dA" type="number" value="5000"></label>
+      <label>보증금 대출 비율 (%)<input id="lA" type="number" value="50" min="0" max="100"></label>
+      <label>대출 금액 (만원)<input id="aA" type="number" value="2500" min="0"></label>
+      <label>대출 금리 (%)<input id="yA" type="number" value="3.5" step="0.1" min="0"></label>
+      <label>월세 (만원)<input id="rA" type="number" value="80"></label>
+      <label>관리비 (만원)<input id="mA" type="number" value="10"></label>
+      <label>공과금 (만원)<input id="uA" type="number" value="12" step="0.5"></label>
+      <label>편도 통근 (분)<input id="tA" type="number" value="15"></label>
+      <label>월 교통비 (만원)<input id="fA" type="number" value="0" step="0.5"></label>
+    </section>
+    <section>
+      <h2>매물 B</h2>
+      <label>건물 검색<input class="search" id="qB" type="search" placeholder="건물명 입력" autocomplete="off"></label>
+      <p class="status" id="sB"></p>
+      <ul class="results" id="resB" hidden></ul>
+      <div class="deals" id="dealsB" hidden>
+        <label>면적 (전용)<select id="areaB"></select></label>
+        <label>정렬<select id="sortB">
+          <option value="recent">최근 계약순</option>
+          <option value="depDesc">보증금 높은순</option>
+          <option value="depAsc">보증금 낮은순</option>
+          <option value="rentDesc">월세 높은순</option>
+          <option value="rentAsc">월세 낮은순</option>
+        </select></label>
+        <div class="dealbox">
+          <table>
+            <thead><tr><th>계약일</th><th>유형</th><th>보증금</th><th>월세</th><th>층</th></tr></thead>
+            <tbody id="dealRowsB"></tbody>
+          </table>
+        </div>
+      </div>
+      <label>이름<input class="name" id="nB" value="외곽 지역"></label>
+      <label>보증금 (만원)<input id="dB" type="number" value="3000"></label>
+      <label>보증금 대출 비율 (%)<input id="lB" type="number" value="50" min="0" max="100"></label>
+      <label>대출 금액 (만원)<input id="aB" type="number" value="1500" min="0"></label>
+      <label>대출 금리 (%)<input id="yB" type="number" value="3.5" step="0.1" min="0"></label>
+      <label>월세 (만원)<input id="rB" type="number" value="50"></label>
+      <label>관리비 (만원)<input id="mB" type="number" value="7"></label>
+      <label>공과금 (만원)<input id="uB" type="number" value="10" step="0.5"></label>
+      <label>편도 통근 (분)<input id="tB" type="number" value="70"></label>
+      <label>월 교통비 (만원)<input id="fB" type="number" value="6.5" step="0.5"></label>
+    </section>
+  </div>
+
+  <!-- 3-4 기본 비용 카드 (월세+관리비+공과금, 월 대출 이자) -->
+  <div class="kpi" style="margin-top:16px">
+    <div><span id="bAn"></span><b id="kAb"></b><span>기본 월세+관리비+공과금</span><span class="base" id="iA"></span></div>
+    <div><span id="bBn"></span><b id="kBb"></b><span>기본 월세+관리비+공과금</span><span class="base" id="iB"></span></div>
+  </div>
+
+  <!-- 3-5 월 실질 주거비(RHC) 카드 -->
+  <div class="kpi">
+    <div id="kA"><span id="kAn"></span><b id="kAv"></b><span>월 실질 주거비</span></div>
+    <div id="kB"><span id="kBn"></span><b id="kBv"></b><span>월 실질 주거비</span></div>
+  </div>
+
+  <!-- 3-6 판정 문구 -->
+  <section style="margin-bottom:16px">
+    <p id="verdict"></p>
+    <p id="detail"></p>
+  </section>
+
+  <!-- 3-7 차트 · 표 -->
+  <div class="grid">
+    <section>
+      <h2>비용 구성</h2>
+      <div class="chartbox"><canvas id="chart" role="img" aria-label="매물별 실질 주거비 구성 누적 막대 그래프"></canvas></div>
+    </section>
+    <section>
+      <h2>항목별 내역 (만원/월)</h2>
+      <table>
+        <thead><tr><th>항목</th><th id="thA"></th><th id="thB"></th></tr></thead>
+        <tbody id="tb"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <p class="note">시간 가치 = 적용 시급 × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득 ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액(보증금 × 대출 비율) × 연 금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 통근 시간은 입력값이고 경로 탐색 API는 연동하지 않았습니다.</p>
+</main>
+
+<!-- ═══════════════ [4] JS ═══════════════ -->
+<script>
+/* ── 4-1 설정값 ─────────────────────────────────────── */
+const LABELS = ['월세', '관리비', '공과금', '보증금 대출 이자', '통근 기회비용']; // 표·차트 항목 순서
+const COLOR_VARS = ['--c1', '--c2', '--c3', '--c5', '--c4'];                      // LABELS 와 같은 순서
+let chart;                                                                          // Chart.js 인스턴스
+const API_BASE = 'http://127.0.0.1:8000';                                           // 백엔드 주소 (backend 폴더에서 uvicorn api:app)
+const picked = { A: null, B: null };                                                // 검색에서 고른 건물 (다음 단계에서 /deals 조회에 사용)
+
+/* ── 4-2 유틸 ───────────────────────────────────────── */
+const $   = id => document.getElementById(id);
+const num = id => parseFloat($(id).value) || 0;
+const fmt = n  => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
+const cssVar = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+/* ── 4-3 계산 ───────────────────────────────────────── */
+
+// 적용 시급(만원/시간): 월급 / 시급 두 가지 방식
+function getHourly(mode, days, hrs) {
+  if (mode === 'wage') return num('wage') / 10000;
+  return hrs * days > 0 ? num('inc') / (hrs * days) : 0;   // 월급 ÷ 월 근무시간
+}
+
+// 매물 하나의 RHC 계산. p 는 'A' 또는 'B'
+function calcListing(p, days, hourly) {
+  const rent = num('r' + p), mgmt = num('m' + p), util = num('u' + p);
+  const interest = Math.min(num('a' + p), num('d' + p)) * num('y' + p) / 100 / 12;  // 월 대출 이자
+  const commuteHours = num('t' + p) * 2 / 60 * days;                                // 월 통근 시간(왕복)
+  const commute = commuteHours * hourly + num('f' + p);                             // 시간 가치 + 교통비
+  return {
+    name: $('n' + p).value || ('매물 ' + p),
+    vals: [rent, mgmt, util, interest, commute],   // LABELS 순서와 동일
+    base: rent + mgmt + util,                       // 기본 비용(월세+관리비+공과금)
+    total: rent + mgmt + util + interest + commute, // RHC
+    commuteHours,
+  };
+}
+
+/* ── 4-4 화면 갱신 ──────────────────────────────────── */
+
+// 내 조건: 선택한 방식에 따라 입력칸 보이기/숨기기
+function renderIncomeUI(mode, hourly, days, hrs) {
+  // 1. 월급/시급 입력칸 전환. 하루 근무 시간은 두 방식 모두 시급 계산에 쓰이므로 항상 표시
+  $('rowInc').hidden  = mode !== 'income';
+  $('rowWage').hidden = mode !== 'wage';
+  $('rowHrs').hidden = false;
+
+  // 2. 시급으로 계산일 때
+  $('rowCalc').hidden = mode === 'income';
+  $('incCalc').value  = fmt(hourly * hrs * days);   // 시급×시간×일수 = 월 소득
+  
+  // 3. 적용 시급 안내 문구 (월급으로 계산일 때는 숨김, 시급일 때만 표시)
+  if (mode == 'income') {
+    $('hv').textContent = '';
+  } else {
+    $('hv').textContent = '적용 시급 ' + Math.round(hourly * 10000).toLocaleString('ko-KR') + '원';
+  }
+}
+
+// 카드 4개 (기본 비용 / RHC) + 유리한 쪽 강조
+function renderCards(A, B) {
+  $('bAn').textContent = $('kAn').textContent = A.name;
+  $('bBn').textContent = $('kBn').textContent = B.name;
+  $('kAb').textContent = fmt(A.base) + '만원';
+  $('kBb').textContent = fmt(B.base) + '만원';
+  $('iA').textContent  = '월 대출 이자 ' + fmt(A.vals[3]) + '만원';
+  $('iB').textContent  = '월 대출 이자 ' + fmt(B.vals[3]) + '만원';
+  $('kAv').textContent = fmt(A.total) + '만원';
+  $('kBv').textContent = fmt(B.total) + '만원';
+  $('kA').classList.toggle('win', A.total <= B.total);
+  $('kB').classList.toggle('win', A.total >  B.total);
+}
+
+// 판정 문구
+function renderVerdict(A, B, hourly) {
+  const aWin = A.total <= B.total;
+  const win = aWin ? A : B, lose = aWin ? B : A;
+  const diff = lose.total - win.total;
+  const who = aWin ? 'A' : 'B';
+  const label = win.name === `매물 ${who}` ? win.name : `매물 ${who}(${win.name})`;   // 같은 건물끼리 비교해도 어느 쪽인지 보이게
+  const sticker = A.base - B.base;   // 기본 비용만 비교했을 때 A - B
+  $('verdict').textContent = diff < 0.05
+    ? '두 매물의 실질 주거비가 거의 같습니다.'
+    : `${label}가 월 ${fmt(diff)}만원 유리합니다.`;
+  const kept = (sticker <= 0) === aWin || Math.abs(sticker) < 0.05;   // 기본 비용 순위와 RHC 순위가 같은지
+  $('detail').textContent =
+    `연간 차이 ${fmt(diff * 12)}만원. 월세·관리비·공과금만 비교하면 A가 B보다 월 ${fmt(Math.abs(sticker))}만원 ${sticker > 0 ? '비싸' : '저렴'}지만, `
+    + `통근 시간 가치(내 시급 ${fmt(hourly * 10000)}원)까지 더하면 결과가 ${kept ? '유지됩니다' : '뒤집힙니다'}.`;
+}
+
+// 항목별 표
+function renderTable(A, B, cols) {
+  $('thA').textContent = A.name;
+  $('thB').textContent = B.name;
+  $('tb').innerHTML =
+    LABELS.map((label, i) =>
+      `<tr><td><span class="dot" style="background:${cols[i]}"></span>${label}</td><td>${fmt(A.vals[i])}</td><td>${fmt(B.vals[i])}</td></tr>`
+    ).join('')
+    + `<tr class="total"><td>RHC 합계</td><td>${fmt(A.total)}</td><td>${fmt(B.total)}</td></tr>`
+    + `<tr><td>월 통근 시간</td><td>${fmt(A.commuteHours)}h</td><td>${fmt(B.commuteHours)}h</td></tr>`;
+}
+
+// 누적 막대 차트 (처음엔 생성, 이후엔 데이터만 교체)
+function renderChart(A, B, cols) {
+  const data = {
+    labels: [A.name, B.name],
+    datasets: LABELS.map((label, i) => ({ label, data: [A.vals[i], B.vals[i]], backgroundColor: cols[i] })),
+  };
+  const tick = cssVar('--mute'), grid = cssVar('--line');
+  if (chart) {
+    chart.data = data;
+    chart.options.scales.x.ticks.color = tick;
+    chart.options.scales.y.ticks.color = tick;
+    chart.options.plugins.legend.labels.color = tick;
+    chart.update();
+    return;
+  }
+  chart = new Chart($('chart'), {
+    type: 'bar',
+    data,
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
+      scales: {
+        x: { stacked: true, ticks: { color: tick }, grid: { color: grid }, title: { display: true, text: '만원/월', color: tick } },
+        y: { stacked: true, ticks: { color: tick }, grid: { display: false } },
+      },
+      plugins: {
+        legend: { position: 'bottom', labels: { color: tick } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt(c.parsed.x)}만원` } },
+      },
+    },
+  });
+}
+
+// 전체 다시 그리기
+function render() {
+  const days = num('days'), hrs = num('hrs'), mode = $('mode').value;
+  const hourly = getHourly(mode, days, hrs);
+  const A = calcListing('A', days, hourly), B = calcListing('B', days, hourly);
+  const cols = COLOR_VARS.map(cssVar);
+  renderIncomeUI(mode, hourly, days, hrs);
+  renderCards(A, B);
+  renderVerdict(A, B, hourly);
+  renderTable(A, B, cols);
+  renderChart(A, B, cols);
+}
+
+/* ── 4-5 입력 동기화: 대출 비율 ↔ 대출 금액 ─────────── */
+// 비율이나 보증금을 바꾸면 금액이 자동 산정, 금액을 바꾸면 비율이 역산됩니다.
+function syncLoan(e) {
+  const id = e.target.id;
+  if (id.length !== 2) return;                 // 'dA','lA','aA' 같은 매물 입력칸만 대상
+  const kind = id[0], p = id[1], deposit = num('d' + p);
+  if (kind === 'l' || kind === 'd')
+    $('a' + p).value = +(deposit * Math.min(100, num('l' + p)) / 100).toFixed(1);
+  else if (kind === 'a' && deposit > 0)
+    $('l' + p).value = +(Math.min(num('a' + p), deposit) / deposit * 100).toFixed(1);
+}
+
+/* ── 4-6 건물 검색 (/buildings) ──────────────────────── */
+// 검색어를 치고 잠깐 멈추면 백엔드에 건물 목록을 요청합니다. p 는 'A' 또는 'B'
+function setupSearch(p) {
+  const box = $('q' + p), list = $('res' + p), status = $('s' + p);
+  let timer, lastQuery = '';
+
+  box.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => searchBuildings(box.value.trim()), 300);   // 0.3초 동안 입력이 없을 때만 요청
+  });
+
+  async function searchBuildings(q) {
+    lastQuery = q;
+    list.hidden = true;
+    list.replaceChildren();
+    if (!q) { status.textContent = ''; return; }
+    status.textContent = '검색 중…';
+    try {
+      const res = await fetch(`${API_BASE}/buildings?q=${encodeURIComponent(q)}`);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const rows = await res.json();
+      if (q !== lastQuery) return;                    // 그 사이 검색어가 바뀌었으면 옛 결과는 버림
+      showResults(rows);
+    } catch (err) {
+      if (q !== lastQuery) return;
+      console.error('[RHC] /buildings 요청 실패', err);
+      status.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
+    }
+  }
+
+  function showResults(rows) {
+    if (rows.length === 0) { status.textContent = '검색 결과가 없습니다.'; return; }
+    status.textContent = `${rows.length}건${rows.length === 50 ? ' (최대 50건까지만 표시)' : ''} · 클릭해서 선택`;
+    rows.forEach(b => {
+      const li = document.createElement('li');
+      li.tabIndex = 0;
+      li.textContent = b.building_name;               // textContent 사용: 건물명에 특수문자가 있어도 안전
+      const small = document.createElement('small');
+      small.textContent = `${b.dong} ${b.jibun} · 거래 ${b.deal_count}건`;
+      li.append(small);
+      li.addEventListener('click', () => choose(b));
+      li.addEventListener('keydown', e => { if (e.key === 'Enter') choose(b); });
+      list.append(li);
+    });
+    list.hidden = false;
+  }
+
+  function choose(b) {
+    picked[p] = b;
+    $('n' + p).value = b.building_name;
+    box.value = '';
+    list.hidden = true;
+    list.replaceChildren();
+    status.textContent = `선택: ${b.building_name} (${b.dong} ${b.jibun}) · 거래 불러오는 중…`;
+    render();
+    fillFromDeals(p, b);
+  }
+}
+
+/* ── 4-7 거래 목록 (/deals) → 면적 선택 · 정렬 · 클릭해서 채우기 ── */
+const dealsOf  = { A: [], B: [] };                     // 고른 건물의 전체 거래 (API 가 최신순으로 줌)
+const usedDeal = { A: null, B: null };                 // 지금 보증금·월세에 채운 거래 (표에서 굵게 표시)
+const MAX_ROWS = 20;                                    // 면적마다 최근 계약 20건까지만 표시
+const areaKey  = d => Math.round(d.exclusive_area);     // 84.8 → 85 처럼 1㎡ 단위로 묶음
+const SORTS = {                                         // 정렬 규칙 (값이 같으면 최근 계약이 위로)
+  recent:   () => 0,
+  depDesc:  (x, y) => y.deposit - x.deposit,
+  depAsc:   (x, y) => x.deposit - y.deposit,
+  rentDesc: (x, y) => y.monthly_rent - x.monthly_rent,
+  rentAsc:  (x, y) => x.monthly_rent - y.monthly_rent,
+};
+
+// 건물을 고르면 거래를 불러와 면적 목록을 만들고, 최신 거래의 면적을 먼저 보여줌
+async function fillFromDeals(p, b) {
+  const status = $('s' + p);
+  const where = `${b.building_name} (${b.dong} ${b.jibun})`;
+  $('deals' + p).hidden = true;
+  const params = new URLSearchParams({
+    region_code: b.region_code, dong: b.dong, jibun: b.jibun, building_name: b.building_name,
+  });
+  try {
+    const res = await fetch(`${API_BASE}/deals?${params}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const deals = await res.json();
+    if (picked[p] !== b) return;                      // 그 사이 다른 건물을 골랐으면 옛 결과는 버림
+    if (deals.length === 0) { status.textContent = `선택: ${where} · 거래 내역이 없어 값을 채우지 않았습니다.`; return; }
+
+    dealsOf[p] = deals;
+    const count = {};                                  // 면적별 거래 건수
+    deals.forEach(d => { count[areaKey(d)] = (count[areaKey(d)] || 0) + 1; });
+    $('area' + p).replaceChildren(...Object.keys(count).map(Number).sort((x, y) => x - y).map(k => {
+      const opt = document.createElement('option');
+      opt.value = k;
+      opt.textContent = `${k}㎡ (${count[k]}건)`;
+      return opt;
+    }));
+    $('area' + p).value = areaKey(deals[0]);          // 최신 거래의 면적부터
+    $('sort' + p).value = 'recent';
+    $('deals' + p).hidden = false;
+    showDeals(p, true);
+  } catch (err) {
+    if (picked[p] !== b) return;
+    console.error('[RHC] /deals 요청 실패', err);
+    status.textContent = `선택: ${where} · 거래를 불러오지 못했습니다. 서버 상태를 확인하세요.`;
+  }
+}
+
+// 고른 면적의 최근 20건을 정렬해서 표로 그림. fillLatest 가 true 면 그중 최신 거래로 값을 채움
+function showDeals(p, fillLatest) {
+  const recent = dealsOf[p].filter(d => areaKey(d) === +$('area' + p).value).slice(0, MAX_ROWS);
+  if (fillLatest) applyDeal(p, recent[0]);
+  const rows = [...recent].sort(SORTS[$('sort' + p).value]);
+  $('dealRows' + p).replaceChildren(...rows.map(d => {
+    const tr = document.createElement('tr');
+    [`${d.deal_year}.${d.deal_month}.${d.deal_day}`, d.deal_type, fmt(d.deposit), fmt(d.monthly_rent), d.floor + '층']
+      .forEach(text => { const td = document.createElement('td'); td.textContent = text; tr.append(td); });
+    tr.classList.toggle('on', d === usedDeal[p]);
+    tr.title = '클릭하면 이 거래의 보증금·월세로 채웁니다';
+    tr.addEventListener('click', () => { applyDeal(p, d); showDeals(p, false); });
+    return tr;
+  }));
+}
+
+// 거래 1건의 보증금·월세를 입력칸에 채움 (단위: 만원, 전세는 월세 0)
+function applyDeal(p, d) {
+  usedDeal[p] = d;
+  $('d' + p).value = d.deposit;
+  $('r' + p).value = d.monthly_rent;
+  syncLoan({ target: $('d' + p) });                   // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
+  render();
+  $('s' + p).textContent =
+    `선택: ${picked[p].building_name} · ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.deal_type} 거래로 채움`
+    + ` · 표에서 다른 거래를 누르면 바뀌고, 값은 직접 수정할 수 있습니다`;
+}
+
+// 면적·정렬 선택칸 연결
+function setupDeals(p) {
+  $('area' + p).addEventListener('input', () => showDeals(p, true));   // 면적을 바꾸면 그 면적의 최신 거래로 채움
+  $('sort' + p).addEventListener('input', () => showDeals(p, false));  // 정렬만 바꾸면 값은 그대로
+}
+
+/* ── 4-8 이벤트 · 시작 ──────────────────────────────── */
+document.querySelectorAll('input, select').forEach(el => {
+  if (el.classList.contains('search') || el.closest('.deals')) return;        // 검색칸, 거래 목록은 계산 입력이 아니므로 제외 (따로 처리)
+  el.addEventListener('input', ev => { syncLoan(ev); render(); });
+});
+setupSearch('A');
+setupSearch('B');
+setupDeals('A');
+setupDeals('B');
+render();
+</script>
+</body>
+</html>
