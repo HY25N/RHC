@@ -133,6 +133,13 @@
 
     /* ── 2-8 지도 ─────────────────────────────────────── */
     .mapbox { height: 320px; border: 1px solid var(--line); border-radius: 6px; }
+    .pin { position: relative; transform: translateY(-6px);      /* 꼬리 끝이 건물 위치를 가리키도록 위로 올림 */
+           padding: 3px 9px; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700;
+           white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+    .pin::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px;
+                  border: 6px solid transparent; border-bottom: 0; }   /* 아래로 뾰족한 꼬리 */
+    .pin.A { background: var(--c1); }  .pin.A::after { border-top-color: var(--c1); }
+    .pin.B { background: var(--c4); }  .pin.B::after { border-top-color: var(--c4); }
   </style>
 </head>
 
@@ -496,6 +503,7 @@ function setupSearch(p) {
     list.hidden = true;
     list.replaceChildren();
     status.textContent = `선택: ${b.building_name} (${b.dong} ${b.jibun}) · 거래 불러오는 중…`;
+    setMarker(p, b);
     render();
     fillFromDeals(p, b);
   }
@@ -597,6 +605,22 @@ function initMap() {
     center: new kakao.maps.LatLng(MAP_CENTER.lat, MAP_CENTER.lng),
     level: 5,                                         // 카카오는 숫자가 작을수록 가까이 보임
   });
+}
+
+// 매물 A/B 위치에 이름표 마커를 놓음. b 는 /buildings 에서 고른 건물 (latitude, longitude 포함)
+const markers = { A: null, B: null };
+function setMarker(p, b) {
+  if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
+  if (markers[p]) markers[p].setMap(null);            // 같은 매물의 예전 마커는 지움
+  markers[p] = null;
+  if (b.latitude == null || b.longitude == null) return;   // 좌표가 없는 건물은 표시하지 않음
+  const label = document.createElement('div');
+  label.className = 'pin ' + p;
+  label.textContent = `${p} · ${b.building_name}`;    // textContent 사용: 건물명에 특수문자가 있어도 안전
+  const pos = new kakao.maps.LatLng(b.latitude, b.longitude);
+  markers[p] = new kakao.maps.CustomOverlay({ position: pos, content: label, yAnchor: 1 });
+  markers[p].setMap(map);
+  map.panTo(pos);                                     // 방금 고른 건물로 지도 이동
 }
 
 /* ── 4-9 이벤트 · 시작 ──────────────────────────────── */
