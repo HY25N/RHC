@@ -627,7 +627,7 @@ function initMap() {
 // 매물 A/B 위치에 이름표 마커를 놓음. b 는 /buildings 에서 고른 건물 (latitude, longitude 포함)
 const markers = { A: null, B: null };                 // 카카오 이름표 객체
 const pins    = { A: null, B: null };                 // 이름표 안의 div (겹침 처리용)
-const coords  = { A: null, B: null, w: null };        // 매물 A·B와 직장(W)의 좌표 { lat, lng }
+const coords  = { A: null, B: null, W: null };        // 매물 A·B와 직장(W)의 좌표 { lat, lng }
 function setMarker(p, b) {
   if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
   if (markers[p]) markers[p].setMap(null);            // 같은 매물의 예전 마커는 지움
@@ -646,7 +646,7 @@ function setMarker(p, b) {
   fitMarkers();
 }
 
-// 표시된 이름표가 모두 보이게 지도를 맞춤
+// 표시된 이름표가 모두 보이게 지도를 맞춤 (매물 A·B와 직장)
 function fitMarkers() {
   const same = coords.A !== null && coords.B !== null
     && coords.A.lat === coords.B.lat && coords.A.lng === coords.B.lng;   // A, B 가 같은 건물
@@ -669,9 +669,9 @@ let workMarker = null;                                // 직장 이름표 객체
 function setWorkplace(w) {
   if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
   if (workMarker) workMarker.setMap(null);            // 예전 직장 이름표는 지움
-  workMarker = coords.w = null;
+  workMarker = coords.W = null;
   if (w) {
-    coords.W = { lat: w.latitude, lng: w.longitude};
+    coords.W = { lat: w.latitude, lng: w.longitude };
     const label = document.createElement('div');
     label.className = 'pin W';
     label.textContent = '직장';
