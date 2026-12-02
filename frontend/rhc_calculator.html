@@ -140,6 +140,7 @@
                   border: 6px solid transparent; border-bottom: 0; }   /* 아래로 뾰족한 꼬리 */
     .pin.A { background: var(--c1); }  .pin.A::after { border-top-color: var(--c1); }
     .pin.B { background: var(--c4); }  .pin.B::after { border-top-color: var(--c4); }
+    .pin.B.stack { transform: translateY(-36px); }    /* A와 같은 위치면 B 이름표를 A 위로 쌓음 */
   </style>
 </head>
 
@@ -608,19 +609,43 @@ function initMap() {
 }
 
 // 매물 A/B 위치에 이름표 마커를 놓음. b 는 /buildings 에서 고른 건물 (latitude, longitude 포함)
-const markers = { A: null, B: null };
+const markers = { A: null, B: null };                 // 카카오 이름표 객체
+const pins    = { A: null, B: null };                 // 이름표 안의 div (겹침 처리용)
+const coords  = { A: null, B: null };                 // 매물별 좌표 { lat, lng }
 function setMarker(p, b) {
   if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
   if (markers[p]) markers[p].setMap(null);            // 같은 매물의 예전 마커는 지움
-  markers[p] = null;
-  if (b.latitude == null || b.longitude == null) return;   // 좌표가 없는 건물은 표시하지 않음
-  const label = document.createElement('div');
-  label.className = 'pin ' + p;
-  label.textContent = `${p} · ${b.building_name}`;    // textContent 사용: 건물명에 특수문자가 있어도 안전
-  const pos = new kakao.maps.LatLng(b.latitude, b.longitude);
-  markers[p] = new kakao.maps.CustomOverlay({ position: pos, content: label, yAnchor: 1 });
-  markers[p].setMap(map);
-  map.panTo(pos);                                     // 방금 고른 건물로 지도 이동
+  markers[p] = pins[p] = coords[p] = null;
+  if (b.latitude != null && b.longitude != null) {    // 좌표가 없는 건물은 표시하지 않음
+    const label = document.createElement('div');
+    label.className = 'pin ' + p;
+    label.textContent = `${p} · ${b.building_name}`;  // textContent 사용: 건물명에 특수문자가 있어도 안전
+    coords[p] = { lat: b.latitude, lng: b.longitude };
+    pins[p] = label;
+    markers[p] = new kakao.maps.CustomOverlay({
+      position: new kakao.maps.LatLng(b.latitude, b.longitude), content: label, yAnchor: 1,
+    });
+    markers[p].setMap(map);
+  }
+  fitMarkers();
+}
+
+// 표시된 이름표가 모두 보이게 지도를 맞춤
+function fitMarkers() {
+  const shown = ['A', 'B'].filter(p => coords[p]);
+  const same = shown.length === 2
+    && coords.A.lat === coords.B.lat && coords.A.lng === coords.B.lng;   // A, B 가 같은 건물
+  if (pins.B) pins.B.classList.toggle('stack', same);
+  if (shown.length === 0) return;
+  if (shown.length === 1 || same) {                   // 한 곳뿐이면 그곳으로 이동만
+    const c = coords[shown[0]];
+    map.panTo(new kakao.maps.LatLng(c.lat, c.lng));
+    return;
+  }
+  const bounds = new kakao.maps.LatLngBounds();       // 두 곳을 모두 담는 사각형
+  shown.forEach(p => bounds.extend(new kakao.maps.LatLng(coords[p].lat, coords[p].lng)));
+  map.setBounds(bounds, 60, 60, 60, 60);              // 네 방향 여백 60px: 이름표가 잘리지 않게
+  if (map.getLevel() < 3) map.setLevel(3);            // 너무 가까우면 지나치게 확대되지 않게
 }
 
 /* ── 4-9 이벤트 · 시작 ──────────────────────────────── */
