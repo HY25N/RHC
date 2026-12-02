@@ -1,8 +1,10 @@
 import sqlite3
 from pathlib import Path
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+
+from kakao_geocoder import get_coordinates
 
 app = FastAPI(title="RHC API")
 
@@ -77,3 +79,11 @@ def building_deals(
     finally:
         conn.close()
     return [dict(r) for r in rows]
+
+@app.get("/geocode")
+def geocode(address: str = Query(..., min_length=1, description="찾을 주소 (예: 서울 중구 세종대로 110)")):
+    """주소를 좌표(위도, 경도)로 바꿔 줌. 카카오 REST 키는 서버에만 두고 브라우저에는 결과만 보냄"""
+    lat, lng = get_coordinates(address.strip())
+    if lat is None or lng is None:
+        raise HTTPException(status_code=404, detail="주소를 찾지 못했습니다. 도로명 또는 지번 주소로 입력해 주세요.")
+    return {"address": address.strip(), "latitude": lat, "longitude": lng}
