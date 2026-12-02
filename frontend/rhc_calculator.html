@@ -149,6 +149,7 @@
     .btn { padding: 7px 14px; border: 0; border-radius: 6px; background: var(--c1); color: #fff;
            font: inherit; cursor: pointer; white-space: nowrap; }
     .btn:disabled { opacity: .6; cursor: default; }
+    .pin.W { background: #1f7a5a; }  .pin.W::after { border-top-color: #1f7a5a; }   /* 직장 이름표: 초록 (다크 모드에서도 흰 글자가 보이게 고정색) */
   </style>
 </head>
 
@@ -267,7 +268,7 @@
   <section style="margin-top:16px">
     <h2>위치</h2>
     <div class="mapbox" id="map"></div>
-    <p class="status" id="mapMsg" style="margin:8px 0 0">건물을 검색해서 고르면 지도에 표시됩니다.</p>
+    <p class="status" id="mapMsg" style="margin:8px 0 0">건물을 고르거나 직장 주소를 찾으면 지도에 표시됩니다.</p>
   </section>
 
   <!-- 3-5 기본 비용 카드 (월세+관리비+공과금, 월 대출 이자) -->
@@ -663,6 +664,24 @@ function fitMarkers() {
   if (map.getLevel() < 3) map.setLevel(3);            // 너무 가까우면 지나치게 확대되지 않게
 }
 
+// 직장 위치에 '직장' 이름표를 놓음. w 는 /geocode 결과 { latitude, longitude }, null 이면 이름표만 지움
+let workMarker = null;                                // 직장 이름표 객체
+function setWorkplace(w) {
+  if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
+  if (workMarker) workMarker.setMap(null);            // 예전 직장 이름표는 지움
+  workMarker = null;
+  if (w) {
+    const label = document.createElement('div');
+    label.className = 'pin W';
+    label.textContent = '직장';
+    workMarker = new kakao.maps.CustomOverlay({
+      position: new kakao.maps.LatLng(w.latitude, w.longitude), content: label, yAnchor: 1,
+    });
+    workMarker.setMap(map);
+  }
+  fitMarkers();
+}
+
 /* ── 4-9 직장 위치 (/geocode) ──────────────────────── */
 // 직장 주소를 좌표로 바꿈. 카카오 REST 키는 서버에만 있으므로 브라우저는 백엔드 /geocode 만 부릅니다.
 let workplace = null;                                 // 찾은 직장 { address, latitude, longitude }, 못 찾으면 null
@@ -676,11 +695,13 @@ async function findWorkplace() {
     const res = await fetch(`${API_BASE}/geocode?address=${encodeURIComponent(address)}`);
     if (res.status === 404) {                         // 서버가 준 안내 문구를 그대로 보여 줌
       workplace = null;
+      setWorkplace(null);                             // 예전 직장 이름표도 지움
       msg.textContent = (await res.json()).detail;
       return;
     }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     workplace = await res.json();
+    setWorkplace(workplace);
     msg.textContent = `직장: ${workplace.address}`;
   } catch (err) {
     console.error('[RHC] /geocode 요청 실패', err);
@@ -690,7 +711,7 @@ async function findWorkplace() {
   }
 }
 
-/* ── 4-10 이벤트 · 시작 ──────────────────────────────── */
+/* ── 4-10 이벤트 · 시작 ────────────────────────────── */
 document.querySelectorAll('input, select').forEach(el => {
   if (el.classList.contains('search') || el.closest('.deals')) return;        // 검색칸, 거래 목록은 계산 입력이 아니므로 제외 (따로 처리)
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
