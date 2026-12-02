@@ -315,6 +315,11 @@ const COLOR_VARS = ['--c1', '--c2', '--c3', '--c5', '--c4'];                    
 let chart;                                                                          // Chart.js 인스턴스
 const API_BASE = 'http://127.0.0.1:8000';                                           // 백엔드 주소 (backend 폴더에서 uvicorn api:app)
 const picked = { A: null, B: null };                                                // 검색에서 고른 건물 (다음 단계에서 /deals 조회에 사용)
+const COMMUTE_MODES = {                                                             // 통근 수단별 직선거리 기준 속도(km/h)와 여유 시간(분)
+  transit: { label: '대중교통', kmh: 15, buffer: 10 },                               // 역까지 걷기·기다리기 포함
+  car:     { label: '자가용',   kmh: 20, buffer: 5  },                               // 주차·차까지 걷기 포함
+  walk:    { label: '도보',     kmh: 4,  buffer: 0  },
+};
 
 /* ── 4-2 유틸 ───────────────────────────────────────── */
 const $   = id => document.getElementById(id);
@@ -328,6 +333,21 @@ const cssVar = v => getComputedStyle(document.documentElement).getPropertyValue(
 function getHourly(mode, days, hrs) {
   if (mode === 'wage') return num('wage') / 10000;
   return hrs * days > 0 ? num('inc') / (hrs * days) : 0;   // 월급 ÷ 월 근무시간
+}
+
+// 두 좌표 사이 직선거리(km): 하버사인 공식
+function distanceKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;                                    // 지구 반지름(km)
+  const rad = d => d * Math.PI / 180;
+  const dLat = rad(lat2 - lat1), dLng = rad(lng2 - lng1);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// 편도 통근 시간(분) 추정: 직선거리 ÷ 속도 + 여유 시간. mode 는 COMMUTE_MODES 의 키
+function estimateCommute(km, mode) {
+  const m = COMMUTE_MODES[mode] || COMMUTE_MODES.transit;   // 모르는 값이면 대중교통
+  return Math.round(km / m.kmh * 60 + m.buffer);
 }
 
 // 매물 하나의 RHC 계산. p 는 'A' 또는 'B'
