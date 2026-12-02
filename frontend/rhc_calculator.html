@@ -4,9 +4,9 @@
   ─────────────────────────────────────────────
   파일 구성 (Ctrl+F 로 "[숫자]" 검색하면 바로 이동)
     [1] HEAD   : 메타, 폰트, Chart.js · 카카오맵 SDK 로드
-    [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃 / 2-4 입력 / 2-5 카드·표·차트 / 2-6 건물 검색 / 2-7 거래 목록 / 2-8 지도
+    [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃 / 2-4 입력 / 2-5 카드·표·차트 / 2-6 건물 검색 / 2-7 거래 목록 / 2-8 지도 / 2-9 직장 위치
     [3] HTML   : 3-1 제목 / 3-2 내 조건 / 3-3 매물 A·B / 3-4 지도 / 3-5 기본비용 카드 / 3-6 RHC 카드 / 3-7 판정 / 3-8 차트·표
-    [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 계산 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 건물 검색 / 4-7 거래 목록 / 4-8 지도 / 4-9 이벤트·시작
+    [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 계산 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 건물 검색 / 4-7 거래 목록 / 4-8 지도 / 4-9 직장 위치 / 4-10 이벤트·시작
   단위: 금액은 모두 "만원/월", 시급은 내부적으로 "만원/시간"으로 계산합니다.
   실행: 파일을 브라우저로 열면 됩니다. (VS Code 의 Live Server 확장 추천)
 -->
@@ -141,6 +141,15 @@
     .pin.A { background: var(--c1); }  .pin.A::after { border-top-color: var(--c1); }
     .pin.B { background: var(--c4); }  .pin.B::after { border-top-color: var(--c4); }
     .pin.B.stack { transform: translateY(-36px); }    /* A와 같은 위치면 B 이름표를 A 위로 쌓음 */
+
+    /* ── 2-9 직장 위치 ────────────────────────────────── */
+    label.addr { white-space: nowrap; }                /* 좁은 화면에서도 '직장 주소' 글자가 세로로 깨지지 않게 */
+    .addrrow { display: flex; gap: 6px; min-width: 0; }
+    input.addr { width: 240px; min-width: 0; }          /* 좁은 화면에서는 입력칸이 줄어듦 */
+    .btn { padding: 7px 14px; border: 0; border-radius: 6px; background: var(--c1); color: #fff;
+           font: inherit; cursor: pointer; white-space: nowrap; }
+    .btn:disabled { opacity: .6; cursor: default; }
+    .pin.W { background: #1f7a5a; }  .pin.W::after { border-top-color: #1f7a5a; }   /* 직장 이름표: 초록 (다크 모드에서도 흰 글자가 보이게 고정색) */
   </style>
 </head>
 
@@ -176,6 +185,13 @@
           <p class="note" id="hv" style="margin:8px 0 0;text-align:right"></p>
         </div>
       </div>
+      <label class="addr">직장 주소
+        <span class="addrrow">
+          <input class="search addr" id="work" type="search" placeholder="예: 서울 중구 세종대로 110" autocomplete="off">
+          <button class="btn" id="workBtn" type="button">찾기</button>
+        </span>
+      </label>
+      <p class="status" id="workMsg">직장 주소를 넣고 찾기(또는 Enter)를 누르세요.</p>
     </section>
 
     <!-- 3-3 매물 A / B
@@ -248,11 +264,11 @@
     </section>
   </div>
 
-  <!-- 3-4 지도 (매물 A·B 위치) -->
+  <!-- 3-4 지도 (매물 A·B · 직장 위치) -->
   <section style="margin-top:16px">
     <h2>위치</h2>
     <div class="mapbox" id="map"></div>
-    <p class="status" id="mapMsg" style="margin:8px 0 0">건물을 검색해서 고르면 지도에 표시됩니다.</p>
+    <p class="status" id="mapMsg" style="margin:8px 0 0">건물을 고르거나 직장 주소를 찾으면 지도에 표시됩니다.</p>
   </section>
 
   <!-- 3-5 기본 비용 카드 (월세+관리비+공과금, 월 대출 이자) -->
@@ -611,7 +627,7 @@ function initMap() {
 // 매물 A/B 위치에 이름표 마커를 놓음. b 는 /buildings 에서 고른 건물 (latitude, longitude 포함)
 const markers = { A: null, B: null };                 // 카카오 이름표 객체
 const pins    = { A: null, B: null };                 // 이름표 안의 div (겹침 처리용)
-const coords  = { A: null, B: null };                 // 매물별 좌표 { lat, lng }
+const coords  = { A: null, B: null, W: null };        // 매물 A·B와 직장(W)의 좌표 { lat, lng }
 function setMarker(p, b) {
   if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
   if (markers[p]) markers[p].setMap(null);            // 같은 매물의 예전 마커는 지움
@@ -630,25 +646,73 @@ function setMarker(p, b) {
   fitMarkers();
 }
 
-// 표시된 이름표가 모두 보이게 지도를 맞춤
+// 표시된 이름표가 모두 보이게 지도를 맞춤 (매물 A·B와 직장)
 function fitMarkers() {
-  const shown = ['A', 'B'].filter(p => coords[p]);
-  const same = shown.length === 2
+  const same = coords.A !== null && coords.B !== null
     && coords.A.lat === coords.B.lat && coords.A.lng === coords.B.lng;   // A, B 가 같은 건물
   if (pins.B) pins.B.classList.toggle('stack', same);
+  const shown = ['A', 'B', 'W'].filter(p => coords[p]);                  // 지도에 보일 곳
   if (shown.length === 0) return;
-  if (shown.length === 1 || same) {                   // 한 곳뿐이면 그곳으로 이동만
-    const c = coords[shown[0]];
+  const c = coords[shown[0]];
+  if (shown.every(p => coords[p].lat === c.lat && coords[p].lng === c.lng)) {   // 한 곳뿐이거나 모두 같은 곳이면 이동만
     map.panTo(new kakao.maps.LatLng(c.lat, c.lng));
     return;
   }
-  const bounds = new kakao.maps.LatLngBounds();       // 두 곳을 모두 담는 사각형
+  const bounds = new kakao.maps.LatLngBounds();       // 보일 곳을 모두 담는 사각형
   shown.forEach(p => bounds.extend(new kakao.maps.LatLng(coords[p].lat, coords[p].lng)));
   map.setBounds(bounds, 60, 60, 60, 60);              // 네 방향 여백 60px: 이름표가 잘리지 않게
   if (map.getLevel() < 3) map.setLevel(3);            // 너무 가까우면 지나치게 확대되지 않게
 }
 
-/* ── 4-9 이벤트 · 시작 ──────────────────────────────── */
+// 직장 위치에 '직장' 이름표를 놓음. w 는 /geocode 결과 { latitude, longitude }, null 이면 이름표만 지움
+let workMarker = null;                                // 직장 이름표 객체
+function setWorkplace(w) {
+  if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
+  if (workMarker) workMarker.setMap(null);            // 예전 직장 이름표는 지움
+  workMarker = coords.W = null;
+  if (w) {
+    coords.W = { lat: w.latitude, lng: w.longitude };
+    const label = document.createElement('div');
+    label.className = 'pin W';
+    label.textContent = '직장';
+    workMarker = new kakao.maps.CustomOverlay({
+      position: new kakao.maps.LatLng(w.latitude, w.longitude), content: label, yAnchor: 1,
+    });
+    workMarker.setMap(map);
+  }
+  fitMarkers();
+}
+
+/* ── 4-9 직장 위치 (/geocode) ──────────────────────── */
+// 직장 주소를 좌표로 바꿈. 카카오 REST 키는 서버에만 있으므로 브라우저는 백엔드 /geocode 만 부릅니다.
+let workplace = null;                                 // 찾은 직장 { address, latitude, longitude }, 못 찾으면 null
+
+async function findWorkplace() {
+  const address = $('work').value.trim(), msg = $('workMsg'), btn = $('workBtn');
+  if (!address) { msg.textContent = '직장 주소를 입력하세요.'; return; }
+  btn.disabled = true;                                // 응답 올 때까지 다시 누르지 못하게
+  msg.textContent = '주소 찾는 중…';
+  try {
+    const res = await fetch(`${API_BASE}/geocode?address=${encodeURIComponent(address)}`);
+    if (res.status === 404) {                         // 서버가 준 안내 문구를 그대로 보여 줌
+      workplace = null;
+      setWorkplace(null);                             // 예전 직장 이름표도 지움
+      msg.textContent = (await res.json()).detail;
+      return;
+    }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    workplace = await res.json();
+    setWorkplace(workplace);
+    msg.textContent = `직장: ${workplace.address}`;
+  } catch (err) {
+    console.error('[RHC] /geocode 요청 실패', err);
+    msg.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ── 4-10 이벤트 · 시작 ────────────────────────────── */
 document.querySelectorAll('input, select').forEach(el => {
   if (el.classList.contains('search') || el.closest('.deals')) return;        // 검색칸, 거래 목록은 계산 입력이 아니므로 제외 (따로 처리)
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
@@ -657,6 +721,8 @@ setupSearch('A');
 setupSearch('B');
 setupDeals('A');
 setupDeals('B');
+$('workBtn').addEventListener('click', findWorkplace);
+$('work').addEventListener('keydown', e => { if (e.key === 'Enter') findWorkplace(); });
 initMap();
 render();
 </script>
