@@ -85,7 +85,8 @@
       background: var(--bg); color: var(--ink); font: inherit; text-align: right;
     }
     input:focus-visible, select:focus-visible { outline: 2px solid var(--c1); outline-offset: 1px; }
-    input.name   { width: 150px; text-align: left; }
+    select       { text-align: center; }                    /* 선택 글자 가운데 정렬 */
+    input.name   { width: 150px; text-align: center; }
     select#mode  { width: 190px; text-align: center; text-align-last:center;}
     select#mode option {text-align:center;}
     input.readonly { background: transparent; border-style: dashed; }
@@ -143,7 +144,7 @@
     .pin.B.stack { transform: translateY(-36px); }    /* A와 같은 위치면 B 이름표를 A 위로 쌓음 */
 
     /* ── 2-9 직장 위치 ────────────────────────────────── */
-    label.addr { white-space: nowrap; }                /* 좁은 화면에서도 '직장 주소' 글자가 세로로 깨지지 않게 */
+    label.addr { white-space: nowrap; }                 /* 좁은 화면에서도 '직장 주소' 글자가 세로로 깨지지 않게 */
     .addrrow { display: flex; gap: 6px; min-width: 0; }
     input.addr { width: 240px; min-width: 0; }          /* 좁은 화면에서는 입력칸이 줄어듦 */
     .btn { padding: 7px 14px; border: 0; border-radius: 6px; background: var(--c1); color: #fff;
@@ -154,6 +155,10 @@
     /* ── 2-10 통근 추정 ───────────────────────────────── */
     .est { color: var(--mute); font-size: 13px; margin: -4px 0 8px; text-align: right; }   /* 편도 통근 칸 아래 근거 문구 */
     .est:empty { display: none; }
+    label.cm { white-space: nowrap; }                   /* '편도 통근 (분)' 글자가 줄바꿈되지 않게 */
+    .cmrow { display: flex; gap: 6px; min-width: 0; }   /* 자동/직접 선택칸과 분 입력칸을 한 줄에 */
+    .cmrow select { width: 105px; min-width: 0; }
+    .cmrow input { width: 80px; min-width: 0; }
   </style>
 </head>
 
@@ -231,12 +236,17 @@
       <label>월세 (만원)<input id="rA" type="number" value="80"></label>
       <label>관리비 (만원)<input id="mA" type="number" value="10"></label>
       <label>공과금 (만원)<input id="uA" type="number" value="12" step="0.5"></label>
-       <label>통근 수단<select id="cmA">
+      <label>통근 수단<select id="cmA">
         <option value="transit">대중교통</option>
         <option value="car">자가용</option>
         <option value="walk">도보</option>
       </select></label>
-      <label>편도 통근 (분)<input id="tA" type="number" value="15"></label>
+      <label class="cm" for="tA">편도 통근 (분)
+        <span class="cmrow">
+          <select id="tmA"><option value="auto">자동 추정</option><option value="manual">직접 입력</option></select>
+          <input id="tA" type="number" value="15">
+        </span>
+      </label>
       <p class="est" id="estA"></p>
       <label>월 교통비 (만원)<input id="fA" type="number" value="0" step="0.5"></label>
     </section>
@@ -274,7 +284,12 @@
         <option value="car">자가용</option>
         <option value="walk">도보</option>
       </select></label>
-      <label>편도 통근 (분)<input id="tB" type="number" value="70"></label>
+      <label class="cm" for="tB">편도 통근 (분)
+        <span class="cmrow">
+          <select id="tmB"><option value="auto">자동 추정</option><option value="manual">직접 입력</option></select>
+          <input id="tB" type="number" value="70">
+        </span>
+      </label>
       <p class="est" id="estB"></p>
       <label>월 교통비 (만원)<input id="fB" type="number" value="6.5" step="0.5"></label>
     </section>
@@ -760,6 +775,10 @@ function updateCommute(p) {
   const mode = $('cm' + p).value;                     // 매물마다 고른 통근 수단 (transit·car·walk)
   const km = distanceKm(b.latitude, b.longitude, workplace.latitude, workplace.longitude);
   const min = estimateCommute(km, mode);
+  if ($('tm' + p).value === 'manual') {               // 직접 입력이면 값은 그대로 두고 추정치만 알려 줌
+    est.textContent = `직접 입력 중 · ${COMMUTE_MODES[mode].label} 추정은 약 ${min}분`;
+    return;
+  }
   $('t' + p).value = min;
   est.textContent = `${COMMUTE_MODES[mode].label} · 직선 ${fmt(km)}km → 약 ${min}분 (추정)`;
 }
@@ -782,6 +801,11 @@ setupDeals('A');
 setupDeals('B');
 ['A', 'B'].forEach(p => {
   $('cm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 통근 수단을 바꾸면 다시 추정
+  $('tm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 자동 추정으로 돌리면 바로 다시 채움
+  $('t' + p).addEventListener('input', () => {                                     // 통근 시간을 직접 고치면 '직접 입력'으로 바꿈
+    $('tm' + p).value = 'manual';
+    updateCommute(p);
+  });
 });
 $('workBtn').addEventListener('click', findWorkplace);
 $('work').addEventListener('keydown', e => { if (e.key === 'Enter') findWorkplace(); });
