@@ -231,6 +231,11 @@
       <label>월세 (만원)<input id="rA" type="number" value="80"></label>
       <label>관리비 (만원)<input id="mA" type="number" value="10"></label>
       <label>공과금 (만원)<input id="uA" type="number" value="12" step="0.5"></label>
+       <label>통근 수단<select id="cmA">
+        <option value="transit">대중교통</option>
+        <option value="car">자가용</option>
+        <option value="walk">도보</option>
+      </select></label>
       <label>편도 통근 (분)<input id="tA" type="number" value="15"></label>
       <p class="est" id="estA"></p>
       <label>월 교통비 (만원)<input id="fA" type="number" value="0" step="0.5"></label>
@@ -264,6 +269,11 @@
       <label>월세 (만원)<input id="rB" type="number" value="50"></label>
       <label>관리비 (만원)<input id="mB" type="number" value="7"></label>
       <label>공과금 (만원)<input id="uB" type="number" value="10" step="0.5"></label>
+      <label>통근 수단<select id="cmB">
+        <option value="transit">대중교통</option>
+        <option value="car">자가용</option>
+        <option value="walk">도보</option>
+      </select></label>
       <label>편도 통근 (분)<input id="tB" type="number" value="70"></label>
       <p class="est" id="estB"></p>
       <label>월 교통비 (만원)<input id="fB" type="number" value="6.5" step="0.5"></label>
@@ -747,7 +757,7 @@ async function findWorkplace() {
 function updateCommute(p) {
   const b = picked[p], est = $('est' + p);
   if (!workplace || !b || b.latitude == null || b.longitude == null) { est.textContent = ''; return; }
-  const mode = 'transit';                             // 다음 단계에서 통근 수단 선택칸으로 바꿈
+  const mode = $('cm' + p).value;                     // 매물마다 고른 통근 수단 (transit·car·walk)
   const km = distanceKm(b.latitude, b.longitude, workplace.latitude, workplace.longitude);
   const min = estimateCommute(km, mode);
   $('t' + p).value = min;
@@ -770,6 +780,9 @@ setupSearch('A');
 setupSearch('B');
 setupDeals('A');
 setupDeals('B');
+['A', 'B'].forEach(p => {
+  $('cm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 통근 수단을 바꾸면 다시 추정
+});
 $('workBtn').addEventListener('click', findWorkplace);
 $('work').addEventListener('keydown', e => { if (e.key === 'Enter') findWorkplace(); });
 initMap();
