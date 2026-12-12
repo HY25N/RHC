@@ -34,7 +34,7 @@
 
 ```mermaid
 flowchart TB
-        subgraph DONE["완료 (v0.1 ~ v0.3) 데이터 · 계산기"]
+    subgraph DONE["완료 (v0.1 ~ v0.3) 데이터 · 계산기"]
         direction LR
         A["수집<br/>molit_parser"] --> B["저장<br/>database"] --> C["지오코딩<br/>kakao_geocoder"] --> D["파이프라인<br/>main.py"] --> E["조회 API<br/>FastAPI"] --> F["계산기 화면<br/>rhc_calculator.html"]
     end
@@ -98,6 +98,8 @@ pip install -r requirements.txt
 ```text
 MOLIT_API_KEY=공공데이터포털에서 발급받은 키
 KAKAO_REST_API_KEY=카카오 개발자 사이트에서 발급받은 REST API 키
+```
+
 지도를 보려면 카카오 **JavaScript 키**도 필요합니다. (REST API 키와 다른 키입니다)
 
 1. 카카오 개발자 사이트의 내 앱에서 JavaScript 키를 확인합니다.
@@ -105,7 +107,6 @@ KAKAO_REST_API_KEY=카카오 개발자 사이트에서 발급받은 REST API 키
 3. `frontend/rhc_calculator.html` 위쪽 `<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=...">`의 `appkey=` 뒤에 키를 넣습니다.
 
 JavaScript 키는 브라우저에 그대로 보이는 키라서, 등록한 도메인에서만 동작하도록 제한해서 씁니다. 키가 없거나 도메인이 등록되지 않으면 지도만 빠지고, 계산기와 통근 시간 추정은 그대로 동작합니다.
-```
 
 ### 3. 실행
 
