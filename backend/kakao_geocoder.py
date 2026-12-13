@@ -49,6 +49,42 @@ def get_coordinates(address):
         print(f"지오코딩 처리 중 오류 발생: {e}")
         return None, None
 
+def get_coordinates_by_keyword(gu, building_name):
+    """
+    주소 검색에 실패한 건물(새 아파트)을 '구 + 건물명' 키워드로 한 번 더 찾습니다.
+    찾은 장소의 주소가 '서울 {구}'로 시작할 때만 (위도, 경도)를, 아니면 (None, None)을 반환합니다.
+    """
+    if not KAKAO_REST_API_KEY:
+        return None, None
+
+    url = "https://dapi.kakao.com/v2/local/search/keyword.json"
+    headers = {"Authorization": f"KakaoAK {KAKAO_REST_API_KEY}"}
+    params = {"query": f"{gu} {building_name}"}
+
+    try:
+        response = requests.get(url, headers=headers, params=params, timeout=10)
+        if response.status_code != 200:
+            print(f"키워드 검색 실패 (Status Code: {response.status_code}): {response.text}")
+            return None, None
+
+        # 같은 구 안의 장소만 남김 (이름이 같은 다른 동네 장소를 고르지 않도록)
+        prefix = f"서울 {gu} "
+        places = [d for d in response.json().get("documents", [])
+                  if d.get("address_name", "").startswith(prefix)
+                  or d.get("road_address_name", "").startswith(prefix)]
+        if not places:
+            return None, None
+
+        # 아파트로 분류된 장소를 우선 (관리사무소·상가보다 단지 자체가 정확)
+        apartments = [d for d in places if "아파트" in d.get("category_name", "")]
+        best = (apartments or places)[0]
+        print(f"  [보완] 키워드로 찾음: {building_name} → {best.get('place_name', '')} ({best.get('address_name', '')})")
+        return float(best["y"]), float(best["x"])
+
+    except Exception as e:
+        print(f"키워드 검색 중 오류 발생: {e}")
+        return None, None
+
 def update_db_coordinates(db_path = "rhc_database.db", region_code = None):
     """좌표가 없는 건물의 좌표를 찾아 저장. region_code를 주면 그 구만. (성공 수, 실패 수)를 돌려줌"""
     if not os.path.exists(db_path) and os.path.exists("backend/rhc_database.db"):
@@ -86,6 +122,8 @@ def update_db_coordinates(db_path = "rhc_database.db", region_code = None):
             # 건물명은 주소 검색(address.json)에 안 잡히므로 '시 + 구 + 동 + 지번'으로 검색
             search_query = f"{SIDO} {gu} {dong}{jibun}"
             lat, lng = get_coordinates(search_query)
+            if not (lat and lng):   # 주소로 못 찾으면(새 아파트) '구 + 건물명' 키워드로 한 번 더
+                lat, lng = get_coordinates_by_keyword(gu, building_name)
 
             if lat and lng:
                 cursor.execute("""
