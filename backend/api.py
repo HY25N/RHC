@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from kakao_geocoder import get_coordinates
+from regions import SEOUL_GU, gu_name
 
 app = FastAPI(title="RHC API")
 
@@ -36,26 +37,41 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/regions")
+def regions():
+    """검색할 때 고를 수 있는 구 목록 (화면의 구 선택 칸을 채울 때 사용)"""
+    return [{"code": code, "name": name} for code, name in SEOUL_GU.items()]
+
+
 @app.get("/buildings")
-def search_buildings(q: str = Query(..., min_length=1, description="건물명 검색어")):
-    """건물명에 검색어가 포함된 건물 목록 (건물 단위로 묶어서 반환)"""
-    sql = """
+def search_buildings(
+    q: str = Query(..., min_length=1, description="건물명 검색어"),
+    region_code: str | None = Query(None, description="구 코드 (예: 11680). 비우면 서울 전체"),
+):
+    """건물명에 검색어가 포함된 건물 목록 (건물 단위로 묶어서 반환). region_code를 주면 그 구만"""
+    where = "building_name LIKE ?"
+    params = [f"%{q}%"]
+    if region_code:
+        where += " AND region_code = ?"
+        params.append(region_code)
+    sql = f"""
         SELECT region_code, dong, jibun, building_name,
                MAX(latitude)  AS latitude,
                MAX(longitude) AS longitude,
                COUNT(*)       AS deal_count
         FROM real_estate_deals
-        WHERE building_name LIKE ?
+        WHERE {where}
         GROUP BY region_code, dong, jibun, building_name
         ORDER BY building_name, dong
         LIMIT 50
     """
     conn = get_connection()
     try:
-        rows = conn.execute(sql, (f"%{q}%",)).fetchall()
+        rows = conn.execute(sql, params).fetchall()
     finally:
         conn.close()
-    return [dict(r) for r in rows]
+    # 같은 동 이름이 여러 구에 있으므로(예: 신사동) 구 이름을 같이 보냄
+    return [{**dict(r), "gu_name": gu_name(r["region_code"])} for r in rows]
 
 @app.get("/deals")
 def building_deals(
