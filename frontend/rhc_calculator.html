@@ -114,6 +114,19 @@
 
     /* ── 2-6 건물 검색 ────────────────────────────────── */
     input.search { width: 150px; text-align: left; }
+    label.q { white-space: nowrap; }                    /* '건물 검색' 글자가 줄바꿈되지 않게 */
+    .qrow { display: flex; gap: 6px; min-width: 0; }    /* 구 선택칸과 건물명 입력칸을 한 줄에 */
+    .qrow select { width: 105px; min-width: 0; }
+    .qrow input  { width: 150px; min-width: 0; }        /* 좁은 화면에서는 입력칸이 줄어듦 */
+    /* 구 선택 목록이 항상 아래로 열리게 (최신 크롬·엣지에서만 적용, 다른 브라우저는 원래 모양) */
+    select.gu, select.gu::picker(select) { appearance: base-select; }
+    select.gu::picker(select) {
+      position-try-fallbacks: none;                     /* 아래 공간이 모자라도 위로 뒤집지 않음 */
+      max-height: min(240px, 100%);                     /* 최대 약 10줄, 화면 아래가 좁으면 남은 만큼만 (안에서 스크롤) */
+      overflow-y: auto;
+      border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink);
+    }
+    select.gu option:hover { background: var(--bg); }
     .results { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow-y: auto;
                border: 1px solid var(--line); border-radius: 6px; }
     .results li { padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px; }
@@ -209,7 +222,12 @@
          r 월세 · m 관리비 · u 공과금 · t 편도통근(분) · f 월교통비 -->
     <section>
       <h2>매물 A</h2>
-      <label>건물 검색<input class="search" id="qA" type="search" placeholder="건물명 입력" autocomplete="off"></label>
+      <label class="q" for="qA">건물 검색
+        <span class="qrow">
+          <select class="search gu" id="guA" aria-label="구 선택"><option value="">서울 전체</option></select>
+          <input class="search" id="qA" type="search" placeholder="건물명 입력" autocomplete="off">
+        </span>
+      </label>
       <p class="status" id="sA"></p>
       <ul class="results" id="resA" hidden></ul>
       <div class="deals" id="dealsA" hidden>
@@ -252,7 +270,12 @@
     </section>
     <section>
       <h2>매물 B</h2>
-      <label>건물 검색<input class="search" id="qB" type="search" placeholder="건물명 입력" autocomplete="off"></label>
+      <label class="q" for="qB">건물 검색
+        <span class="qrow">
+          <select class="search gu" id="guB" aria-label="구 선택"><option value="">서울 전체</option></select>
+          <input class="search" id="qB" type="search" placeholder="건물명 입력" autocomplete="off">
+        </span>
+      </label>
       <p class="status" id="sB"></p>
       <ul class="results" id="resB" hidden></ul>
       <div class="deals" id="dealsB" hidden>
@@ -517,7 +540,22 @@ function syncLoan(e) {
     $('l' + p).value = +(Math.min(num('a' + p), deposit) / deposit * 100).toFixed(1);
 }
 
-/* ── 4-6 건물 검색 (/buildings) ──────────────────────── */
+/* ── 4-6 건물 검색 (/regions, /buildings) ──────────── */
+// 구 선택칸(guA, guB)을 /regions 목록으로 채웁니다. 실패해도 '서울 전체'로 검색은 됩니다.
+async function loadRegions() {
+  try {
+    const res = await fetch(`${API_BASE}/regions`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const regions = await res.json();
+    regions.sort((x, y) => x.name.localeCompare(y.name, 'ko'));   // 가나다순 (강남구, 강동구, …)
+    ['A', 'B'].forEach(p => {
+      regions.forEach(r => $('gu' + p).append(new Option(r.name, r.code)));   // new Option(보이는 글자, 값)
+    });
+  } catch (err) {
+    console.error('[RHC] /regions 요청 실패', err);
+  }
+}
+
 // 검색어를 치고 잠깐 멈추면 백엔드에 건물 목록을 요청합니다. p 는 'A' 또는 'B'
 function setupSearch(p) {
   const box = $('q' + p), list = $('res' + p), status = $('s' + p);
@@ -795,6 +833,7 @@ document.querySelectorAll('input, select').forEach(el => {
   if (el.classList.contains('search') || el.closest('.deals')) return;        // 검색칸, 거래 목록은 계산 입력이 아니므로 제외 (따로 처리)
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
 });
+loadRegions();
 setupSearch('A');
 setupSearch('B');
 setupDeals('A');
