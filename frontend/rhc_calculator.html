@@ -114,6 +114,19 @@
 
     /* ── 2-6 건물 검색 ────────────────────────────────── */
     input.search { width: 150px; text-align: left; }
+    label.q { white-space: nowrap; }                    /* '건물 검색' 글자가 줄바꿈되지 않게 */
+    .qrow { display: flex; gap: 6px; min-width: 0; }    /* 구 선택칸과 건물명 입력칸을 한 줄에 */
+    .qrow select { width: 105px; min-width: 0; }
+    .qrow input  { width: 150px; min-width: 0; }        /* 좁은 화면에서는 입력칸이 줄어듦 */
+    /* 구 선택 목록이 항상 아래로 열리게 (최신 크롬·엣지에서만 적용, 다른 브라우저는 원래 모양) */
+    select.gu, select.gu::picker(select) { appearance: base-select; }
+    select.gu::picker(select) {
+      position-try-fallbacks: none;                     /* 아래 공간이 모자라도 위로 뒤집지 않음 */
+      max-height: min(240px, 100%);                     /* 최대 약 10줄, 화면 아래가 좁으면 남은 만큼만 (안에서 스크롤) */
+      overflow-y: auto;
+      border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink);
+    }
+    select.gu option:hover { background: var(--bg); }
     .results { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow-y: auto;
                border: 1px solid var(--line); border-radius: 6px; }
     .results li { padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px; }
@@ -209,7 +222,12 @@
          r 월세 · m 관리비 · u 공과금 · t 편도통근(분) · f 월교통비 -->
     <section>
       <h2>매물 A</h2>
-      <label>건물 검색<input class="search" id="qA" type="search" placeholder="건물명 입력" autocomplete="off"></label>
+      <label class="q" for="qA">건물 검색
+        <span class="qrow">
+          <select class="search gu" id="guA" aria-label="구 선택"><option value="">서울 전체</option></select>
+          <input class="search" id="qA" type="search" placeholder="건물명 입력" autocomplete="off">
+        </span>
+      </label>
       <p class="status" id="sA"></p>
       <ul class="results" id="resA" hidden></ul>
       <div class="deals" id="dealsA" hidden>
@@ -252,7 +270,12 @@
     </section>
     <section>
       <h2>매물 B</h2>
-      <label>건물 검색<input class="search" id="qB" type="search" placeholder="건물명 입력" autocomplete="off"></label>
+      <label class="q" for="qB">건물 검색
+        <span class="qrow">
+          <select class="search gu" id="guB" aria-label="구 선택"><option value="">서울 전체</option></select>
+          <input class="search" id="qB" type="search" placeholder="건물명 입력" autocomplete="off">
+        </span>
+      </label>
       <p class="status" id="sB"></p>
       <ul class="results" id="resB" hidden></ul>
       <div class="deals" id="dealsB" hidden>
@@ -517,7 +540,25 @@ function syncLoan(e) {
     $('l' + p).value = +(Math.min(num('a' + p), deposit) / deposit * 100).toFixed(1);
 }
 
-/* ── 4-6 건물 검색 (/buildings) ──────────────────────── */
+/* ── 4-6 건물 검색 (/regions, /buildings) ──────────── */
+// 구 선택칸(guA, guB)을 /regions 목록으로 채웁니다. 실패해도 '서울 전체'로 검색은 됩니다.
+async function loadRegions() {
+  try {
+    const res = await fetch(`${API_BASE}/regions`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const regions = await res.json();
+    regions.sort((x, y) => x.name.localeCompare(y.name, 'ko'));   // 가나다순 (강남구, 강동구, …)
+    ['A', 'B'].forEach(p => {
+      regions.forEach(r => $('gu' + p).append(new Option(r.name, r.code)));   // new Option(보이는 글자, 값)
+    });
+  } catch (err) {
+    console.error('[RHC] /regions 요청 실패', err);
+  }
+}
+
+const MAX_RESULTS = 50;                                 // 서버 /buildings 의 LIMIT 50 과 같은 값
+const placeOf = b => `${b.gu_name} ${b.dong} ${b.jibun}`.trim();   // '강남구 신사동 123' (같은 동 이름이 여러 구에 있어서 구까지)
+
 // 검색어를 치고 잠깐 멈추면 백엔드에 건물 목록을 요청합니다. p 는 'A' 또는 'B'
 function setupSearch(p) {
   const box = $('q' + p), list = $('res' + p), status = $('s' + p);
@@ -527,35 +568,46 @@ function setupSearch(p) {
     clearTimeout(timer);
     timer = setTimeout(() => searchBuildings(box.value.trim()), 300);   // 0.3초 동안 입력이 없을 때만 요청
   });
+  $('gu' + p).addEventListener('change', () => {      // 구를 바꾸면, 검색어가 있을 때만 바로 다시 검색
+    clearTimeout(timer);
+    if (box.value.trim()) searchBuildings(box.value.trim());
+  });
 
   async function searchBuildings(q) {
-    lastQuery = q;
+    const gu = $('gu' + p).value;                     // 구 코드, 서울 전체면 ''
+    const key = gu + '|' + q;
+    lastQuery = key;
     list.hidden = true;
     list.replaceChildren();
     if (!q) { status.textContent = ''; return; }
     status.textContent = '검색 중…';
     try {
-      const res = await fetch(`${API_BASE}/buildings?q=${encodeURIComponent(q)}`);
+      const params = new URLSearchParams({ q });
+      if (gu) params.set('region_code', gu);          // 서울 전체면 보내지 않음
+      const res = await fetch(`${API_BASE}/buildings?${params}`);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const rows = await res.json();
-      if (q !== lastQuery) return;                    // 그 사이 검색어가 바뀌었으면 옛 결과는 버림
-      showResults(rows);
+      if (key !== lastQuery) return;                  // 그 사이 검색어나 구가 바뀌면 옛 결과는 버림
+      showResults(rows, gu);
     } catch (err) {
-      if (q !== lastQuery) return;
+      if (key !== lastQuery) return;
       console.error('[RHC] /buildings 요청 실패', err);
       status.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
     }
   }
 
-  function showResults(rows) {
+  function showResults(rows, gu) {
     if (rows.length === 0) { status.textContent = '검색 결과가 없습니다.'; return; }
-    status.textContent = `${rows.length}건${rows.length === 50 ? ' (최대 50건까지만 표시)' : ''} · 클릭해서 선택`;
+    let msg = `${rows.length}건`;
+    if (rows.length === MAX_RESULTS)                  // 서버가 50건에서 잘랐을 수 있음 → 좁히는 방법 안내
+      msg = `${MAX_RESULTS}건까지만 보여요 · ` + (gu ? '건물명을 더 길게 입력해 보세요' : '구를 고르면 더 좁혀져요');
+    status.textContent = `${msg} · 클릭해서 선택`;
     rows.forEach(b => {
       const li = document.createElement('li');
       li.tabIndex = 0;
       li.textContent = b.building_name;               // textContent 사용: 건물명에 특수문자가 있어도 안전
       const small = document.createElement('small');
-      small.textContent = `${b.dong} ${b.jibun} · 거래 ${b.deal_count}건`;
+      small.textContent = `${placeOf(b)} · 거래 ${b.deal_count}건`;
       li.append(small);
       li.addEventListener('click', () => choose(b));
       li.addEventListener('keydown', e => { if (e.key === 'Enter') choose(b); });
@@ -570,7 +622,7 @@ function setupSearch(p) {
     box.value = '';
     list.hidden = true;
     list.replaceChildren();
-    status.textContent = `선택: ${b.building_name} (${b.dong} ${b.jibun}) · 거래 불러오는 중…`;
+    status.textContent = `선택: ${b.building_name} (${placeOf(b)}) · 거래 불러오는 중…`;
     setMarker(p, b);
     updateCommute(p);
     render();
@@ -594,7 +646,7 @@ const SORTS = {                                         // 정렬 규칙 (값이
 // 건물을 고르면 거래를 불러와 면적 목록을 만들고, 최신 거래의 면적을 먼저 보여줌
 async function fillFromDeals(p, b) {
   const status = $('s' + p);
-  const where = `${b.building_name} (${b.dong} ${b.jibun})`;
+  const where = `${b.building_name} (${placeOf(b)})`;
   $('deals' + p).hidden = true;
   const params = new URLSearchParams({
     region_code: b.region_code, dong: b.dong, jibun: b.jibun, building_name: b.building_name,
@@ -650,7 +702,7 @@ function applyDeal(p, d) {
   syncLoan({ target: $('d' + p) });                   // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
   render();
   $('s' + p).textContent =
-    `선택: ${picked[p].building_name} · ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.deal_type} 거래로 채움`
+    `선택: ${picked[p].building_name} (${placeOf(picked[p])}) · ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.deal_type} 거래로 채움`
     + ` · 표에서 다른 거래를 누르면 바뀌고, 값은 직접 수정할 수 있습니다`;
 }
 
@@ -662,7 +714,7 @@ function setupDeals(p) {
 
 /* ── 4-8 지도 (카카오맵) ────────────────────────────── */
 // 지도는 이 구역 안에서만 다룸. 다른 코드는 여기 함수만 부릅니다. (나중에 지도를 바꿔도 이 구역만 고치면 됨)
-const MAP_CENTER = { lat: 37.5735, lng: 126.9790 };   // 처음 보여 줄 위치: 종로구청 근처
+const MAP_CENTER = { lat: 37.5666, lng: 126.9784 };   // 처음 보여 줄 위치: 서울시청 근처
 let map = null;                                       // 카카오 지도 객체 (SDK 를 못 불러오면 null 로 남음)
 
 function initMap() {
@@ -672,7 +724,7 @@ function initMap() {
   }
   map = new kakao.maps.Map($('map'), {
     center: new kakao.maps.LatLng(MAP_CENTER.lat, MAP_CENTER.lng),
-    level: 5,                                         // 카카오는 숫자가 작을수록 가까이 보임
+    level: 8,                                         // 카카오는 숫자가 작을수록 가까이 보임
   });
 }
 
@@ -795,6 +847,7 @@ document.querySelectorAll('input, select').forEach(el => {
   if (el.classList.contains('search') || el.closest('.deals')) return;        // 검색칸, 거래 목록은 계산 입력이 아니므로 제외 (따로 처리)
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
 });
+loadRegions();
 setupSearch('A');
 setupSearch('B');
 setupDeals('A');
