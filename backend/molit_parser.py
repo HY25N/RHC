@@ -3,9 +3,13 @@ import requests
 import xml.etree.ElementTree as ET
 from datetime import date
 from dotenv import load_dotenv
-from database import init_db, save_deals
 
 load_dotenv()
+
+REQUEST_TIMEOUT = 10    # 국토부 응답을 기다리는 최대 시간(초). 없으면 응답이 안 올 때 끝없이 기다림
+
+class DailyLimitError(Exception):
+    """공공데이터포털 일일 호출 한도 초과"""
 
 def parse_real_estate_xml(xml_data):
     root = ET.fromstring(xml_data)
@@ -49,13 +53,19 @@ def recent_months(n=3, today=None):
             y, m = y - 1, 12
     return months[::-1]
 
-def fetch_real_estate_data(deal_ymd):
+def request_with_retry(url):
+    """국토부 요청. 응답이 없거나(timeout) 연결이 끊기면 한 번만 다시 시도"""
+    try:
+        return requests.get(url, timeout=REQUEST_TIMEOUT)
+    except requests.RequestException as e:
+        print(f"  요청 실패({type(e).__name__}), 한 번 더 시도합니다...")
+        return requests.get(url, timeout=REQUEST_TIMEOUT)   # 두 번째도 실패하면 오류가 위로 올라감
+    
+def fetch_real_estate_data(deal_ymd, lawd_cd):
+    """구(lawd_cd) 하나의 한 달(deal_ymd) 거래를 모두 가져옴. 오류가 나면 그 전까지 가져온 것만 돌려줌"""
     api_key = os.getenv("MOLIT_API_KEY")
     base_url = "http://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent"
-    lawd_cd = "11110"   # 종로구
     num_of_rows = 1000  # 한 페이지당 요청 건수 (미지정 시 API 기본값 10건)
-
-    print(f"국토부 API 데이터 수집 및 파싱 시작... (계약월 {deal_ymd})")
 
     all_deals = []
     page = 1
@@ -65,10 +75,15 @@ def fetch_real_estate_data(deal_ymd):
         while True:
             url = (f"{base_url}?serviceKey={api_key}&LAWD_CD={lawd_cd}&DEAL_YMD={deal_ymd}"
             f"&pageNo={page}&numOfRows={num_of_rows}")
-            response = requests.get(url)
+            try:
+                response = request_with_retry(url)
+            except requests.RequestException as e:
+                print(f"  API 호출 실패: 두 번 모두 응답 없음 ({type(e).__name__})")
+                failed = True
+                break
         
             if response.status_code != 200:
-                print(f"API 호출 실패 (상태 코드: {response.status_code})")
+                print(f"  API 호출 실패 (상태 코드: {response.status_code})")
                 failed = True
                 break
 
@@ -78,14 +93,16 @@ def fetch_real_estate_data(deal_ymd):
             err_msg = root.findtext(".//errMsg")
             if err_msg:
                 reason = root.findtext(".//returnReasonCode", "?")
-                print(f"API 오류: {err_msg} (코드 {reason}) - {root.findtext('.//returnAuthMsg', '')}")
+                if reason == "22":  # 일일 호출 한도 초과 → 수집 전체를 멈춤
+                    raise DailyLimitError(f"{err_msg} (코드 22)")
+                print(f"  API 오류: {err_msg} (코드 {reason}) - {root.findtext('.//returnAuthMsg', '')}")
                 failed = True
                 break
 
             # 국토부 API 자체 오류 (정상 코드는 000 또는 00)
             result_code = root.findtext(".//resultCode", "")
             if result_code and result_code not in ("000", "00"):
-                print(f"API 오류: {root.findtext('.//resultMsg', '')} (resultCode {result_code})")
+                print(f"  API 오류: {root.findtext('.//resultMsg', '')} (resultCode {result_code})")
                 failed = True
                 break
 
@@ -98,26 +115,11 @@ def fetch_real_estate_data(deal_ymd):
             page += 1
 
         if failed:
-            print(f"수집 중단: 오류 전까지 {len(all_deals)}건만 가져왔습니다.\n")
-        else:
-            print(f"총 {len(all_deals)}건의 거래 데이터를 성공적으로 파싱했습니다.\n")
-            
-        for i, data in enumerate(all_deals[:3], 1):
-            print(f"[{i}] {data['building_name']} ({data['dong']})")
-            print(f"    - 구분: {data['deal_type']} (보증금: {data['deposit']}만원 / 월세: {data['monthly_rent']}만원)")
-            print(f"    - 면적: {data['exclusive_area']}㎡ ({data['floor']}층)")
-            print(f"    - 계약일: {data['deal_year']}-{data['deal_month']}-{data['deal_day']}\n")
-            
+            print(f"  [{deal_ymd}] 수집 중단: 오류 전까지 {len(all_deals)}건만 가져왔습니다.")
         return all_deals
-        
-    except Exception as e:
-        print(f"데이터 파싱 에러: {e}")
-        return []
 
-if __name__ == "__main__":
-    init_db()  # DB 및 테이블 초기화
-    for deal_ymd in recent_months(3):
-        deals = fetch_real_estate_data(deal_ymd)
-        if deals:
-            saved_count = save_deals(deals)
-            print(f"[{deal_ymd}] DB 저장 완료: 신규 {saved_count}건이 rhc_database.db에 적재되었습니다.")
+    except DailyLimitError:
+        raise               # 한도 초과는 여기서 삼키지 않고 main.py까지 올려 보냄
+    except Exception as e:
+        print(f"  데이터 파싱 에러: {e}")
+        return all_deals    # 오류 전까지 가져온 것은 버리지 않음

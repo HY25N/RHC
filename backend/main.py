@@ -8,7 +8,7 @@ def run_pipeline():
     init_db()
     
     for deal_ymd in recent_months(3):   # 이번 달 포함 최근 3개월
-        deals = fetch_real_estate_data(deal_ymd)
+        deals = fetch_real_estate_data(deal_ymd, "11110")   # 종로구 (인자 부족 오류 방지, 다음 작업에서 변경)
         if deals:
             inserted = save_deals(deals)
             print(f"[{deal_ymd}] DB 저장 완료: 신규 {inserted}건 적재, {len(deals) - inserted}건 중복 스킵")
