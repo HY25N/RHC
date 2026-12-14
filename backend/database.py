@@ -124,5 +124,18 @@ def save_deals(deals, db_path=DB_FILE):
     
     return inserted_count
 
+def delete_old_deals(oldest_ym, db_path=DB_FILE):
+    """계약 연월이 oldest_ym('YYYYMM')보다 오래된 거래를 지우고, 지운 건수를 반환"""
+    conn = sqlite3.connect(db_path)
+    try:
+        cursor = conn.execute(
+            "DELETE FROM real_estate_deals WHERE deal_year * 100 + deal_month < ?",
+            (int(oldest_ym),)
+        )
+        conn.commit()
+        return cursor.rowcount
+    finally:
+        conn.close()
+
 if __name__ == "__main__":
     init_db()
