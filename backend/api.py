@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse
 
 from kakao_geocoder import get_coordinates
 from regions import SEOUL_GU, gu_name
@@ -26,12 +27,20 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # DB 파일은 api.py와 같은 폴더(backend)의 것을 사용 (실행 위치와 무관)
 DB_PATH = Path(__file__).resolve().parent / "rhc_database.db"
+# 계산기 화면 파일 (backend 옆의 frontend 폴더)
+FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calculator.html"
 
 
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row  # 결과를 컬럼 이름으로 꺼낼 수 있게 함
     return conn
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    """계산기 화면. 배포 서버에서는 화면과 API가 같은 주소를 씀"""
+    return FileResponse(FRONTEND_FILE)
 
 
 @app.get("/health")
