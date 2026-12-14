@@ -1,13 +1,17 @@
 # backend 폴더에서 실행
-# python main.py → 서울 25개 구 전체
+# python main.py → 서울 25개 구 전체, 최근 3개월치
+# python main.py --full → 서울 25개 구 전체, 12개월
 # python main.py 강남구 마포구 → 강남구 마포구 (입력 구만)
 
 import sys
 import time
-from database import init_db, save_deals
+from database import init_db, save_deals, delete_old_deals
 from molit_parser import fetch_real_estate_data, recent_months, DailyLimitError
 from kakao_geocoder import update_db_coordinates
 from regions import SEOUL_GU, gu_name, gu_code
+
+MONTHS_TO_KEEP = 12     # 12개월치 DB
+REFRESH_MONTHS = 3      # 재갱신 기간 3개월
 
 def parse_gu_args(args):
     """명령어 뒤의 구 이름들 → 구 코드 목록. 없으면 25개 구 전체. 모르는 이름이 있으면 ValueError"""
@@ -18,10 +22,11 @@ def parse_gu_args(args):
         raise ValueError(f"알 수 없는 구: {', '.join(unknown)}")
     return list(dict.fromkeys(gu_code(a) for a in args))   # 같은 구를 두 번 써도 한 번만
 
-def run_pipeline(codes):
-    """구 하나씩: 최근 3개월 거래 수집 → DB 저장 → 그 구의 좌표 찾기. 결과 요약을 돌려줌"""
+def run_pipeline(codes, months_count=REFRESH_MONTHS):
+    """구 하나씩: 최근 months_count개월 거래 수집 → DB 저장 → 그 구의 좌표 찾기. 결과 요약을 돌려줌"""
     init_db()
-    months = recent_months(3)   # 이번 달 포함 최근 3개월
+    months = recent_months(months_count)   # 이번 달 포함 최근 months_count개월
+    print(f"수집 기간: {months[0]} ~ {months[-1]} ({len(months)}개월)")
     start = time.time()
     summary = {"done": 0, "new_deals": 0, "geo_ok": 0, "geo_fail": 0, "stopped_at": None}
 
@@ -45,6 +50,10 @@ def run_pipeline(codes):
         summary["done"] += 1
         print(f"  ({time.time() - gu_start:.0f}초)")
 
+    oldest = recent_months(MONTHS_TO_KEEP)[0]          # 남겨 둘 가장 오래된 달 (예: 202601)
+    deleted = delete_old_deals(oldest)
+    print(f"\n오래된 거래 정리: {oldest} 이전 계약 {deleted}건 삭제 (최근 {MONTHS_TO_KEEP}개월만 보관)")
+
     minutes = (time.time() - start) / 60
     state = f"중단 (멈춘 구: {summary['stopped_at']})" if summary["stopped_at"] else "완료"
     print(f"\n=== {state}: {len(codes)}개 구 중 {summary['done']}개 처리, 신규 거래 {summary['new_deals']}건, "
@@ -52,10 +61,12 @@ def run_pipeline(codes):
     return summary
 
 if __name__ == "__main__":
+    args = sys.argv[1:]
+    full = "--full" in args                       # --full이면 12개월, 없으면 최근 3개월
     try:
-        codes = parse_gu_args(sys.argv[1:])
+        codes = parse_gu_args([a for a in args if a != "--full"])
     except ValueError as e:
         print(e)
         print("가능한 구: " + " ".join(SEOUL_GU.values()))
         sys.exit(1)
-    run_pipeline(codes)
+    run_pipeline(codes, MONTHS_TO_KEEP if full else REFRESH_MONTHS)

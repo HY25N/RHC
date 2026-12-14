@@ -24,6 +24,7 @@ def parse_real_estate_xml(xml_data):
         
         deal_info = {
             "building_name": item.findtext("aptNm", "").strip(),
+            "house_type": "아파트",     # 아파트 전월세
             "region_code": item.findtext("sggCd", "").strip(),
             "dong": item.findtext("umdNm", "").strip(),
             "jibun": item.findtext("jibun", "").strip(),
