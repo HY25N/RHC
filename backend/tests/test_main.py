@@ -1,0 +1,93 @@
+# main.py 시험: 명령어(구 이름, --full)에 따른 수집 범위, 오래된 거래 정리, 시험 DB만 쓰는지
+# 국토부(fetch_real_estate_data)와 카카오(update_db_coordinates)는 가짜로 바꿈
+
+import runpy
+import sys
+from datetime import date
+
+import pytest
+
+import database
+import kakao_geocoder
+import molit_parser
+from helpers import BACKEND, deal, q
+
+
+def run_main(monkeypatch, tmp_path, argv, deals=()):
+    """main.py를 명령어로 실행한 것처럼 돌림. DB는 tmp_path/test.db
+    돌려주는 값: (국토부에 요청한 (달, 구) 목록, 좌표 찾기에 넘어간 DB 경로 목록, 시험 DB 경로)"""
+    db = tmp_path / "test.db"
+    monkeypatch.setattr(database, "DB_PATH", db)            # main.py가 다시 실행되며 이 경로를 가져감
+    monkeypatch.chdir(tmp_path)
+    calls, geo_paths = [], []
+    monkeypatch.setattr(molit_parser, "fetch_real_estate_data",
+                        lambda ymd, code: calls.append((ymd, code)) or list(deals))
+    monkeypatch.setattr(kakao_geocoder, "update_db_coordinates",
+                        lambda db_path=None, region_code=None: geo_paths.append(db_path) or (0, 0))
+    monkeypatch.setattr(sys, "argv", ["main.py", *argv])
+    runpy.run_path(str(BACKEND / "main.py"), run_name="__main__")
+    return calls, geo_paths, db
+
+
+def test_default_is_3_months_all_gu(monkeypatch, tmp_path, capsys):
+    calls, _, _ = run_main(monkeypatch, tmp_path, [])
+    assert sorted({m for m, _ in calls}) == molit_parser.recent_months(3)
+    assert len({c for _, c in calls}) == 25
+    assert "(3개월)" in capsys.readouterr().out
+
+
+def test_full_is_12_months(monkeypatch, tmp_path, capsys):
+    calls, _, _ = run_main(monkeypatch, tmp_path, ["--full"])
+    months = sorted({m for m, _ in calls})
+    assert months == molit_parser.recent_months(12)
+    assert len(months) == 12
+    assert len({c for _, c in calls}) == 25
+    assert "(12개월)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv", [["강남구", "--full"], ["--full", "강남구"]], ids=["gu_first", "full_first"])
+def test_gu_with_full_any_order(monkeypatch, tmp_path, argv):
+    calls, _, _ = run_main(monkeypatch, tmp_path, argv)
+    assert {c for _, c in calls} == {"11680"}
+    assert len(calls) == 12
+
+
+def test_gu_only_is_3_months(monkeypatch, tmp_path):
+    calls, _, _ = run_main(monkeypatch, tmp_path, ["강남구", "마포구"])
+    assert {c for _, c in calls} == {"11680", "11440"}
+    assert len(calls) == 6
+
+
+def test_typo_option_stops(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        run_main(monkeypatch, tmp_path, ["--ful"])
+    assert e.value.code == 1
+    assert "알 수 없는 구: --ful" in capsys.readouterr().out
+
+
+def test_recent_12_months_crosses_year():
+    assert molit_parser.recent_months(12, date(2026, 12, 14)) == [f"2026{m:02d}" for m in range(1, 13)]
+    got = molit_parser.recent_months(12, date(2027, 3, 1))
+    assert got[0] == "202604" and got[-1] == "202703" and len(got) == 12
+
+
+def test_main_prints_cleanup_and_deletes(monkeypatch, tmp_path, capsys):
+    db = tmp_path / "test.db"
+    database.init_db(db)
+    database.save_deals([deal(deal_year=2024, deal_month=5)], db)       # 언제 돌려도 12개월보다 오래된 거래
+    run_main(monkeypatch, tmp_path, ["종로구"])
+    out = capsys.readouterr().out
+    oldest = molit_parser.recent_months(12)[0]                          # 오늘 기준 (예: 202601)
+    assert f"오래된 거래 정리: {oldest} 이전 계약 1건 삭제 (최근 12개월만 보관)" in out
+    assert q(db, "SELECT COUNT(*) FROM real_estate_deals") == [(0,)]
+    assert out.index("오래된 거래 정리") < out.index("=== 완료")
+
+
+def test_main_uses_given_path_not_real_db(monkeypatch, tmp_path, capsys):
+    this_month = molit_parser.recent_months(1)[0]
+    new = deal(deal_year=int(this_month[:4]), deal_month=int(this_month[4:]))
+    _, geo_paths, db = run_main(monkeypatch, tmp_path, ["종로구"], deals=[new])
+    assert geo_paths == [db]                                            # 좌표 찾기도 같은 시험 DB
+    assert q(db, "SELECT COUNT(*) FROM real_estate_deals") == [(1,)]
+    assert not (tmp_path / "rhc_database.db").exists()                  # 실행한 폴더에 DB를 만들지 않음
+    assert "=== 완료" in capsys.readouterr().out
