@@ -2,6 +2,7 @@ import os
 import sqlite3
 import requests
 from dotenv import load_dotenv
+from database import DB_PATH
 from regions import SIDO, gu_name
 
 # .env 파일에서 환경변수 로드 (.env 위치에 맞게 설정)
@@ -89,11 +90,8 @@ def get_coordinates_by_keyword(gu, dong, building_name):
         print(f"키워드 검색 중 오류 발생: {e}")
         return None, None
 
-def update_db_coordinates(db_path = "rhc_database.db", region_code = None):
+def update_db_coordinates(db_path = DB_PATH, region_code = None):
     """좌표가 없는 건물의 좌표를 찾아 저장. region_code를 주면 그 구만. (성공 수, 실패 수)를 돌려줌"""
-    if not os.path.exists(db_path) and os.path.exists("backend/rhc_database.db"):
-        db_path = "backend/rhc_database.db"
-
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
 

@@ -5,7 +5,7 @@
 
 import sys
 import time
-from database import init_db, save_deals, delete_old_deals
+from database import DB_PATH, init_db, save_deals, delete_old_deals
 from molit_parser import fetch_real_estate_data, recent_months, DailyLimitError
 from kakao_geocoder import update_db_coordinates
 from regions import SEOUL_GU, gu_name, gu_code
@@ -22,9 +22,9 @@ def parse_gu_args(args):
         raise ValueError(f"알 수 없는 구: {', '.join(unknown)}")
     return list(dict.fromkeys(gu_code(a) for a in args))   # 같은 구를 두 번 써도 한 번만
 
-def run_pipeline(codes, months_count=REFRESH_MONTHS):
+def run_pipeline(codes, months_count=REFRESH_MONTHS, db_path=DB_PATH):
     """구 하나씩: 최근 months_count개월 거래 수집 → DB 저장 → 그 구의 좌표 찾기. 결과 요약을 돌려줌"""
-    init_db()
+    init_db(db_path)
     months = recent_months(months_count)   # 이번 달 포함 최근 months_count개월
     print(f"수집 기간: {months[0]} ~ {months[-1]} ({len(months)}개월)")
     start = time.time()
@@ -36,7 +36,7 @@ def run_pipeline(codes, months_count=REFRESH_MONTHS):
         try:
             for deal_ymd in months:
                 deals = fetch_real_estate_data(deal_ymd, code)
-                inserted = save_deals(deals) if deals else 0
+                inserted = save_deals(deals, db_path) if deals else 0
                 print(f"  {deal_ymd}: {len(deals)}건 → 신규 {inserted}건, 중복 스킵 {len(deals) - inserted}건")
                 summary["new_deals"] += inserted
         except DailyLimitError as e:
@@ -44,14 +44,14 @@ def run_pipeline(codes, months_count=REFRESH_MONTHS):
             summary["stopped_at"] = gu_name(code)
             break
 
-        ok, fail = update_db_coordinates(region_code=code)
+        ok, fail = update_db_coordinates(db_path, region_code=code)
         summary["geo_ok"] += ok
         summary["geo_fail"] += fail
         summary["done"] += 1
         print(f"  ({time.time() - gu_start:.0f}초)")
 
     oldest = recent_months(MONTHS_TO_KEEP)[0]          # 남겨 둘 가장 오래된 달 (예: 202601)
-    deleted = delete_old_deals(oldest)
+    deleted = delete_old_deals(oldest, db_path)
     print(f"\n오래된 거래 정리: {oldest} 이전 계약 {deleted}건 삭제 (최근 {MONTHS_TO_KEEP}개월만 보관)")
 
     minutes = (time.time() - start) / 60

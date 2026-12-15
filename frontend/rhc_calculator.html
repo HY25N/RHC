@@ -367,7 +367,7 @@
 const LABELS = ['월세', '관리비', '공과금', '보증금 대출 이자', '통근 기회비용']; // 표·차트 항목 순서
 const COLOR_VARS = ['--c1', '--c2', '--c3', '--c5', '--c4'];                      // LABELS 와 같은 순서
 let chart;                                                                          // Chart.js 인스턴스
-const API_BASE = 'http://127.0.0.1:8000';                                           // 백엔드 주소 (backend 폴더에서 uvicorn api:app)
+const API_BASE = location.port === '5500' ? 'http://127.0.0.1:8000' : '';           // 백엔드 주소: Live Server(5500)면 로컬 서버, 서버가 보낸 화면이면 같은 주소
 const picked = { A: null, B: null };                                                // 검색에서 고른 건물 (다음 단계에서 /deals 조회에 사용)
 const COMMUTE_MODES = {                                                             // 통근 수단별 직선거리 기준 속도(km/h)와 여유 시간(분)
   transit: { label: '대중교통', kmh: 15, buffer: 10 },                               // 역까지 걷기·기다리기 포함

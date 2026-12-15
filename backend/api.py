@@ -4,7 +4,9 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse
 
+from database import DB_PATH
 from kakao_geocoder import get_coordinates
 from regions import SEOUL_GU, gu_name
 
@@ -24,14 +26,23 @@ app.add_middleware(
 # 응답이 1KB를 넘으면 압축해서 보냄 (큰 단지 거래 목록 224KB → 약 11KB)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
-# DB 파일은 api.py와 같은 폴더(backend)의 것을 사용 (실행 위치와 무관)
-DB_PATH = Path(__file__).resolve().parent / "rhc_database.db"
+# 계산기 화면 파일 (backend 옆의 frontend 폴더)
+FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calculator.html"
 
 
 def get_connection():
+    # DB 파일이 없으면 빈 파일을 새로 만들지 않고 안내 (배포 서버는 빌드 때 download_db.py로 받음)
+    if not DB_PATH.exists():
+        raise HTTPException(status_code=503, detail="DB 파일이 없습니다. backend 폴더에서 python download_db.py를 실행하세요.")
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row  # 결과를 컬럼 이름으로 꺼낼 수 있게 함
     return conn
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    """계산기 화면. 배포 서버에서는 화면과 API가 같은 주소를 씀"""
+    return FileResponse(FRONTEND_FILE)
 
 
 @app.get("/health")

@@ -1,7 +1,8 @@
 import sqlite3
 from pathlib import Path
 
-DB_FILE = "rhc_database.db"   # backend 폴더에서 실행 (상대 경로)
+# DB 파일 위치: database.py와 같은 폴더(backend). 어디서 실행해도 같은 파일을 씀
+DB_PATH = Path(__file__).resolve().parent / "rhc_database.db"
 SCHEMA_VERSION = 1            # DB 구조 버전 (DB 파일 안의 PRAGMA user_version에 저장)
 
 # 거래 표. house_type = 집 종류(아파트/오피스텔/연립다세대), 현재는 '아파트'
@@ -42,7 +43,7 @@ MIGRATE_V1_SQL = [
     "ALTER TABLE real_estate_deals_new RENAME TO real_estate_deals",
 ]
 
-def init_db(db_path=DB_FILE):
+def init_db(db_path=DB_PATH):
     """DB 준비. 표가 없으면 새로 만들고, 옛 구조(버전 0)면 한 번만 새 구조로 옮김"""
     conn = sqlite3.connect(db_path, isolation_level=None)   # BEGIN/COMMIT을 직접 관리
     try:
@@ -83,7 +84,7 @@ def migrate_to_v1(conn, db_path):
     count = conn.execute("SELECT COUNT(*) FROM real_estate_deals").fetchone()[0]
     print(f"DB 구조 변경 완료: {count}건 옮김 (버전 1)")
 
-def save_deals(deals, db_path=DB_FILE):
+def save_deals(deals, db_path=DB_PATH):
     """파싱된 거래 데이터를 DB에 삽입(중복은 무시)하고, 신규 삽입 건수를 반환"""
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
@@ -124,7 +125,7 @@ def save_deals(deals, db_path=DB_FILE):
     
     return inserted_count
 
-def delete_old_deals(oldest_ym, db_path=DB_FILE):
+def delete_old_deals(oldest_ym, db_path=DB_PATH):
     """계약 연월이 oldest_ym('YYYYMM')보다 오래된 거래를 지우고, 지운 건수를 반환"""
     conn = sqlite3.connect(db_path)
     try:
