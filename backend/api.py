@@ -31,6 +31,9 @@ FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calcu
 
 
 def get_connection():
+    # DB 파일이 없으면 빈 파일을 새로 만들지 않고 안내 (배포 서버는 빌드 때 download_db.py로 받음)
+    if not DB_PATH.exists():
+        raise HTTPException(status_code=503, detail="DB 파일이 없습니다. backend 폴더에서 python download_db.py를 실행하세요.")
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row  # 결과를 컬럼 이름으로 꺼낼 수 있게 함
     return conn
