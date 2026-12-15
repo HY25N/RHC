@@ -6,7 +6,7 @@
 
 **써 보기: https://rhc-mznd.onrender.com** (설치 없이 바로 열립니다)
 
-현재는 **배포와 자동 시험까지 마친 단계(v1.0)** 입니다. 서울 25개 구 아파트 전월세 실거래 기록(최근 12개월)에서 건물을 검색해 보증금·월세를 채울 수 있고, 직장 주소를 넣으면 지도에 위치가 표시되며 매물마다 편도 통근 시간이 직선거리 기준으로 자동 추정됩니다.
+현재는 **배포와 자동 테스트까지 마친 단계(v1.0)** 입니다. 서울 25개 구 아파트 전월세 실거래 기록(최근 12개월)에서 건물을 검색해 보증금·월세를 채울 수 있고, 직장 주소를 넣으면 지도에 위치가 표시되며 매물마다 편도 통근 시간이 직선거리 기준으로 자동 추정됩니다.
 
 ## 계산 모델
 
@@ -50,9 +50,9 @@ flowchart TB
         direction LR
         M["서울 25개 구<br/>regions.py"] --> N["구별 수집·좌표<br/>main.py"] --> O["구 선택 검색<br/>/regions"]
     end
-    subgraph DONE4["완료 (v1.0) 배포 · 시험"]
+    subgraph DONE4["완료 (v1.0) 배포 · 테스트"]
         direction LR
-        P["12개월 보관<br/>--full"] --> Q["배포<br/>Render"] --> R["자동 시험<br/>pytest · Actions"]
+        P["12개월 보관<br/>--full"] --> Q["배포<br/>Render"] --> R["자동 테스트<br/>pytest · Actions"]
     end
     subgraph TODO["예정"]
         direction LR
@@ -78,7 +78,7 @@ flowchart TB
 - [x] 서울 25개 구로 지역 확대 (구 하나씩 수집·좌표, 주소로 못 찾은 건물은 키워드 검색으로 보완)
 - [x] 구 선택 검색 (매물 A/B마다 구 선택, 기본 서울 전체, 결과 50건이면 안내)
 - [x] 배포 (Render, 서버가 계산기 화면도 제공, DB는 GitHub 릴리스에서 받기)
-- [x] 자동 시험 (pytest 54개, push·PR마다 GitHub Actions로 실행)
+- [x] 자동 테스트 (pytest 54개, push·PR마다 GitHub Actions로 실행)
 - [ ] 경로 API로 실제 통근 시간 계산
 - [ ] 안정성 보강, DB 정규화
 
@@ -100,7 +100,7 @@ flowchart TB
 | `backend/main.py` | 구마다 위 세 단계를 순서대로 실행, 끝나면 오래된 거래 정리 |
 | `backend/api.py` | 조회 API와 계산기 화면 제공 (FastAPI) |
 | `backend/download_db.py` | GitHub 릴리스에서 완성된 DB 받기 (배포 서버 빌드, 빠른 시작용) |
-| `backend/tests/` | 자동 시험 (pytest) |
+| `backend/tests/` | 자동 테스트 (pytest) |
 
 ## 실행 방법
 
@@ -206,7 +206,7 @@ API 서버를 켜 둔 상태에서 둘 중 하나로 엽니다.
 
 직장과 건물은 어느 쪽을 먼저 넣어도 됩니다. 둘 다 있어야 통근 시간이 추정됩니다.
 
-### 6. 시험 돌리기
+### 6. 테스트 돌리기
 
 `backend` 폴더에서 실행합니다.
 
@@ -216,10 +216,10 @@ pytest
 ```
 
 - 마지막 줄에 `54 passed`가 나오면 정상입니다. (약 3초)
-- 진짜 DB·`.env`·인터넷을 쓰지 않습니다. 가짜 DB, 가짜 국토부·카카오 응답, 내 컴퓨터 안의 가짜 파일 서버로 시험합니다. 시험 중에 바깥 인터넷에 접속하거나 진짜 DB를 건드리면 실패로 알려 줍니다.
-- `main`·`develop`에 push할 때와 모든 PR에서 GitHub Actions가 같은 시험을 자동으로 돌립니다. (맨 위 배지)
+- 진짜 DB·`.env`·인터넷을 쓰지 않습니다. 가짜 DB, 가짜 국토부·카카오 응답, 내 컴퓨터 안의 가짜 파일 서버로 테스트합니다. 테스트 중에 바깥 인터넷에 접속하거나 진짜 DB를 건드리면 실패로 알려 줍니다.
+- `main`·`develop`에 push할 때와 모든 PR에서 GitHub Actions가 같은 테스트을 자동으로 돌립니다. (맨 위 배지)
 
-| 시험 파일 | 개수 | 확인하는 것 |
+| 테스트 파일 | 개수 | 확인하는 것 |
 |---|---|---|
 | `test_database.py` | 13 | 테이블·구조 버전, 집 종류 저장, 옛 구조 DB 자동 변환(실패하면 되돌림), 오래된 거래 삭제, DB 경로 하나로 |
 | `test_main.py` | 9 | 구 이름·`--full` 읽기, 수집 기간(해 넘김 포함), 옵션 오타 시 멈춤, 오래된 거래 정리, 진짜 DB를 건드리지 않음 |
@@ -234,7 +234,7 @@ pytest
 ```mermaid
 flowchart LR
     PC["내 PC<br/>python main.py"] -->|DB 파일 올리기| REL["GitHub 릴리스<br/>data"]
-    GH["GitHub 저장소<br/>코드"] -->|push하면 자동 배포| RB["Render 빌드<br/>pip install"]
+    GH["GitHub 저장소<br/>코드"] -->|push 후 테스트 통과 시 자동 배포| RB["Render 빌드<br/>pip install"]
     REL -->|빌드 때 DB 받기<br/>download_db.py| RB
     RB --> RS["Render 서버<br/>화면 + API"]
     U["사용자 브라우저"] --> RS
@@ -249,6 +249,7 @@ flowchart LR
 | DB는 서버가 켜질 때가 아니라 **빌드 때** 받기 | 무료 서버는 실행 중에 만든 파일이 재시작·잠들 때 사라지고, 빌드 때 만든 파일은 남음 → 깨어날 때마다 다시 받지 않음 |
 | 10분마다 깨우기 | 무료 서버는 15분 동안 요청이 없으면 잠들고, 깨는 데 약 1분 걸림. 한 달 무료 750시간 안에서 계속 켜 둘 수 있음 |
 | `.python-version`으로 3.13 고정 | Render 새 서비스의 기본값(3.14)이 아니라 개발 PC와 같은 3.13을 쓰게 함 |
+| 테스트 통과 후 자동 배포 | GitHub Actions 테스트이 실패한 커밋은 배포하지 않음. 그동안 이전 배포가 그대로 돌아감 |
 
 Render 설정:
 
@@ -258,6 +259,9 @@ Render 설정:
 | Start Command | `cd backend && uvicorn api:app --host 0.0.0.0 --port $PORT` |
 | 환경 변수 | `KAKAO_REST_API_KEY` (값은 Render에만 저장) |
 | Health Check Path | `/health` |
+| Auto-Deploy | After CI Checks Pass (테스트 통과 후 배포) |
+
+같은 설정을 저장소 맨 위 `render.yaml`에 적어 두었습니다. (Render 대시보드의 Generate Blueprint로 만듦, 키 값은 없음) 아직 Blueprint로 연결하지 않아서 이 파일을 고쳐도 Render 설정은 바뀌지 않습니다. 대시보드에서 설정을 바꾸면 이 파일도 같이 고칩니다.
 
 ### 배포 서버 DB 갱신 (1~2주마다)
 
@@ -287,7 +291,7 @@ Render 설정:
 - 거래가 가장 많은 헬리오시티 1,445건을 잘림 없이 압축(gzip)해서 받음
 - 지도, 통근 시간 추정, 두 매물 비교 판정까지 화면 전체 흐름 동작
 
-자동 시험: 54개, Windows PC와 GitHub Actions에서 모두 통과.
+자동 테스트: 54개, Windows PC와 GitHub Actions에서 모두 통과.
 
 구 선택 검색 검증: 서울 전체에서 `자이`를 찾으면 107개라 50건까지만 보이고 안내가 나오며, 강남구를 고르면 6건으로 줄어듭니다. 같은 동 이름이 두 구에 있어도(예: 신사동은 강남구·은평구) 목록에 구 이름이 붙어 구별됩니다.
 
@@ -340,7 +344,7 @@ Render 설정:
 - Python (requests, python-dotenv, FastAPI, uvicorn)
 - HTML · JavaScript, Chart.js (계산기 화면)
 - SQLite
-- pytest, GitHub Actions (자동 시험)
+- pytest, GitHub Actions (자동 테스트)
 - Render (배포), GitHub Releases (DB 파일 전달), cron-job.org (서버 유지)
 - 국토교통부 아파트 전월세 실거래가 API (공공데이터포털)
 - 카카오 Local API (주소 → 좌표: 건물 지오코딩, 직장 주소 / 키워드 검색: 주소로 못 찾은 건물 보완)
@@ -348,4 +352,4 @@ Render 설정:
 
 ## 개발 방식
 
-`main` ← `develop` ← `feature/*` 브랜치 구조로, 기능 단위 PR로 병합합니다. 한 번에 하나씩 수정하고, 실행해서 확인한 뒤 커밋합니다. PR마다 GitHub Actions가 시험을 돌리고, 통과해야 병합합니다.
+`main` ← `develop` ← `feature/*` 브랜치 구조로, 기능 단위 PR로 병합합니다. 한 번에 하나씩 수정하고, 실행해서 확인한 뒤 커밋합니다. PR마다 GitHub Actions가 테스트을 돌리고, 통과해야 병합합니다.
