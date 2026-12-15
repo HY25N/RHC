@@ -3,7 +3,10 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse
 
+from database import DB_PATH
 from kakao_geocoder import get_coordinates
 from regions import SEOUL_GU, gu_name
 
@@ -20,15 +23,26 @@ app.add_middleware(
     allow_methods=["GET"],
     allow_headers=["*"],
 )
+# 응답이 1KB를 넘으면 압축해서 보냄 (큰 단지 거래 목록 224KB → 약 11KB)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
-# DB 파일은 api.py와 같은 폴더(backend)의 것을 사용 (실행 위치와 무관)
-DB_PATH = Path(__file__).resolve().parent / "rhc_database.db"
+# 계산기 화면 파일 (backend 옆의 frontend 폴더)
+FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calculator.html"
 
 
 def get_connection():
+    # DB 파일이 없으면 빈 파일을 새로 만들지 않고 안내 (배포 서버는 빌드 때 download_db.py로 받음)
+    if not DB_PATH.exists():
+        raise HTTPException(status_code=503, detail="DB 파일이 없습니다. backend 폴더에서 python download_db.py를 실행하세요.")
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row  # 결과를 컬럼 이름으로 꺼낼 수 있게 함
     return conn
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    """계산기 화면. 배포 서버에서는 화면과 API가 같은 주소를 씀"""
+    return FileResponse(FRONTEND_FILE)
 
 
 @app.get("/health")
@@ -80,14 +94,14 @@ def building_deals(
     jibun: str = Query(..., description="지번"),
     building_name: str = Query(..., description="건물명"),
 ):
-    """건물 하나의 거래 목록 (최신 계약일 순). 건물은 /buildings 결과의 값으로 지정"""
+    """건물 하나의 거래 목록 (최신 계약일 순, 최대 2000건). 건물은 /buildings 결과의 값으로 지정"""
     sql = """
         SELECT deal_type, deposit, monthly_rent, exclusive_area, floor,
                deal_year, deal_month, deal_day
         FROM real_estate_deals
         WHERE region_code = ? AND dong = ? AND jibun = ? AND building_name = ?
         ORDER BY deal_year DESC, deal_month DESC, deal_day DESC
-        LIMIT 200
+        LIMIT 2000
     """
     conn = get_connection()
     try:

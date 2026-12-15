@@ -1,0 +1,24 @@
+# Render 배포 설정 기록 (2026-12-15 Render 대시보드의 Generate Blueprint로 만듦)
+# 아직 Blueprint로 연결하지 않음 → 이 파일을 고쳐도 Render 설정은 바뀌지 않음
+# 대시보드에서 설정을 바꾸면 이 파일도 같이 고칠 것
+# branch는 적지 않음 (나중에 연결하면 Blueprint를 연결한 브랜치를 따름)
+# KAKAO_REST_API_KEY 값은 Render에만 저장 (sync: false)
+version: "1"
+projects:
+- name: My project
+  environments:
+  - name: Production
+    services:
+    - type: web
+      name: RHC
+      runtime: python
+      repo: https://github.com/HY25N/RHC
+      plan: free
+      envVars:
+      - key: KAKAO_REST_API_KEY
+        sync: false
+      region: singapore
+      buildCommand: pip install -r backend/requirements.txt && python backend/download_db.py
+      startCommand: cd backend && uvicorn api:app --host 0.0.0.0 --port $PORT
+      healthCheckPath: /health
+      autoDeployTrigger: checksPass

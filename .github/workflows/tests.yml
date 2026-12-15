@@ -1,0 +1,27 @@
+# push·PR마다 backend 시험(pytest)을 GitHub 서버에서 자동으로 실행
+# 진짜 DB·.env 없이 돌아가는 시험만 있음 (가짜 DB·가짜 카카오·가짜 파일 서버 사용)
+name: tests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -v
