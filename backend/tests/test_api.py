@@ -1,0 +1,105 @@
+# api.py 시험: 화면(/) 제공, /health·/regions, 거래 2000건 제한·압축, CORS, DB 경로, DB가 없을 때 503
+# 진짜 DB 대신 시험마다 임시 DB를 만들어 api.DB_PATH를 바꿔 끼움
+
+import pytest
+from fastapi.testclient import TestClient
+
+import api
+import database
+from helpers import BACKEND, deal
+
+BIG = dict(region_code="11110", dong="무악동", jibun="89", building_name="큰단지")
+
+
+@pytest.fixture
+def client_with(tmp_path, monkeypatch):
+    """거래 n건이 든 임시 DB로 서버를 준비하는 함수를 돌려줌"""
+    def make(n):
+        db = tmp_path / "d.db"
+        database.init_db(db)
+        database.save_deals([deal(building_name="큰단지", deal_day=1 + i % 28, deposit=1000 + i) for i in range(n)], db)
+        monkeypatch.setattr(api, "DB_PATH", db)
+        return TestClient(api.app)
+    return make
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    """DB가 없는 상태의 서버 (DB가 필요 없는 주소 시험용)"""
+    monkeypatch.setattr(api, "DB_PATH", tmp_path / "none.db")
+    return TestClient(api.app)
+
+
+# ---------- 화면과 기본 주소 ----------
+
+def test_index_serves_calculator_html(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/html")
+    assert r.content == (BACKEND.parent / "frontend" / "rhc_calculator.html").read_bytes()
+
+
+def test_index_is_gzipped_when_asked(client):
+    r = client.get("/", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
+
+
+def test_health_and_regions(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    assert len(client.get("/regions").json()) == 25
+
+
+def test_index_hidden_from_docs(client):
+    assert "/" not in client.get("/openapi.json").json()["paths"]
+
+
+def test_frontend_path_independent_of_cwd():
+    assert api.FRONTEND_FILE.is_absolute() and api.FRONTEND_FILE.exists()
+
+
+def test_frontend_api_base_switches_by_port():
+    # Live Server(5500)로 열면 로컬 서버(8000)에, 서버가 보낸 화면이면 같은 주소에 요청
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "const API_BASE = location.port === '5500' ? 'http://127.0.0.1:8000' : '';" in html
+
+
+# ---------- 검색·거래 목록 ----------
+
+def test_buildings_reads_db_path(tmp_path, monkeypatch):
+    db = tmp_path / "a.db"
+    database.init_db(db)
+    database.save_deals([deal(building_name="자이테스트", deal_month=12)], db)
+    monkeypatch.setattr(api, "DB_PATH", db)
+    r = TestClient(api.app).get("/buildings", params={"q": "자이"})
+    assert [b["building_name"] for b in r.json()] == ["자이테스트"]
+
+
+def test_deals_up_to_2000(client_with):
+    r = client_with(2100).get("/deals", params=BIG)
+    assert r.status_code == 200 and len(r.json()) == 2000
+
+
+def test_1445_all_returned_and_gzipped(client_with):
+    r = client_with(1445).get("/deals", params=BIG, headers={"Accept-Encoding": "gzip"})
+    assert len(r.json()) == 1445
+    assert r.headers["content-encoding"] == "gzip"
+    assert int(r.headers["content-length"]) < len(r.content) / 5     # 압축으로 1/5 이하
+
+
+def test_small_response_not_gzipped_and_cors_ok(client_with):
+    c = client_with(1)
+    r = c.get("/health", headers={"Accept-Encoding": "gzip", "Origin": "http://127.0.0.1:5500"})
+    assert "content-encoding" not in r.headers
+    assert r.headers["access-control-allow-origin"] == "http://127.0.0.1:5500"
+    r = c.get("/regions", headers={"Accept-Encoding": "gzip", "Origin": "http://localhost:5500"})
+    assert r.headers["access-control-allow-origin"] == "http://localhost:5500" and len(r.json()) == 25
+
+
+# ---------- DB 파일이 없을 때 ----------
+
+def test_503_when_db_missing(client, tmp_path):
+    r = client.get("/buildings", params={"q": "자이"})
+    assert r.status_code == 503 and "download_db.py" in r.json()["detail"]
+    assert client.get("/deals", params=dict(region_code="1", dong="a", jibun="1", building_name="b")).status_code == 503
+    assert not (tmp_path / "none.db").exists()                       # 빈 DB 파일을 만들지 않음
+    assert client.get("/health").status_code == 200 and client.get("/").status_code == 200
