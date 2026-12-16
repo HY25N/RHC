@@ -224,11 +224,12 @@
       </div>
       <label class="addr">직장 주소
         <span class="addrrow">
-          <input class="search addr" id="work" type="search" placeholder="예: 서울 중구 세종대로 110" autocomplete="off">
+          <input class="search addr" id="work" type="search" placeholder="예: 강남역, 서울 중구 세종대로 110" autocomplete="off">
           <button class="btn" id="workBtn" type="button">찾기</button>
         </span>
       </label>
-      <p class="status" id="workMsg">직장 주소를 넣고 찾기(또는 Enter)를 누르세요.</p>
+      <p class="status" id="workMsg">직장 주소나 역·회사 이름을 넣고 찾기(또는 Enter)를 누르세요.</p>
+      <ul class="results" id="workRes" hidden></ul>
     </section>
 
     <!-- 3-3 매물 A / B
@@ -717,34 +718,65 @@ function setWorkplace(w) {
 }
 
 /* ── 4-9 직장 위치 (/geocode) ──────────────────────── */
-// 직장 주소를 좌표로 바꿈. 카카오 REST 키는 서버에만 있으므로 브라우저는 백엔드 /geocode 만 부릅니다.
-let workplace = null;                                 // 찾은 직장 { address, latitude, longitude }, 못 찾으면 null
+// 직장 주소·역·회사 이름을 좌표로 바꿈. 카카오 REST 키는 서버에만 있으므로 브라우저는 백엔드 /geocode 만 부릅니다.
+// 서버가 후보를 1개 주면 바로 선택, 여러 개면 목록에서 고름. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
+let workplace = null;                                 // 고른 직장 { address, latitude, longitude }, 아직 없으면 null
 
 async function findWorkplace() {
-  const address = $('work').value.trim(), msg = $('workMsg'), btn = $('workBtn');
-  if (!address) { msg.textContent = '직장 주소를 입력하세요.'; return; }
+  const query = $('work').value.trim(), msg = $('workMsg'), btn = $('workBtn'), list = $('workRes');
+  if (btn.disabled) return;                           // 앞 요청이 아직 안 끝났으면 무시
+  list.hidden = true;
+  list.replaceChildren();
+  if (!query) { msg.textContent = '직장 주소나 역·회사 이름을 입력하세요.'; return; }
   btn.disabled = true;                                // 응답 올 때까지 다시 누르지 못하게
-  msg.textContent = '주소 찾는 중…';
+  msg.textContent = '찾는 중…';
   try {
-    const res = await fetch(`${API_BASE}/geocode?address=${encodeURIComponent(address)}`);
-    if (res.status === 404) {                         // 서버가 준 안내 문구를 그대로 보여 줌
-      workplace = null;
-      setWorkplace(null);                             // 예전 직장 이름표도 지움
-      updateCommutes();                               // 추정 문구도 지움 (통근 값은 그대로)
-      msg.textContent = (await res.json()).detail;
+    const res = await fetch(`${API_BASE}/geocode?address=${encodeURIComponent(query)}`);
+    if (res.status === 404 || res.status === 502) {   // 못 찾음·카카오 문제: 서버 안내 문구를 보여 주고 예전 직장은 그대로 둠
+      const kept = workplace ? ` (지금 직장: ${workplace.address} 그대로)` : '';
+      msg.textContent = (await res.json()).detail + kept;
       return;
     }
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    workplace = await res.json();
-    setWorkplace(workplace);
-    msg.textContent = `직장: ${workplace.address}`;
-    updateCommutes();                                 // 새 직장 기준으로 A·B 통근 시간 다시 추정
+    const { results } = await res.json();
+    if (results.length === 1) pickWorkplace(results[0]);   // 정확한 주소 등 후보가 하나면 바로 선택
+    else showWorkplaces(results);
   } catch (err) {
     console.error('[RHC] /geocode 요청 실패', err);
     msg.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
   } finally {
     btn.disabled = false;
   }
+}
+
+// 후보 목록 (건물 검색 목록과 같은 모양). r = { name, address, category, latitude, longitude, approx }
+function showWorkplaces(results) {
+  const list = $('workRes');
+  $('workMsg').textContent = `후보 ${results.length}개 · 클릭해서 선택`;
+  results.forEach(r => {
+    const li = document.createElement('li');
+    li.tabIndex = 0;
+    li.textContent = r.name;                          // textContent 사용: 장소 이름에 특수문자가 있어도 안전
+    const small = document.createElement('small');
+    small.textContent = `${r.address} · ${r.category}`;
+    li.append(small);
+    li.addEventListener('click', () => pickWorkplace(r));
+    li.addEventListener('keydown', e => { if (e.key === 'Enter') pickWorkplace(r); });
+    list.append(li);
+  });
+  list.hidden = false;
+}
+
+// 후보 하나를 직장으로: 지도 이름표 + A·B 통근 시간 다시 추정
+function pickWorkplace(r) {
+  workplace = { address: r.name, latitude: r.latitude, longitude: r.longitude };
+  $('workRes').hidden = true;
+  $('workRes').replaceChildren();
+  setWorkplace(workplace);
+  const where = r.name === r.address ? r.name : `${r.name} (${r.address})`;
+  $('workMsg').textContent = `직장: ${where}`
+    + (r.approx ? ' · 대략적인 위치(동네 중심)입니다. 정확한 주소나 역 이름을 넣으면 더 정확해요.' : '');
+  updateCommutes();                                   // 새 직장 기준으로 A·B 통근 시간 다시 추정
 }
 
 /* ── 4-10 통근 추정 (직선거리) ─────────────────────── */
