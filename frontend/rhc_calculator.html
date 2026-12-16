@@ -32,6 +32,7 @@
       --mute: #5d6b76;    /* 보조 글자 */
       --line: #d8e0e6;    /* 테두리 */
       --ok: #1f7a5a;      /* 유리한 쪽 강조 */
+      --warn: #9a5b00;    /* 주의 문구 (면적 차이) */
       /* --c1·--c2: 결과 막대(나가는 돈·보이지 않는 비용), --c1·--c4: 지도 이름표 A·B, --c3·--c5: 지금은 안 씀 */
       --c1: #1d4e89;
       --c2: #5b8fb9;
@@ -41,7 +42,7 @@
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #0f171d; --panel: #17222b; --ink: #e8eef2; --mute: #9aa8b3; --line: #2a3945; --ok: #4cc79b;
+        --bg: #0f171d; --panel: #17222b; --ink: #e8eef2; --mute: #9aa8b3; --line: #2a3945; --ok: #4cc79b; --warn: #e0b25a;
         --c1: #6ea8e6; --c2: #4a7ba3; --c3: #e0b25a; --c5: #a58bd6; --c4: #e57a67;
       }
     }
@@ -98,6 +99,8 @@
     #verdict   { font-size: 17px; font-weight: 700; margin: 0 0 4px; }
     #breakeven { color: var(--mute); margin: 0; }
     #breakeven:empty { display: none; }
+    #areaWarn  { color: var(--warn); font-size: 14px; margin: 6px 0 0; }
+    #areaWarn:empty { display: none; }
 
     .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     .card .cname { color: var(--mute); font-size: 13px; }
@@ -107,6 +110,8 @@
     .card td { padding: 5px 2px; }
     .card tr.grp td { font-weight: 700; padding-top: 10px; }              /* 묶음 제목 줄: 통장에서 나가는 돈 / 보이지 않는 비용 */
     .card tr:not(.grp) td:first-child { color: var(--mute); padding-left: 12px; }
+    .card .per { color: var(--mute); font-size: 13px; margin: 8px 0 0; text-align: right; }   /* 면적·평당 비용 */
+    .card .per:empty { display: none; }
     .win { border-color: var(--ok) !important; }                         /* 덜 드는 쪽 카드 */
     .win b { color: var(--ok); }
     .legend { color: var(--mute); font-size: 13px; margin: 8px 0 0; }
@@ -228,7 +233,7 @@
 
     <!-- 3-3 매물 A / B
          입력칸 id 규칙: 접두어 + A 또는 B
-         n 이름 · d 보증금 · l 대출비율 · a 대출금액 · y 대출금리
+         n 이름 · qm 전용면적(㎡) · d 보증금 · l 대출비율 · a 대출금액 · y 대출금리
          r 월세 · m 관리비 · u 공과금 · t 편도통근(분) · f 월교통비 -->
     <section>
       <h2>매물 A</h2>
@@ -257,6 +262,7 @@
         </div>
       </div>
       <label>이름<input class="name" id="nA" value="직장 근처 역세권"></label>
+      <label>전용 면적 (㎡)<input id="qmA" type="number" min="0" step="0.01" placeholder="모르면 비움"></label>
       <label>보증금 (만원)<input id="dA" type="number" value="5000"></label>
       <label>보증금 대출 비율 (%)<input id="lA" type="number" value="50" min="0" max="100"></label>
       <label>대출 금액 (만원)<input id="aA" type="number" value="2500" min="0"></label>
@@ -306,6 +312,7 @@
         </div>
       </div>
       <label>이름<input class="name" id="nB" value="외곽 지역"></label>
+      <label>전용 면적 (㎡)<input id="qmB" type="number" min="0" step="0.01" placeholder="모르면 비움"></label>
       <label>보증금 (만원)<input id="dB" type="number" value="3000"></label>
       <label>보증금 대출 비율 (%)<input id="lB" type="number" value="50" min="0" max="100"></label>
       <label>대출 금액 (만원)<input id="aB" type="number" value="1500" min="0"></label>
@@ -341,6 +348,7 @@
   <section style="margin:16px 0">
     <p id="verdict"></p>
     <p id="breakeven"></p>
+    <p id="areaWarn"></p>
   </section>
 
   <!-- 3-6 결과 카드 (매물마다 '통장에서 나가는 돈'과 '보이지 않는 비용', 내용은 JS 가 채움) -->
@@ -373,7 +381,7 @@ function readListing(p) {
     name: $('n' + p).value || ('매물 ' + p),
     deposit: num('d' + p), loanAmount: num('a' + p), loanRate: num('y' + p),
     rent: num('r' + p), mgmt: num('m' + p), util: num('u' + p),
-    commuteMin: num('t' + p), fare: num('f' + p),
+    commuteMin: num('t' + p), fare: num('f' + p), area: num('qm' + p),
   };
 }
 
@@ -419,8 +427,11 @@ function renderCard(p, r, max, win) {
       <tr class="grp"><td>보이지 않는 비용</td><td>${fmt(r.hidden)}</td></tr>
       <tr><td>내 돈 이자 손실</td><td>${fmt(r.depositLoss)}</td></tr>
       <tr><td>통근 시간 (월 ${fmt(r.commuteHours)}시간)</td><td>${fmt(r.timeCost)}</td></tr>
-    </tbody></table>`;
+    </tbody></table>
+    <p class="per"></p>`;
   card.querySelector('.cname').textContent = r.name === `매물 ${p}` ? r.name : `매물 ${p} · ${r.name}`;   // textContent: 건물명에 특수문자가 있어도 안전
+  if (r.area) card.querySelector('.per').textContent =                // 면적을 모르면 이 줄은 비워서 숨김
+    `전용 ${fmt(r.area)}㎡ · ${fmt(r.pyeong)}평 · 평당 월 ${fmt(r.perPyeong)}만원 (㎡당 ${fmt(r.perSqm)})`;
 }
 
 // 판정 문구 + 결과 카드 2개
@@ -428,6 +439,7 @@ function renderResult(A, B) {
   const cmp = compareListings(A, B), text = verdictText(A, B, cmp);
   $('verdict').textContent = text.verdict;
   $('breakeven').textContent = text.breakeven;
+  $('areaWarn').textContent = text.areaWarning;
   const max = Math.max(A.total, B.total);
   renderCard('A', A, max, cmp.winner === 'A');
   renderCard('B', B, max, cmp.winner === 'B');
@@ -580,7 +592,7 @@ async function fillFromDeals(p, b) {
     $('area' + p).replaceChildren(...Object.keys(count).map(Number).sort((x, y) => x - y).map(k => {
       const opt = document.createElement('option');
       opt.value = k;
-      opt.textContent = `${k}㎡ (${count[k]}건)`;
+      opt.textContent = `${k}㎡ · ${fmt(toPyeong(k))}평 (${count[k]}건)`;
       return opt;
     }));
     $('area' + p).value = areaKey(deals[0]);          // 최신 거래의 면적부터
@@ -604,16 +616,17 @@ function showDeals(p, fillLatest) {
     [`${d.deal_year}.${d.deal_month}.${d.deal_day}`, d.deal_type, fmt(d.deposit), fmt(d.monthly_rent), d.floor + '층']
       .forEach(text => { const td = document.createElement('td'); td.textContent = text; tr.append(td); });
     tr.classList.toggle('on', d === usedDeal[p]);
-    tr.title = '클릭하면 이 거래의 보증금·월세로 채웁니다';
+    tr.title = '클릭하면 이 거래의 보증금·월세·면적으로 채웁니다';
     tr.addEventListener('click', () => { applyDeal(p, d); showDeals(p, false); });
     return tr;
   }));
 }
 
-// 거래 1건의 보증금·월세를 입력칸에 채움 (단위: 만원, 전세는 월세 0)
+// 거래 1건의 보증금·월세·전용 면적을 입력칸에 채움 (단위: 만원, 전세는 월세 0)
 function applyDeal(p, d) {
   usedDeal[p] = d;
   $('d' + p).value = d.deposit;
+  $('qm' + p).value = d.exclusive_area;               // 전용 면적도 그 거래 값으로 (평당 비용·면적 경고에 씀)
   $('r' + p).value = d.monthly_rent;
   syncLoan({ target: $('d' + p) });                   // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
   render();

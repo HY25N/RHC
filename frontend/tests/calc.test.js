@@ -154,6 +154,50 @@ test('zero days gives no breakeven', () => {
   assert.equal(calc.compareListings(a, b).breakeven, null);
 });
 
+// 면적 · 평 환산 · 면적 경고 (1평 = 400/121 ㎡ ≈ 3.3058㎡)
+const withArea = (x, area) => calc.calcListing({ ...x, area }, ctx50);
+
+test('pyeong', () => {
+  near(calc.toPyeong(25), 7.5625, 1e-9);
+  near(calc.toPyeong(16), 4.84, 1e-9);
+});
+
+test('per pyeong yongsan', () => {
+  const a = withArea(A, 25), b = withArea(B, 16);
+  near(a.pyeong, 7.5625, 1e-9);
+  near(a.perPyeong, 17.854, 0.001);
+  near(b.perPyeong, 18.225, 0.001);
+  near(a.perSqm, 5.401, 0.001);
+  near(b.perSqm, 5.513, 0.001);
+});
+
+test('area warning yongsan', () => {
+  const a = withArea(A, 25), b = withArea(B, 16);
+  const c = calc.compareListings(a, b);
+  near(c.areaGap, 0.5625, 1e-9);
+  assert.equal(calc.verdictText(a, b, c).areaWarning,
+    '면적이 56% 다릅니다 (A 25㎡·7.6평, B 16㎡·4.8평). 평당 비용도 같이 보세요.');
+});
+
+test('area within 20%', () => {
+  const a = withArea(A, 25), b = withArea(B, 22);
+  const c = calc.compareListings(a, b);
+  assert.equal(c.areaGap, null);
+  assert.equal(calc.verdictText(a, b, c).areaWarning, '');
+});
+
+test('area zero or missing', () => {
+  for (const area of [0, undefined, -3]) {
+    const a = withArea(A, area);
+    assert.equal(a.pyeong, null);
+    assert.equal(a.perPyeong, null);
+    assert.equal(a.perSqm, null);
+    const c = calc.compareListings(a, withArea(B, 16));
+    assert.equal(c.areaGap, null);
+    assert.equal(calc.verdictText(a, withArea(B, 16), c).areaWarning, '');
+  }
+});
+
 test('fmt uses korean digits and one decimal', () => {
   assert.equal(calc.fmt(1234.56), '1,234.6');
   assert.equal(calc.fmt(5), '5');

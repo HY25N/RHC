@@ -53,8 +53,11 @@ function estimateCommute(km, mode) {
   return Math.round(km / m.kmh * 60 + m.buffer);
 }
 
+// ㎡ → 평 (1평 = 400/121 ㎡ ≈ 3.3058㎡)
+const toPyeong = sqm => sqm * 121 / 400;
+
 // 매물 하나의 RHC 계산
-// x   = { name, deposit, loanAmount, loanRate, rent, mgmt, util, commuteMin, fare }  (금액 만원, 금리 연 %, 통근 편도 분)
+// x   = { name, deposit, loanAmount, loanRate, rent, mgmt, util, commuteMin, fare, area }  (금액 만원, 금리 연 %, 통근 편도 분, 전용 면적 ㎡ — 없으면 0)
 // ctx = { days, hourly, timeValue, savingRate }  (월 근무일, 시급 만원/시간, 시간 가치 %, 예금 금리 연 %)
 // RHC = ① 고정 주거비 + ② 보증금 비용 + ③ 통근 비용
 //     = 통장에서 나가는 돈(①, 대출 이자, 교통비) + 보이지 않는 비용(내 돈 이자 손실, 시간)
@@ -67,11 +70,17 @@ function calcListing(x, ctx) {
   const timeCost = commuteHours * ctx.hourly * ctx.timeValue / 100;          // ③ 시간 비용
   const cash = fixed + loanInterest + x.fare;                                 // 통장에서 나가는 돈
   const hidden = depositLoss + timeCost;                                      // 보이지 않는 비용
+  const total = cash + hidden;                                                // RHC
+  const area = x.area > 0 ? x.area : null;                                    // 면적이 없으면 평·평당 표시 안 함
   return {
     name: x.name, fixed, loan, loanInterest, depositLoss, fare: x.fare, commuteHours, timeCost,
     cash, hidden,
-    total: cash + hidden,                                                     // RHC
+    total,
     nonTime: cash + depositLoss,                                              // 시간을 뺀 비용 (손익분기 계산용)
+    area,
+    pyeong: area && toPyeong(area),
+    perPyeong: area && total / toPyeong(area),                                // 평당 월 비용
+    perSqm: area && total / area,                                             // ㎡당 월 비용
   };
 }
 
@@ -89,10 +98,16 @@ function compareListings(A, B) {
     const extra = F.nonTime - S.nonTime, hoursSaved = Math.abs(dh);
     breakeven = { fast, extra, hoursSaved, wonPerHour: extra > 0 ? Math.round(extra / hoursSaved * 10000) : null };
   }
-  return { winner, diff, yearly: diff * 12, breakeven };
+  // 면적 차이: 둘 다 면적이 있고 큰 쪽이 작은 쪽보다 20% 넘게 크면 경고
+  let areaGap = null;
+  if (A.area && B.area) {
+    const gap = Math.max(A.area, B.area) / Math.min(A.area, B.area) - 1;
+    if (gap > 0.2) areaGap = gap;
+  }
+  return { winner, diff, yearly: diff * 12, breakeven, areaGap };
 }
 
-// 판정 문구 두 줄 (비용만 말함. '유리'는 손익분기에서만)
+// 판정 문구 (비용만 말함. '유리'는 손익분기에서만) + 면적 경고
 function verdictText(A, B, cmp) {
   let verdict = '두 매물의 한 달 비용이 거의 같습니다.';
   if (cmp.winner) {
@@ -108,10 +123,12 @@ function verdictText(A, B, cmp) {
     breakeven = `손익분기: 매물 ${be.fast}는 시간 말고도 월 ${fmt(be.extra)}만원 더 들지만 통근이 월 ${fmt(be.hoursSaved)}시간 짧습니다. `
       + `내 시간을 시간당 ${be.wonPerHour.toLocaleString('ko-KR')}원보다 비싸게 보면 매물 ${be.fast}가 유리합니다.`;
   }
-  return { verdict, breakeven };
+  const areaWarning = cmp.areaGap === null ? '' :
+    `면적이 ${Math.round(cmp.areaGap * 100)}% 다릅니다 (A ${fmt(A.area)}㎡·${fmt(A.pyeong)}평, B ${fmt(B.area)}㎡·${fmt(B.pyeong)}평). 평당 비용도 같이 보세요.`;
+  return { verdict, breakeven, areaWarning };
 }
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, compareListings, verdictText };
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, compareListings, verdictText, toPyeong };
 }
