@@ -1,0 +1,204 @@
+// rhc_calc.js 계산 테스트 (Node 기본 테스트, 설치할 패키지 없음)
+// 실행: 저장소 맨 위에서  node --test "frontend/tests/*.test.js"
+// 정답 값은 결과보고서의 '용산' 예시 (월 소득 330만원, 하루 8시간, 22일 → 시급 18,750원)
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const calc = require('../rhc_calc.js');
+
+const near = (actual, expected, tol = 0.01) =>
+  assert.ok(Math.abs(actual - expected) <= tol, `${actual} 이(가) ${expected} 와 다름`);
+
+// 보고서 예시 매물 (단위: 만원, 분)
+const A = { name: '리마크빌마포', deposit: 12500, loanAmount: 8750, loanRate: 3.5, rent: 43, mgmt: 12, util: 15, commuteMin: 27, fare: 10 };
+const B = { name: '잠실엘타워', deposit: 3522, loanAmount: 0, loanRate: 3.5, rent: 11, mgmt: 11, util: 15, commuteMin: 45, fare: 10 };
+
+test('hourly wage from monthly income', () => {
+  near(calc.hourlyWage({ mode: 'income', income: 330, hours: 8, days: 22 }), 1.875, 1e-9);
+});
+
+test('hourly wage from wage in won', () => {
+  near(calc.hourlyWage({ mode: 'wage', wage: 12000, hours: 8, days: 22 }), 1.2, 1e-9);
+});
+
+test('hourly wage is 0 when hours or days are 0', () => {
+  assert.equal(calc.hourlyWage({ mode: 'income', income: 330, hours: 0, days: 22 }), 0);
+  assert.equal(calc.hourlyWage({ mode: 'income', income: 330, hours: 8, days: 0 }), 0);
+});
+
+test('commute estimate keeps report values', () => {
+  assert.equal(calc.estimateCommute(4.3, 'transit'), 27);
+  assert.equal(calc.estimateCommute(8.7, 'transit'), 45);
+  assert.equal(calc.estimateCommute(8.7, 'nope'), 45);   // 모르는 수단 → 대중교통
+  assert.equal(calc.estimateCommute(2, 'walk'), 30);
+});
+
+test('distance between two points', () => {
+  near(calc.distanceKm(37.5666, 126.9784, 37.5666, 126.9784), 0, 1e-9);
+  near(calc.distanceKm(37.0, 127.0, 38.0, 127.0), 111.19, 0.01);   // 위도 1도 ≈ 111.19km
+});
+
+// 새 식(v1.1.0): RHC = 고정 주거비 + 보증금 비용(대출 이자 + 내 돈 이자 손실) + 통근 비용(교통비 + 시간 가치)
+const ctx50 = { days: 22, hourly: 330 / 176, timeValue: 50, savingRate: 3.5 };
+
+test('new formula yongsan', () => {
+  const a = calc.calcListing(A, ctx50), b = calc.calcListing(B, ctx50);
+  near(a.fixed, 70, 1e-9);
+  near(a.loanInterest, 25.521, 0.001);
+  near(a.depositLoss, 10.9375, 1e-9);
+  near(a.timeCost, 18.5625, 1e-9);
+  near(a.cash, 105.521, 0.001);
+  near(a.hidden, 29.5, 1e-9);
+  near(a.total, 135.021, 0.001);
+  near(a.nonTime, 116.458, 0.001);
+  near(b.cash, 47, 1e-9);
+  near(b.depositLoss, 10.2725, 1e-9);
+  near(b.hidden, 41.21, 1e-9);
+  near(b.total, 88.21, 0.001);
+  near(b.commuteHours, 33, 1e-9);
+  assert.equal(a.name, '리마크빌마포');
+});
+
+test('time value 0 and 100', () => {
+  const at = tv => [A, B].map(x => calc.calcListing(x, { ...ctx50, timeValue: tv }).total);
+  const [a0, b0] = at(0), [a100, b100] = at(100);
+  near(a0, 116.458, 0.001); near(b0, 57.273, 0.001);
+  near(a100, 153.583, 0.001); near(b100, 119.148, 0.001);
+});
+
+test('loan larger than deposit', () => {
+  const r = calc.calcListing({ ...A, deposit: 1000, loanAmount: 2000 }, ctx50);
+  assert.equal(r.loan, 1000);
+  assert.equal(r.depositLoss, 0);
+  near(r.loanInterest, 1000 * 3.5 / 1200, 1e-9);
+});
+
+test('empty inputs give zeros', () => {
+  const zero = { name: '', deposit: 0, loanAmount: 0, loanRate: 0, rent: 0, mgmt: 0, util: 0, commuteMin: 0, fare: 0 };
+  const r = calc.calcListing(zero, ctx50);
+  for (const k of ['fixed', 'loan', 'loanInterest', 'depositLoss', 'fare', 'commuteHours', 'timeCost', 'cash', 'hidden', 'total', 'nonTime'])
+    assert.equal(r[k], 0, k);
+});
+
+test('negative numbers do not make negative deposit costs', () => {
+  const r = calc.calcListing({ ...A, deposit: -500, loanAmount: -100 }, ctx50);
+  assert.equal(r.loan, 0);
+  assert.equal(r.loanInterest, 0);
+  assert.equal(r.depositLoss, 0);
+});
+
+test('zero days', () => {
+  const hourly = calc.hourlyWage({ mode: 'income', income: 330, hours: 8, days: 0 });
+  const r = calc.calcListing(A, { ...ctx50, days: 0, hourly });
+  assert.equal(hourly, 0);
+  assert.equal(r.commuteHours, 0);
+  assert.equal(r.timeCost, 0);
+});
+
+test('time value steps and saving rate default', () => {
+  assert.deepEqual(calc.TIME_VALUES.map(t => t.value), [0, 30, 50, 70, 100]);
+  assert.equal(calc.TIME_VALUES.find(t => t.value === 50).label, '50% 기본');
+  assert.equal(calc.DEFAULT_TIME_VALUE, 50);
+  assert.equal(calc.DEFAULT_SAVING_RATE, 3.5);
+  assert.equal(calc.SAVING_RATE_NOTE, '한국은행 기준금리 3.25%(2026-11-26) + 0.25%p');
+});
+
+// 두 매물 비교 · 판정 문구 · 손익분기
+const yA = () => calc.calcListing(A, ctx50), yB = () => calc.calcListing(B, ctx50);
+
+test('compare yongsan', () => {
+  const c = calc.compareListings(yA(), yB());
+  assert.equal(c.winner, 'B');
+  near(c.diff, 46.811, 0.001);
+  near(c.yearly, 561.73, 0.01);
+  assert.equal(c.breakeven.fast, 'A');
+  near(c.breakeven.extra, 59.186, 0.001);
+  near(c.breakeven.hoursSaved, 13.2, 1e-9);
+  assert.equal(c.breakeven.wonPerHour, 44838);
+});
+
+test('verdict text yongsan', () => {
+  const a = yA(), b = yB();
+  const t = calc.verdictText(a, b, calc.compareListings(a, b));
+  assert.equal(t.verdict, '매물 B(잠실엘타워)가 한 달에 46.8만원 덜 듭니다. (1년 561.7만원)');
+  assert.equal(t.breakeven, '손익분기: 매물 A는 시간 말고도 월 59.2만원 더 들지만 통근이 월 13.2시간 짧습니다. '
+    + '내 시간을 시간당 44,838원보다 비싸게 보면 매물 A가 유리합니다.');
+});
+
+test('fast side also cheaper', () => {
+  const a = calc.calcListing({ ...B, commuteMin: 10, fare: 5 }, ctx50), b = yB();   // 같은 집인데 A 가 통근도 짧고 교통비도 적음
+  const c = calc.compareListings(a, b);
+  assert.equal(c.winner, 'A');
+  assert.equal(c.breakeven.wonPerHour, null);
+  assert.equal(calc.verdictText(a, b, c).breakeven, '매물 A는 돈도 덜 들고 통근도 월 25.7시간 짧습니다.');
+});
+
+test('identical listings', () => {
+  const a = yA(), b = yA();
+  const c = calc.compareListings(a, b);
+  assert.equal(c.winner, null);
+  assert.equal(c.breakeven, null);
+  const t = calc.verdictText(a, b, c);
+  assert.equal(t.verdict, '두 매물의 한 달 비용이 거의 같습니다.');
+  assert.equal(t.breakeven, '');
+});
+
+test('default names no parentheses', () => {
+  const a = calc.calcListing({ ...A, name: '매물 A' }, ctx50), b = calc.calcListing({ ...B, name: '매물 B' }, ctx50);
+  assert.match(calc.verdictText(a, b, calc.compareListings(a, b)).verdict, /^매물 B가 한 달에/);
+});
+
+test('zero days gives no breakeven', () => {
+  const ctx = { ...ctx50, days: 0, hourly: 0 };
+  const a = calc.calcListing(A, ctx), b = calc.calcListing(B, ctx);
+  assert.equal(calc.compareListings(a, b).breakeven, null);
+});
+
+// 면적 · 평 환산 · 면적 경고 (1평 = 400/121 ㎡ ≈ 3.3058㎡)
+const withArea = (x, area) => calc.calcListing({ ...x, area }, ctx50);
+
+test('pyeong', () => {
+  near(calc.toPyeong(25), 7.5625, 1e-9);
+  near(calc.toPyeong(16), 4.84, 1e-9);
+});
+
+test('per pyeong yongsan', () => {
+  const a = withArea(A, 25), b = withArea(B, 16);
+  near(a.pyeong, 7.5625, 1e-9);
+  near(a.perPyeong, 17.854, 0.001);
+  near(b.perPyeong, 18.225, 0.001);
+  near(a.perSqm, 5.401, 0.001);
+  near(b.perSqm, 5.513, 0.001);
+});
+
+test('area warning yongsan', () => {
+  const a = withArea(A, 25), b = withArea(B, 16);
+  const c = calc.compareListings(a, b);
+  near(c.areaGap, 0.5625, 1e-9);
+  assert.equal(calc.verdictText(a, b, c).areaWarning,
+    '면적이 56% 다릅니다 (A 25㎡·7.6평, B 16㎡·4.8평). 평당 비용도 같이 보세요.');
+});
+
+test('area within 20%', () => {
+  const a = withArea(A, 25), b = withArea(B, 22);
+  const c = calc.compareListings(a, b);
+  assert.equal(c.areaGap, null);
+  assert.equal(calc.verdictText(a, b, c).areaWarning, '');
+});
+
+test('area zero or missing', () => {
+  for (const area of [0, undefined, -3]) {
+    const a = withArea(A, area);
+    assert.equal(a.pyeong, null);
+    assert.equal(a.perPyeong, null);
+    assert.equal(a.perSqm, null);
+    const c = calc.compareListings(a, withArea(B, 16));
+    assert.equal(c.areaGap, null);
+    assert.equal(calc.verdictText(a, withArea(B, 16), c).areaWarning, '');
+  }
+});
+
+test('fmt uses korean digits and one decimal', () => {
+  assert.equal(calc.fmt(1234.56), '1,234.6');
+  assert.equal(calc.fmt(5), '5');
+});

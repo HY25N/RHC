@@ -1,4 +1,4 @@
-# push·PR마다 backend 시험(pytest)을 GitHub 서버에서 자동으로 실행
+# push·PR마다 backend 시험(pytest)과 화면 계산 테스트(Node)를 GitHub 서버에서 자동으로 실행
 # 진짜 DB·.env 없이 돌아가는 시험만 있음 (가짜 DB·가짜 카카오·가짜 파일 서버 사용)
 name: tests
 
@@ -25,3 +25,13 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: pytest -v
+
+  calc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node --test "frontend/tests/*.test.js"

@@ -1,4 +1,4 @@
-# api.py 시험: 화면(/) 제공, /health·/regions, 거래 2000건 제한·압축, CORS, DB 경로, DB가 없을 때 503
+# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공, /health·/regions, 거래 2000건 제한·압축, CORS, DB 경로, DB가 없을 때 503
 # 진짜 DB 대신 시험마다 임시 DB를 만들어 api.DB_PATH를 바꿔 끼움
 
 import pytest
@@ -63,6 +63,24 @@ def test_frontend_api_base_switches_by_port():
     assert "const API_BASE = location.port === '5500' ? 'http://127.0.0.1:8000' : '';" in html
 
 
+def test_calc_js_served(client):
+    # 화면이 쓰는 계산 함수 파일도 같은 서버가 내보냄 (배포 주소에서 계산기가 멈추지 않게)
+    r = client.get("/rhc_calc.js")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/javascript")
+    assert r.content == (BACKEND.parent / "frontend" / "rhc_calc.js").read_bytes()
+
+
+def test_calc_js_hidden_from_docs(client):
+    assert "/rhc_calc.js" not in client.get("/openapi.json").json()["paths"]
+
+
+def test_html_loads_calc_js():
+    # 화면 파일이 계산 함수 파일을 불러오는 줄 (주소가 바뀌면 /rhc_calc.js 와 함께 고쳐야 함)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert '<script src="rhc_calc.js"></script>' in html
+
+
 # ---------- 검색·거래 목록 ----------
 
 def test_buildings_reads_db_path(tmp_path, monkeypatch):
@@ -103,3 +121,39 @@ def test_503_when_db_missing(client, tmp_path):
     assert client.get("/deals", params=dict(region_code="1", dong="a", jibun="1", building_name="b")).status_code == 503
     assert not (tmp_path / "none.db").exists()                       # 빈 DB 파일을 만들지 않음
     assert client.get("/health").status_code == 200 and client.get("/").status_code == 200
+
+
+# ---------- 직장 찾기 (/geocode): 카카오 대신 가짜 find_workplace ----------
+
+GANGNAM = {"name": "강남역 2호선", "address": "서울 강남구 강남대로 396", "category": "지하철역",
+           "latitude": 37.498, "longitude": 127.028, "approx": False}
+
+
+def test_geocode_returns_results(client, monkeypatch):
+    asked = []
+    monkeypatch.setattr(api, "find_workplace", lambda q: asked.append(q) or [GANGNAM])
+    r = client.get("/geocode", params={"address": "  강남역 "})
+    assert r.status_code == 200
+    assert r.json() == {"results": [GANGNAM]}
+    assert asked == ["강남역"]                                        # 앞뒤 빈칸은 떼고 찾음
+
+
+def test_geocode_404_when_nothing_found(client, monkeypatch):
+    monkeypatch.setattr(api, "find_workplace", lambda q: [])
+    r = client.get("/geocode", params={"address": "없는곳"})
+    assert r.status_code == 404
+    assert r.json()["detail"] == "찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요."
+
+
+def test_geocode_404_for_blank_without_asking_kakao(client, monkeypatch):
+    monkeypatch.setattr(api, "find_workplace", lambda q: pytest.fail("빈칸인데 카카오에 물어봄"))
+    assert client.get("/geocode", params={"address": "   "}).status_code == 404
+
+
+def test_geocode_502_when_kakao_fails(client, monkeypatch):
+    def boom(q):
+        raise api.KakaoRequestError("Status Code 500")
+    monkeypatch.setattr(api, "find_workplace", boom)
+    r = client.get("/geocode", params={"address": "강남역"})
+    assert r.status_code == 502
+    assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
