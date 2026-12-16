@@ -1,4 +1,4 @@
-# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공, /health·/regions, 거래 2000건 제한·압축, CORS, DB 경로, DB가 없을 때 503
+# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 거래 2000건 제한·압축, CORS, DB 경로, DB가 없을 때 503
 # 진짜 DB 대신 시험마다 임시 DB를 만들어 api.DB_PATH를 바꿔 끼움
 
 import pytest
@@ -75,6 +75,12 @@ def test_calc_js_hidden_from_docs(client):
     assert "/rhc_calc.js" not in client.get("/openapi.json").json()["paths"]
 
 
+def test_screen_files_not_cached(client):
+    # 배포 직후 브라우저가 옛 화면을 보여 주지 않게, 화면 파일 두 개는 매번 서버에 확인하게 함
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    assert client.get("/rhc_calc.js").headers["cache-control"] == "no-cache"
+
+
 def test_html_loads_calc_js():
     # 화면 파일이 계산 함수 파일을 불러오는 줄 (주소가 바뀌면 /rhc_calc.js 와 함께 고쳐야 함)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
@@ -90,6 +96,22 @@ def test_buildings_reads_db_path(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "DB_PATH", db)
     r = TestClient(api.app).get("/buildings", params={"q": "자이"})
     assert [b["building_name"] for b in r.json()] == ["자이테스트"]
+
+
+def test_buildings_special_chars_are_plain_letters(tmp_path, monkeypatch):
+    # 검색어의 %·_ 는 '아무 글자'가 아니라 글자 그대로 찾음 (예전에는 % 하나로 모든 건물이 나옴)
+    db = tmp_path / "s.db"
+    database.init_db(db)
+    names = ["래미안", "A_B타워", "100%아파트", "느낌표!빌", "AxB타워"]
+    database.save_deals([deal(building_name=n) for n in names], db)
+    monkeypatch.setattr(api, "DB_PATH", db)
+    c = TestClient(api.app)
+    found = lambda q: sorted(b["building_name"] for b in c.get("/buildings", params={"q": q}).json())
+    assert found("%") == ["100%아파트"]
+    assert found("_") == ["A_B타워"]
+    assert found("A_B") == ["A_B타워"]          # 예전에는 AxB타워도 나옴
+    assert found("!") == ["느낌표!빌"]
+    assert found("래미") == ["래미안"]          # 보통 검색은 그대로
 
 
 def test_deals_up_to_2000(client_with):

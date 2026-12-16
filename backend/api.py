@@ -29,6 +29,8 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 # 계산기 화면 파일 (backend 옆의 frontend 폴더)
 FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calculator.html"
 CALC_FILE = FRONTEND_FILE.parent / "rhc_calc.js"     # 화면이 불러 쓰는 계산 함수 파일
+# 화면 파일은 브라우저가 저장해 둔 것을 쓰기 전에 매번 서버에 바뀌었는지 물어보게 함 (배포 직후 옛 화면이 보이지 않게)
+NO_CACHE = {"Cache-Control": "no-cache"}
 
 
 def get_connection():
@@ -40,16 +42,22 @@ def get_connection():
     return conn
 
 
+def like_pattern(text):
+    """검색어를 LIKE 패턴으로 바꿈. %·_ 를 '아무 글자'가 아니라 글자 그대로 찾게 앞에 ! 를 붙임 (SQL의 ESCAPE '!' 와 짝)"""
+    escaped = text.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return f"%{escaped}%"
+
+
 @app.get("/", include_in_schema=False)
 def index():
     """계산기 화면. 배포 서버에서는 화면과 API가 같은 주소를 씀"""
-    return FileResponse(FRONTEND_FILE)
+    return FileResponse(FRONTEND_FILE, headers=NO_CACHE)
 
 
 @app.get("/rhc_calc.js", include_in_schema=False)
 def calc_js():
     """계산 함수 파일. 화면이 <script src="rhc_calc.js"> 로 불러감 (폴더 전체는 열지 않음)"""
-    return FileResponse(CALC_FILE, media_type="text/javascript")
+    return FileResponse(CALC_FILE, media_type="text/javascript", headers=NO_CACHE)
 
 
 @app.get("/health")
@@ -70,8 +78,8 @@ def search_buildings(
     region_code: str | None = Query(None, description="구 코드 (예: 11680). 비우면 서울 전체"),
 ):
     """건물명에 검색어가 포함된 건물 목록 (건물 단위로 묶어서 반환). region_code를 주면 그 구만"""
-    where = "building_name LIKE ?"
-    params = [f"%{q}%"]
+    where = "building_name LIKE ? ESCAPE '!'"
+    params = [like_pattern(q)]
     if region_code:
         where += " AND region_code = ?"
         params.append(region_code)
