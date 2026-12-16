@@ -42,6 +42,12 @@ def get_connection():
     return conn
 
 
+def like_pattern(text):
+    """검색어를 LIKE 패턴으로 바꿈. %·_ 를 '아무 글자'가 아니라 글자 그대로 찾게 앞에 ! 를 붙임 (SQL의 ESCAPE '!' 와 짝)"""
+    escaped = text.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return f"%{escaped}%"
+
+
 @app.get("/", include_in_schema=False)
 def index():
     """계산기 화면. 배포 서버에서는 화면과 API가 같은 주소를 씀"""
@@ -72,8 +78,8 @@ def search_buildings(
     region_code: str | None = Query(None, description="구 코드 (예: 11680). 비우면 서울 전체"),
 ):
     """건물명에 검색어가 포함된 건물 목록 (건물 단위로 묶어서 반환). region_code를 주면 그 구만"""
-    where = "building_name LIKE ?"
-    params = [f"%{q}%"]
+    where = "building_name LIKE ? ESCAPE '!'"
+    params = [like_pattern(q)]
     if region_code:
         where += " AND region_code = ?"
         params.append(region_code)

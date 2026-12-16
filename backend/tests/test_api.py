@@ -98,6 +98,22 @@ def test_buildings_reads_db_path(tmp_path, monkeypatch):
     assert [b["building_name"] for b in r.json()] == ["자이테스트"]
 
 
+def test_buildings_special_chars_are_plain_letters(tmp_path, monkeypatch):
+    # 검색어의 %·_ 는 '아무 글자'가 아니라 글자 그대로 찾음 (예전에는 % 하나로 모든 건물이 나옴)
+    db = tmp_path / "s.db"
+    database.init_db(db)
+    names = ["래미안", "A_B타워", "100%아파트", "느낌표!빌", "AxB타워"]
+    database.save_deals([deal(building_name=n) for n in names], db)
+    monkeypatch.setattr(api, "DB_PATH", db)
+    c = TestClient(api.app)
+    found = lambda q: sorted(b["building_name"] for b in c.get("/buildings", params={"q": q}).json())
+    assert found("%") == ["100%아파트"]
+    assert found("_") == ["A_B타워"]
+    assert found("A_B") == ["A_B타워"]          # 예전에는 AxB타워도 나옴
+    assert found("!") == ["느낌표!빌"]
+    assert found("래미") == ["래미안"]          # 보통 검색은 그대로
+
+
 def test_deals_up_to_2000(client_with):
     r = client_with(2100).get("/deals", params=BIG)
     assert r.status_code == 200 and len(r.json()) == 2000
