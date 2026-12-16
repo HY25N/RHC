@@ -97,7 +97,7 @@ test('zero days', () => {
 
 test('time value steps and saving rate default', () => {
   assert.deepEqual(calc.TIME_VALUES.map(t => t.value), [0, 30, 50, 70, 100]);
-  assert.equal(calc.TIME_VALUES.find(t => t.value === 50).label, '50% 기본');
+  assert.equal(calc.TIME_VALUES.find(t => t.value === 50).label, '보통 출퇴근(50%)');
   assert.equal(calc.DEFAULT_TIME_VALUE, 50);
   assert.equal(calc.DEFAULT_SAVING_RATE, 3.5);
   assert.equal(calc.SAVING_RATE_NOTE, '한국은행 기준금리 3.25%(2026-11-26) + 0.25%p');
