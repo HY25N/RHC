@@ -29,6 +29,8 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 # 계산기 화면 파일 (backend 옆의 frontend 폴더)
 FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calculator.html"
 CALC_FILE = FRONTEND_FILE.parent / "rhc_calc.js"     # 화면이 불러 쓰는 계산 함수 파일
+# 화면 파일은 브라우저가 저장해 둔 것을 쓰기 전에 매번 서버에 바뀌었는지 물어보게 함 (배포 직후 옛 화면이 보이지 않게)
+NO_CACHE = {"Cache-Control": "no-cache"}
 
 
 def get_connection():
@@ -43,13 +45,13 @@ def get_connection():
 @app.get("/", include_in_schema=False)
 def index():
     """계산기 화면. 배포 서버에서는 화면과 API가 같은 주소를 씀"""
-    return FileResponse(FRONTEND_FILE)
+    return FileResponse(FRONTEND_FILE, headers=NO_CACHE)
 
 
 @app.get("/rhc_calc.js", include_in_schema=False)
 def calc_js():
     """계산 함수 파일. 화면이 <script src="rhc_calc.js"> 로 불러감 (폴더 전체는 열지 않음)"""
-    return FileResponse(CALC_FILE, media_type="text/javascript")
+    return FileResponse(CALC_FILE, media_type="text/javascript", headers=NO_CACHE)
 
 
 @app.get("/health")

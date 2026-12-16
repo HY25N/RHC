@@ -1,4 +1,4 @@
-# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공, /health·/regions, 거래 2000건 제한·압축, CORS, DB 경로, DB가 없을 때 503
+# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 거래 2000건 제한·압축, CORS, DB 경로, DB가 없을 때 503
 # 진짜 DB 대신 시험마다 임시 DB를 만들어 api.DB_PATH를 바꿔 끼움
 
 import pytest
@@ -73,6 +73,12 @@ def test_calc_js_served(client):
 
 def test_calc_js_hidden_from_docs(client):
     assert "/rhc_calc.js" not in client.get("/openapi.json").json()["paths"]
+
+
+def test_screen_files_not_cached(client):
+    # 배포 직후 브라우저가 옛 화면을 보여 주지 않게, 화면 파일 두 개는 매번 서버에 확인하게 함
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    assert client.get("/rhc_calc.js").headers["cache-control"] == "no-cache"
 
 
 def test_html_loads_calc_js():
