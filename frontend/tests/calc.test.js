@@ -38,14 +38,69 @@ test('distance between two points', () => {
   near(calc.distanceKm(37.0, 127.0, 38.0, 127.0), 111.19, 0.01);   // 위도 1도 ≈ 111.19km
 });
 
-test('old formula keeps v1.0 numbers', () => {
-  const ctx = { days: 22, hourly: 330 / 176 };
-  const a = calc.calcListing(A, ctx), b = calc.calcListing(B, ctx);
-  near(a.total, 142.646);
-  near(b.total, 108.875);
-  near(a.commuteHours, 19.8, 1e-9);
-  assert.equal(a.base, 70);
-  assert.equal(a.vals.length, 5);
+// 새 식(v1.1.0): RHC = 고정 주거비 + 보증금 비용(대출 이자 + 내 돈 이자 손실) + 통근 비용(교통비 + 시간 가치)
+const ctx50 = { days: 22, hourly: 330 / 176, timeValue: 50, savingRate: 3.5 };
+
+test('new formula yongsan', () => {
+  const a = calc.calcListing(A, ctx50), b = calc.calcListing(B, ctx50);
+  near(a.fixed, 70, 1e-9);
+  near(a.loanInterest, 25.521, 0.001);
+  near(a.depositLoss, 10.9375, 1e-9);
+  near(a.timeCost, 18.5625, 1e-9);
+  near(a.cash, 105.521, 0.001);
+  near(a.hidden, 29.5, 1e-9);
+  near(a.total, 135.021, 0.001);
+  near(a.nonTime, 116.458, 0.001);
+  near(b.cash, 47, 1e-9);
+  near(b.depositLoss, 10.2725, 1e-9);
+  near(b.hidden, 41.21, 1e-9);
+  near(b.total, 88.21, 0.001);
+  near(b.commuteHours, 33, 1e-9);
+  assert.equal(a.name, '리마크빌마포');
+});
+
+test('time value 0 and 100', () => {
+  const at = tv => [A, B].map(x => calc.calcListing(x, { ...ctx50, timeValue: tv }).total);
+  const [a0, b0] = at(0), [a100, b100] = at(100);
+  near(a0, 116.458, 0.001); near(b0, 57.273, 0.001);
+  near(a100, 153.583, 0.001); near(b100, 119.148, 0.001);
+});
+
+test('loan larger than deposit', () => {
+  const r = calc.calcListing({ ...A, deposit: 1000, loanAmount: 2000 }, ctx50);
+  assert.equal(r.loan, 1000);
+  assert.equal(r.depositLoss, 0);
+  near(r.loanInterest, 1000 * 3.5 / 1200, 1e-9);
+});
+
+test('empty inputs give zeros', () => {
+  const zero = { name: '', deposit: 0, loanAmount: 0, loanRate: 0, rent: 0, mgmt: 0, util: 0, commuteMin: 0, fare: 0 };
+  const r = calc.calcListing(zero, ctx50);
+  for (const k of ['fixed', 'loan', 'loanInterest', 'depositLoss', 'fare', 'commuteHours', 'timeCost', 'cash', 'hidden', 'total', 'nonTime'])
+    assert.equal(r[k], 0, k);
+});
+
+test('negative numbers do not make negative deposit costs', () => {
+  const r = calc.calcListing({ ...A, deposit: -500, loanAmount: -100 }, ctx50);
+  assert.equal(r.loan, 0);
+  assert.equal(r.loanInterest, 0);
+  assert.equal(r.depositLoss, 0);
+});
+
+test('zero days', () => {
+  const hourly = calc.hourlyWage({ mode: 'income', income: 330, hours: 8, days: 0 });
+  const r = calc.calcListing(A, { ...ctx50, days: 0, hourly });
+  assert.equal(hourly, 0);
+  assert.equal(r.commuteHours, 0);
+  assert.equal(r.timeCost, 0);
+});
+
+test('time value steps and saving rate default', () => {
+  assert.deepEqual(calc.TIME_VALUES.map(t => t.value), [0, 30, 50, 70, 100]);
+  assert.equal(calc.TIME_VALUES.find(t => t.value === 50).label, '50% 기본');
+  assert.equal(calc.DEFAULT_TIME_VALUE, 50);
+  assert.equal(calc.DEFAULT_SAVING_RATE, 3.5);
+  assert.equal(calc.SAVING_RATE_NOTE, '한국은행 기준금리 3.25%(2026-11-26) + 0.25%p');
 });
 
 test('fmt uses korean digits and one decimal', () => {

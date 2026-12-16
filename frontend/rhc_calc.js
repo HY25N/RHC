@@ -14,6 +14,20 @@ const COMMUTE_MODES = {
   walk:    { label: '도보',     kmh: 4,  buffer: 0  },
 };
 
+// 통근 시간 가치: 통근 1시간을 내 시급의 몇 %로 볼지 (기본 50% = 미국 교통부 출퇴근 기준)
+const TIME_VALUES = [
+  { value: 0,   label: '0% 돈만' },
+  { value: 30,  label: '30% 쉬거나 책 읽음' },
+  { value: 50,  label: '50% 기본' },
+  { value: 70,  label: '70% 붐비거나 운전' },
+  { value: 100, label: '100% 일하는 시간과 같음' },
+];
+const DEFAULT_TIME_VALUE = 50;
+
+// 예금 금리 기본값(연 %): 보증금에 묶인 내 돈을 예금에 넣었다면 받았을 이자. 기준금리가 바뀌면 두 줄 같이 고치기
+const DEFAULT_SAVING_RATE = 3.5;
+const SAVING_RATE_NOTE = '한국은행 기준금리 3.25%(2026-11-26) + 0.25%p';
+
 // 숫자를 '1,234.5' 처럼 (소수 최대 1자리)
 const fmt = n => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
 
@@ -40,22 +54,28 @@ function estimateCommute(km, mode) {
 }
 
 // 매물 하나의 RHC 계산
-// x   = { name, deposit, loanAmount, loanRate, rent, mgmt, util, commuteMin, fare }
-// ctx = { days, hourly }
+// x   = { name, deposit, loanAmount, loanRate, rent, mgmt, util, commuteMin, fare }  (금액 만원, 금리 연 %, 통근 편도 분)
+// ctx = { days, hourly, timeValue, savingRate }  (월 근무일, 시급 만원/시간, 시간 가치 %, 예금 금리 연 %)
+// RHC = ① 고정 주거비 + ② 보증금 비용 + ③ 통근 비용
+//     = 통장에서 나가는 돈(①, 대출 이자, 교통비) + 보이지 않는 비용(내 돈 이자 손실, 시간)
 function calcListing(x, ctx) {
-  const interest = Math.min(x.loanAmount, x.deposit) * x.loanRate / 100 / 12;  // 월 대출 이자
-  const commuteHours = x.commuteMin * 2 / 60 * ctx.days;                        // 월 통근 시간(왕복)
-  const commute = commuteHours * ctx.hourly + x.fare;                           // 시간 가치 + 교통비
+  const fixed = x.rent + x.mgmt + x.util;                                    // ① 월세 + 관리비 + 공과금
+  const loan = Math.max(0, Math.min(x.loanAmount, x.deposit));               // 대출금은 보증금을 넘지 않게
+  const loanInterest = loan * x.loanRate / 100 / 12;                          // ② 대출 이자
+  const depositLoss = Math.max(0, x.deposit - loan) * ctx.savingRate / 100 / 12;   // ② 내 돈 이자 손실
+  const commuteHours = x.commuteMin * 2 / 60 * ctx.days;                      // 월 통근 시간(왕복)
+  const timeCost = commuteHours * ctx.hourly * ctx.timeValue / 100;          // ③ 시간 비용
+  const cash = fixed + loanInterest + x.fare;                                 // 통장에서 나가는 돈
+  const hidden = depositLoss + timeCost;                                      // 보이지 않는 비용
   return {
-    name: x.name,
-    vals: [x.rent, x.mgmt, x.util, interest, commute],   // 화면 LABELS 순서와 동일
-    base: x.rent + x.mgmt + x.util,                       // 기본 비용(월세+관리비+공과금)
-    total: x.rent + x.mgmt + x.util + interest + commute, // RHC
-    commuteHours,
+    name: x.name, fixed, loan, loanInterest, depositLoss, fare: x.fare, commuteHours, timeCost,
+    cash, hidden,
+    total: cash + hidden,                                                     // RHC
+    nonTime: cash + depositLoss,                                              // 시간을 뺀 비용 (손익분기 계산용)
   };
 }
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, fmt, hourlyWage, distanceKm, estimateCommute, calcListing };
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing };
 }
