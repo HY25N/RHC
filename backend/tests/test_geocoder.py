@@ -1,4 +1,4 @@
-# kakao_geocoder.py 시험: 시간 초과 재시도, 오류와 '주소 없음' 구별, 같은 동만 인정, 연속 실패 시 멈춤
+# kakao_geocoder.py 시험: 시간 초과 재시도, 오류와 '주소 없음' 구별, 같은 동만 인정, 연속 실패 시 멈춤, 직장 찾기(주소 → 장소 후보)
 # 카카오 요청(requests.get)은 미리 정한 응답을 순서대로 돌려주는 가짜로 바꿈
 
 import pytest
@@ -42,13 +42,11 @@ def test_timeout_retried_once_then_ok(fake):
     assert len(log) == 2
 
 
-def test_timeout_twice_raises_and_get_coordinates_returns_none(fake):
+def test_timeout_twice_raises(fake):
     _, plan = fake
     plan += [requests.ConnectTimeout(), requests.ConnectTimeout()]
     with pytest.raises(kg.KakaoRequestError):
         kg.search_address("a")
-    plan += [requests.ConnectTimeout(), requests.ConnectTimeout()]
-    assert kg.get_coordinates("a") == (None, None)          # /geocode는 (None, None) → 404
 
 
 def test_status_error_raises(fake):
@@ -124,3 +122,73 @@ def test_default_path_is_db_path(monkeypatch, tmp_path):
     database.init_db(db)
     monkeypatch.setattr(kg.update_db_coordinates, "__defaults__", (db, None))   # 기본 경로만 시험 DB로
     assert kg.update_db_coordinates() == (0, 0)             # 좌표 없는 건물 0개 → 카카오 호출 없음
+
+
+# ---------- 직장 찾기 (find_workplace): 주소 → 아니면 장소 이름 후보 ----------
+
+def place(name, road="서울 강남구 강남대로 396", jibun="서울 강남구 역삼동 858", group="지하철역", cat="교통,수송 > 지하철,전철 > 수도권2호선"):
+    """가짜 카카오 장소 하나"""
+    return {"place_name": name, "road_address_name": road, "address_name": jibun,
+            "category_group_name": group, "category_name": cat, "y": "37.498", "x": "127.028"}
+
+
+def test_workplace_exact_address_only(fake):
+    log, plan = fake
+    plan += [Resp(docs=[{"address_type": "ROAD_ADDR", "address_name": "서울 중구 세종대로 110", "y": "37.5664", "x": "126.9779"}])]
+    assert kg.find_workplace("세종대로 110") == [
+        {"name": "서울 중구 세종대로 110", "address": "서울 중구 세종대로 110", "category": "주소",
+         "latitude": 37.5664, "longitude": 126.9779, "approx": False}]
+    assert len(log) == 1                                    # 정확한 주소면 장소 검색은 하지 않음
+
+
+def test_workplace_region_then_places(fake):
+    log, plan = fake
+    plan += [Resp(docs=[{"address_type": "REGION", "address_name": "서울 용산구", "y": "37.53", "x": "126.98"}]),
+             Resp(docs=[place("용산역"), place("용산전자상가"), place("용산공원")])]
+    r = kg.find_workplace("용산")
+    assert [x["name"] for x in r] == ["서울 용산구", "용산역", "용산전자상가", "용산공원"]
+    assert r[0]["approx"] is True and r[0]["category"] == "지역(대략)"
+    assert all(x["approx"] is False for x in r[1:])
+    assert log == [("address.json", "용산"), ("keyword.json", "용산")]
+
+
+def test_workplace_places_only_asks_five(fake, monkeypatch):
+    _, plan = fake
+    plan += [Resp(), Resp(docs=[place(f"강남역 {i}") for i in range(5)])]
+    sizes = []
+    get = kg.requests.get
+    def spy(url, headers=None, params=None, timeout=None):
+        if url.endswith("keyword.json"): sizes.append(params.get("size"))
+        return get(url, headers=headers, params=params, timeout=timeout)
+    monkeypatch.setattr(kg.requests, "get", spy)
+    r = kg.find_workplace("강남역")
+    assert len(r) == 5 and r[0]["address"] == "서울 강남구 강남대로 396" and r[0]["category"] == "지하철역"
+    assert sizes == [5]
+
+
+def test_workplace_nothing_found(fake):
+    _, plan = fake
+    plan += [Resp(), Resp()]
+    assert kg.find_workplace("아무것도없는곳") == []
+
+
+def test_workplace_kakao_error_raises(fake, monkeypatch):
+    _, plan = fake
+    plan += [Resp(500)]
+    with pytest.raises(kg.KakaoRequestError):
+        kg.find_workplace("강남역")
+    plan += [Resp(), Resp(429)]                              # 장소 검색에서 오류가 나도 마찬가지
+    with pytest.raises(kg.KakaoRequestError):
+        kg.find_workplace("강남역")
+    monkeypatch.setattr(kg, "KAKAO_REST_API_KEY", None)
+    with pytest.raises(kg.KakaoRequestError):
+        kg.find_workplace("강남역")
+
+
+def test_workplace_place_fallbacks(fake):
+    # 도로명 주소·분류 그룹이 빈 장소 → 지번 주소, 분류 이름의 마지막 칸
+    _, plan = fake
+    plan += [Resp(), Resp(docs=[place("일공이디자인", road="", group="", cat="서비스,산업 > 디자인")])]
+    r = kg.find_workplace("일공이")
+    assert r[0]["address"] == "서울 강남구 역삼동 858"
+    assert r[0]["category"] == "디자인"

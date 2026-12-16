@@ -121,3 +121,39 @@ def test_503_when_db_missing(client, tmp_path):
     assert client.get("/deals", params=dict(region_code="1", dong="a", jibun="1", building_name="b")).status_code == 503
     assert not (tmp_path / "none.db").exists()                       # 빈 DB 파일을 만들지 않음
     assert client.get("/health").status_code == 200 and client.get("/").status_code == 200
+
+
+# ---------- 직장 찾기 (/geocode): 카카오 대신 가짜 find_workplace ----------
+
+GANGNAM = {"name": "강남역 2호선", "address": "서울 강남구 강남대로 396", "category": "지하철역",
+           "latitude": 37.498, "longitude": 127.028, "approx": False}
+
+
+def test_geocode_returns_results(client, monkeypatch):
+    asked = []
+    monkeypatch.setattr(api, "find_workplace", lambda q: asked.append(q) or [GANGNAM])
+    r = client.get("/geocode", params={"address": "  강남역 "})
+    assert r.status_code == 200
+    assert r.json() == {"results": [GANGNAM]}
+    assert asked == ["강남역"]                                        # 앞뒤 빈칸은 떼고 찾음
+
+
+def test_geocode_404_when_nothing_found(client, monkeypatch):
+    monkeypatch.setattr(api, "find_workplace", lambda q: [])
+    r = client.get("/geocode", params={"address": "없는곳"})
+    assert r.status_code == 404
+    assert r.json()["detail"] == "찾지 못했습니다. 주소, 역 이름, 회사 이름으로 입력해 보세요."
+
+
+def test_geocode_404_for_blank_without_asking_kakao(client, monkeypatch):
+    monkeypatch.setattr(api, "find_workplace", lambda q: pytest.fail("빈칸인데 카카오에 물어봄"))
+    assert client.get("/geocode", params={"address": "   "}).status_code == 404
+
+
+def test_geocode_502_when_kakao_fails(client, monkeypatch):
+    def boom(q):
+        raise api.KakaoRequestError("Status Code 500")
+    monkeypatch.setattr(api, "find_workplace", boom)
+    r = client.get("/geocode", params={"address": "강남역"})
+    assert r.status_code == 502
+    assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."

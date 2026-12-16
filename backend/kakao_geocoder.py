@@ -15,19 +15,18 @@ MAX_FAILS_IN_A_ROW = 20     # 연속 실패 시 키·한도 문제로 보고 좌
 class KakaoRequestError(Exception):
     """카카오에 연결하지 못하거나(시간 초과) 오류 응답을 받음 → '주소 없음'과 구별"""
 
-def search_address(address):
+def _kakao_documents(kind, params):
     """
-    주소 문자열 → (위도, 경도) 주소가 없으면(None, None)
-    연결 실패·오류 응답이면 한 번 더 시도, 실패 시 KakaoRequestError 발생
+    카카오 로컬 검색 한 번. kind 는 'address'(주소) 또는 'keyword'(장소 이름). 결과 documents 목록을 돌려줌
+    연결 실패면 한 번 더 시도, 그래도 실패하거나 오류 응답·키 없음이면 KakaoRequestError 발생
     """
     if not KAKAO_REST_API_KEY:
         raise KakaoRequestError("KAKAO_REST_API_KEY가 설정되지 않았습니다.")
 
-    url = "https://dapi.kakao.com/v2/local/search/address.json"
-    headers = {"Authorization": f"KakaoAK {KAKAO_REST_API_KEY}"    }
-    params = {"query": address}
+    url = f"https://dapi.kakao.com/v2/local/search/{kind}.json"
+    headers = {"Authorization": f"KakaoAK {KAKAO_REST_API_KEY}"}
 
-    for attempt in (1,2):   # 연결이 끊키는 경우 한 번 더
+    for attempt in (1, 2):   # 연결이 끊기는 경우 한 번 더
         try:
             response = requests.get(url, headers=headers, params=params, timeout=10)
         except requests.RequestException as e:
@@ -36,24 +35,47 @@ def search_address(address):
             continue
         if response.status_code != 200:
             raise KakaoRequestError(f"Status Code {response.status_code}: {response.text}")
-        
-        documents = response.json().get("documents")
-        if documents:
-            # 첫 번째 검색 결과의 경도(x), 위도(y) 추출
-            return float(documents[0]["y"]), float(documents[0]["x"])
-        print(f"주소 검색 결과 없음: {address}")
-        return None, None
+        return response.json().get("documents") or []
 
-def get_coordinates(address):
+def search_address(address):
     """
-    주소 문자열을 받아 카카오 Local API를 통해 (위도, 경도) 튜플을 반환합니다.
-    못 찾거나 오류면 (None, None) — /geocode API에서 사용
+    주소 문자열 → (위도, 경도) 주소가 없으면(None, None)
+    연결 실패·오류 응답이면 한 번 더 시도, 실패 시 KakaoRequestError 발생
     """
-    try:
-        return search_address(address)
-    except KakaoRequestError as e:
-        print(f"지오코딩 처리 중 오류 발생: {e}")
-        return None, None
+    documents = _kakao_documents("address", {"query": address})
+    if documents:
+        # 첫 번째 검색 결과의 경도(x), 위도(y) 추출
+        return float(documents[0]["y"]), float(documents[0]["x"])
+    print(f"주소 검색 결과 없음: {address}")
+    return None, None
+
+PLACE_RESULTS = 5          # 직장 찾기: 장소 이름 후보 수
+EXACT_ADDRESS = ("REGION_ADDR", "ROAD_ADDR")   # 지번 주소·도로명 주소 = 정확한 위치 (REGION·ROAD 는 동네·도로 전체)
+
+def find_workplace(query):
+    """
+    직장 찾기 (/geocode 에서 사용). 결과는 그대로 화면에 보내기만 하고 저장하지 않음 (카카오 정책: 실시간 호출만)
+    1. 주소로 정확히 찾으면 그것 하나만
+    2. 아니면 장소 이름 후보 최대 5개. 주소 검색이 동네·도로 단위로만 찾았으면 그 위치를 '대략' 후보로 맨 앞에
+    결과: [{name, address, category, latitude, longitude, approx}], 못 찾으면 []
+    카카오 연결·키·오류 응답이면 KakaoRequestError
+    """
+    results = []
+    docs = _kakao_documents("address", {"query": query})
+    if docs:
+        d = docs[0]
+        exact = d.get("address_type") in EXACT_ADDRESS
+        item = {"name": d["address_name"], "address": d["address_name"], "category": "주소" if exact else "지역(대략)",
+                "latitude": float(d["y"]), "longitude": float(d["x"]), "approx": not exact}
+        if exact:
+            return [item]
+        results.append(item)
+
+    for p in _kakao_documents("keyword", {"query": query, "size": PLACE_RESULTS}):
+        category = p.get("category_group_name") or p.get("category_name", "").split(" > ")[-1]   # '교통,수송 > … > 수도권2호선' → 마지막 칸
+        results.append({"name": p["place_name"], "address": p.get("road_address_name") or p.get("address_name", ""),
+                        "category": category, "latitude": float(p["y"]), "longitude": float(p["x"]), "approx": False})
+    return results
 
 def get_coordinates_by_keyword(gu, dong, building_name):
     """

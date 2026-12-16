@@ -7,7 +7,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 
 from database import DB_PATH
-from kakao_geocoder import get_coordinates
+from kakao_geocoder import KakaoRequestError, find_workplace
 from regions import SEOUL_GU, gu_name
 
 app = FastAPI(title="RHC API")
@@ -118,9 +118,16 @@ def building_deals(
     return [dict(r) for r in rows]
 
 @app.get("/geocode")
-def geocode(address: str = Query(..., min_length=1, description="찾을 주소 (예: 서울 중구 세종대로 110)")):
-    """주소를 좌표(위도, 경도)로 바꿔 줌. 카카오 REST 키는 서버에만 두고 브라우저에는 결과만 보냄"""
-    lat, lng = get_coordinates(address.strip())
-    if lat is None or lng is None:
-        raise HTTPException(status_code=404, detail="주소를 찾지 못했습니다. 도로명 또는 지번 주소로 입력해 주세요.")
-    return {"address": address.strip(), "latitude": lat, "longitude": lng}
+def geocode(address: str = Query(..., min_length=1, description="직장 주소·역·회사 이름 (예: 강남역, 서울 중구 세종대로 110)")):
+    """직장 찾기. 정확한 주소면 1개, 아니면 장소 후보(최대 6개). 카카오 REST 키는 서버에만 두고 브라우저에는 결과만 보냄"""
+    query = address.strip()
+    results = []
+    if query:
+        try:
+            results = find_workplace(query)
+        except KakaoRequestError as e:
+            print(f"/geocode 카카오 오류: {e}")
+            raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
+    if not results:
+        raise HTTPException(status_code=404, detail="찾지 못했습니다. 주소, 역 이름, 회사 이름으로 입력해 보세요.")
+    return {"results": results}
