@@ -24,7 +24,7 @@ const TIME_VALUES = [
 ];
 const DEFAULT_TIME_VALUE = 50;
 
-// 예금 금리 기본값(연 %): 보증금에 묶인 내 돈을 예금에 넣었다면 받았을 이자. 기준금리가 바뀌면 두 줄 같이 고치기
+// 예금리 기본값(연 %): 보증금에 묶인 내 돈을 예금에 넣었다면 받았을 이자. 기준금리가 바뀌면 두 줄 같이 고치기
 const DEFAULT_SAVING_RATE = 3.5;
 const SAVING_RATE_NOTE = '한국은행 기준금리 3.25%(2026-11-26) + 0.25%p';
 
@@ -58,7 +58,7 @@ const toPyeong = sqm => sqm * 121 / 400;
 
 // 매물 하나의 RHC 계산
 // x   = { name, deposit, loanAmount, loanRate, rent, mgmt, util, commuteMin, fare, area }  (금액 만원, 금리 연 %, 통근 편도 분, 전용 면적 ㎡ — 없으면 0)
-// ctx = { days, hourly, timeValue, savingRate }  (월 근무일, 시급 만원/시간, 시간 가치 %, 예금 금리 연 %)
+// ctx = { days, hourly, timeValue, savingRate }  (월 근무일, 시급 만원/시간, 시간 가치 %, 예금리 연 %)
 // RHC = ① 고정 주거비 + ② 보증금 비용 + ③ 통근 비용
 //     = 실제 지출비(①, 대출 이자, 교통비) + 암묵적 비용(예치 이자 손실, 시간)
 function calcListing(x, ctx) {

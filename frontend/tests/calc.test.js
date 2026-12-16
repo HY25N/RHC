@@ -38,7 +38,7 @@ test('distance between two points', () => {
   near(calc.distanceKm(37.0, 127.0, 38.0, 127.0), 111.19, 0.01);   // 위도 1도 ≈ 111.19km
 });
 
-// 새 식(v1.1.0): RHC = 고정 주거비 + 보증금 비용(대출 이자 + 내 돈 이자 손실) + 통근 비용(교통비 + 시간 가치)
+// 새 식(v1.1.0): RHC = 고정 주거비 + 보증금 비용(대출 이자 + 예치 이자 손실) + 통근 비용(교통비 + 시간 가치)
 const ctx50 = { days: 22, hourly: 330 / 176, timeValue: 50, savingRate: 3.5 };
 
 test('new formula yongsan', () => {
