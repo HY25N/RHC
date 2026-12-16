@@ -28,6 +28,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # 계산기 화면 파일 (backend 옆의 frontend 폴더)
 FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calculator.html"
+CALC_FILE = FRONTEND_FILE.parent / "rhc_calc.js"     # 화면이 불러 쓰는 계산 함수 파일
 
 
 def get_connection():
@@ -43,6 +44,12 @@ def get_connection():
 def index():
     """계산기 화면. 배포 서버에서는 화면과 API가 같은 주소를 씀"""
     return FileResponse(FRONTEND_FILE)
+
+
+@app.get("/rhc_calc.js", include_in_schema=False)
+def calc_js():
+    """계산 함수 파일. 화면이 <script src="rhc_calc.js"> 로 불러감 (폴더 전체는 열지 않음)"""
+    return FileResponse(CALC_FILE, media_type="text/javascript")
 
 
 @app.get("/health")

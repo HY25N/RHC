@@ -1,0 +1,134 @@
+/*
+  RHC 계산 함수 모음 (화면과 상관없는 계산만)
+  ─────────────────────────────────────────────
+  - 화면(rhc_calculator.html)이 <script src="rhc_calc.js"> 로 불러서 씁니다.
+  - 테스트(frontend/tests/calc.test.js)가 Node 로 불러서 검사합니다.
+  - 여기서는 화면(document)을 건드리지 않습니다. 숫자를 받아 숫자를 돌려줄 뿐입니다.
+  단위: 금액은 모두 "만원/월", 시급은 "만원/시간".
+*/
+
+// 통근 수단별 직선거리 기준 속도(km/h)와 여유 시간(분)
+const COMMUTE_MODES = {
+  transit: { label: '대중교통', kmh: 15, buffer: 10 },   // 역까지 걷기·기다리기 포함
+  car:     { label: '자가용',   kmh: 20, buffer: 5  },   // 주차·차까지 걷기 포함
+  walk:    { label: '도보',     kmh: 4,  buffer: 0  },
+};
+
+// 통근 시간 가치: 통근 1시간을 내 시급의 몇 %로 볼지 (기본 50% = 미국 교통부 출퇴근 기준)
+const TIME_VALUES = [
+  { value: 0,   label: '0% 돈만' },
+  { value: 30,  label: '30% 쉬거나 책 읽음' },
+  { value: 50,  label: '50% 기본' },
+  { value: 70,  label: '70% 붐비거나 운전' },
+  { value: 100, label: '100% 일하는 시간과 같음' },
+];
+const DEFAULT_TIME_VALUE = 50;
+
+// 예금 금리 기본값(연 %): 보증금에 묶인 내 돈을 예금에 넣었다면 받았을 이자. 기준금리가 바뀌면 두 줄 같이 고치기
+const DEFAULT_SAVING_RATE = 3.5;
+const SAVING_RATE_NOTE = '한국은행 기준금리 3.25%(2026-11-26) + 0.25%p';
+
+// 숫자를 '1,234.5' 처럼 (소수 최대 1자리)
+const fmt = n => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
+
+// 적용 시급(만원/시간): 월급 / 시급 두 가지 방식
+// wage 는 원 단위, income 은 만원 단위
+function hourlyWage({ mode, income = 0, wage = 0, hours = 0, days = 0 }) {
+  if (mode === 'wage') return wage / 10000;
+  return hours * days > 0 ? income / (hours * days) : 0;   // 월급 ÷ 월 근무시간
+}
+
+// 두 좌표 사이 직선거리(km): 하버사인 공식
+function distanceKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;                                    // 지구 반지름(km)
+  const rad = d => d * Math.PI / 180;
+  const dLat = rad(lat2 - lat1), dLng = rad(lng2 - lng1);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// 편도 통근 시간(분) 추정: 직선거리 ÷ 속도 + 여유 시간. mode 는 COMMUTE_MODES 의 키
+function estimateCommute(km, mode) {
+  const m = COMMUTE_MODES[mode] || COMMUTE_MODES.transit;   // 모르는 값이면 대중교통
+  return Math.round(km / m.kmh * 60 + m.buffer);
+}
+
+// ㎡ → 평 (1평 = 400/121 ㎡ ≈ 3.3058㎡)
+const toPyeong = sqm => sqm * 121 / 400;
+
+// 매물 하나의 RHC 계산
+// x   = { name, deposit, loanAmount, loanRate, rent, mgmt, util, commuteMin, fare, area }  (금액 만원, 금리 연 %, 통근 편도 분, 전용 면적 ㎡ — 없으면 0)
+// ctx = { days, hourly, timeValue, savingRate }  (월 근무일, 시급 만원/시간, 시간 가치 %, 예금 금리 연 %)
+// RHC = ① 고정 주거비 + ② 보증금 비용 + ③ 통근 비용
+//     = 통장에서 나가는 돈(①, 대출 이자, 교통비) + 보이지 않는 비용(내 돈 이자 손실, 시간)
+function calcListing(x, ctx) {
+  const fixed = x.rent + x.mgmt + x.util;                                    // ① 월세 + 관리비 + 공과금
+  const loan = Math.max(0, Math.min(x.loanAmount, x.deposit));               // 대출금은 보증금을 넘지 않게
+  const loanInterest = loan * x.loanRate / 100 / 12;                          // ② 대출 이자
+  const depositLoss = Math.max(0, x.deposit - loan) * ctx.savingRate / 100 / 12;   // ② 내 돈 이자 손실
+  const commuteHours = x.commuteMin * 2 / 60 * ctx.days;                      // 월 통근 시간(왕복)
+  const timeCost = commuteHours * ctx.hourly * ctx.timeValue / 100;          // ③ 시간 비용
+  const cash = fixed + loanInterest + x.fare;                                 // 통장에서 나가는 돈
+  const hidden = depositLoss + timeCost;                                      // 보이지 않는 비용
+  const total = cash + hidden;                                                // RHC
+  const area = x.area > 0 ? x.area : null;                                    // 면적이 없으면 평·평당 표시 안 함
+  return {
+    name: x.name, fixed, loan, loanInterest, depositLoss, fare: x.fare, commuteHours, timeCost,
+    cash, hidden,
+    total,
+    nonTime: cash + depositLoss,                                              // 시간을 뺀 비용 (손익분기 계산용)
+    area,
+    pyeong: area && toPyeong(area),
+    perPyeong: area && total / toPyeong(area),                                // 평당 월 비용
+    perSqm: area && total / area,                                             // ㎡당 월 비용
+  };
+}
+
+// 두 매물 비교: 어느 쪽이 덜 드는지 + 손익분기
+// A, B 는 calcListing 결과. 차이가 0.05만원 미만이면 winner 는 null (거의 같음)
+// 손익분기: 통근이 짧은 쪽(fast)이 시간 말고 더 내는 돈(extra) ÷ 아끼는 시간 = 시간 1시간의 값(원)
+function compareListings(A, B) {
+  const diff = Math.abs(A.total - B.total);
+  const winner = diff < 0.05 ? null : (A.total <= B.total ? 'A' : 'B');
+  const dh = A.commuteHours - B.commuteHours;
+  let breakeven = null;
+  if (Math.abs(dh) >= 0.05) {                                // 통근 시간이 거의 같으면 손익분기 없음
+    const fast = dh < 0 ? 'A' : 'B';
+    const [F, S] = fast === 'A' ? [A, B] : [B, A];
+    const extra = F.nonTime - S.nonTime, hoursSaved = Math.abs(dh);
+    breakeven = { fast, extra, hoursSaved, wonPerHour: extra > 0 ? Math.round(extra / hoursSaved * 10000) : null };
+  }
+  // 면적 차이: 둘 다 면적이 있고 큰 쪽이 작은 쪽보다 20% 넘게 크면 경고
+  let areaGap = null;
+  if (A.area && B.area) {
+    const gap = Math.max(A.area, B.area) / Math.min(A.area, B.area) - 1;
+    if (gap > 0.2) areaGap = gap;
+  }
+  return { winner, diff, yearly: diff * 12, breakeven, areaGap };
+}
+
+// 판정 문구 (비용만 말함. '유리'는 손익분기에서만) + 면적 경고
+function verdictText(A, B, cmp) {
+  let verdict = '두 매물의 한 달 비용이 거의 같습니다.';
+  if (cmp.winner) {
+    const name = (cmp.winner === 'A' ? A : B).name, plain = `매물 ${cmp.winner}`;
+    const label = name === plain ? plain : `${plain}(${name})`;   // 이름이 기본값이면 괄호 생략
+    verdict = `${label}가 한 달에 ${fmt(cmp.diff)}만원 덜 듭니다. (1년 ${fmt(cmp.yearly)}만원)`;
+  }
+  const be = cmp.breakeven;
+  let breakeven = '';
+  if (be && be.wonPerHour === null) {
+    breakeven = `매물 ${be.fast}는 돈도 덜 들고 통근도 월 ${fmt(be.hoursSaved)}시간 짧습니다.`;
+  } else if (be) {
+    breakeven = `손익분기: 매물 ${be.fast}는 시간 말고도 월 ${fmt(be.extra)}만원 더 들지만 통근이 월 ${fmt(be.hoursSaved)}시간 짧습니다. `
+      + `내 시간을 시간당 ${be.wonPerHour.toLocaleString('ko-KR')}원보다 비싸게 보면 매물 ${be.fast}가 유리합니다.`;
+  }
+  const areaWarning = cmp.areaGap === null ? '' :
+    `면적이 ${Math.round(cmp.areaGap * 100)}% 다릅니다 (A ${fmt(A.area)}㎡·${fmt(A.pyeong)}평, B ${fmt(B.area)}㎡·${fmt(B.pyeong)}평). 평당 비용도 같이 보세요.`;
+  return { verdict, breakeven, areaWarning };
+}
+
+// Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
+if (typeof module !== 'undefined') {
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, compareListings, verdictText, toPyeong };
+}

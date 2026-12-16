@@ -1,4 +1,4 @@
-# api.py 시험: 화면(/) 제공, /health·/regions, 거래 2000건 제한·압축, CORS, DB 경로, DB가 없을 때 503
+# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공, /health·/regions, 거래 2000건 제한·압축, CORS, DB 경로, DB가 없을 때 503
 # 진짜 DB 대신 시험마다 임시 DB를 만들어 api.DB_PATH를 바꿔 끼움
 
 import pytest
@@ -61,6 +61,24 @@ def test_frontend_api_base_switches_by_port():
     # Live Server(5500)로 열면 로컬 서버(8000)에, 서버가 보낸 화면이면 같은 주소에 요청
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     assert "const API_BASE = location.port === '5500' ? 'http://127.0.0.1:8000' : '';" in html
+
+
+def test_calc_js_served(client):
+    # 화면이 쓰는 계산 함수 파일도 같은 서버가 내보냄 (배포 주소에서 계산기가 멈추지 않게)
+    r = client.get("/rhc_calc.js")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/javascript")
+    assert r.content == (BACKEND.parent / "frontend" / "rhc_calc.js").read_bytes()
+
+
+def test_calc_js_hidden_from_docs(client):
+    assert "/rhc_calc.js" not in client.get("/openapi.json").json()["paths"]
+
+
+def test_html_loads_calc_js():
+    # 화면 파일이 계산 함수 파일을 불러오는 줄 (주소가 바뀌면 /rhc_calc.js 와 함께 고쳐야 함)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert '<script src="rhc_calc.js"></script>' in html
 
 
 # ---------- 검색·거래 목록 ----------
