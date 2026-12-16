@@ -16,15 +16,15 @@ const COMMUTE_MODES = {
 
 // 통근 시간 가치: 통근 1시간을 내 시급의 몇 %로 볼지 (기본 50% = 미국 교통부 출퇴근 기준)
 const TIME_VALUES = [
-  { value: 0,   label: '0% 돈만' },
-  { value: 30,  label: '30% 쉬거나 책 읽음' },
-  { value: 50,  label: '50% 기본' },
-  { value: 70,  label: '70% 붐비거나 운전' },
-  { value: 100, label: '100% 일하는 시간과 같음' },
+  { value: 0,   label: '시간 제외(0%)' },
+  { value: 30,  label: '30%' },
+  { value: 50,  label: '보통 출퇴근(50%)' },
+  { value: 70,  label: '70%' },
+  { value: 100, label: '근무 시간 비례(100%)' },
 ];
 const DEFAULT_TIME_VALUE = 50;
 
-// 예금 금리 기본값(연 %): 보증금에 묶인 내 돈을 예금에 넣었다면 받았을 이자. 기준금리가 바뀌면 두 줄 같이 고치기
+// 예금리 기본값(연 %): 보증금에 묶인 내 돈을 예금에 넣었다면 받았을 이자. 기준금리가 바뀌면 두 줄 같이 고치기
 const DEFAULT_SAVING_RATE = 3.5;
 const SAVING_RATE_NOTE = '한국은행 기준금리 3.25%(2026-11-26) + 0.25%p';
 
@@ -58,18 +58,18 @@ const toPyeong = sqm => sqm * 121 / 400;
 
 // 매물 하나의 RHC 계산
 // x   = { name, deposit, loanAmount, loanRate, rent, mgmt, util, commuteMin, fare, area }  (금액 만원, 금리 연 %, 통근 편도 분, 전용 면적 ㎡ — 없으면 0)
-// ctx = { days, hourly, timeValue, savingRate }  (월 근무일, 시급 만원/시간, 시간 가치 %, 예금 금리 연 %)
+// ctx = { days, hourly, timeValue, savingRate }  (월 근무일, 시급 만원/시간, 시간 가치 %, 예금리 연 %)
 // RHC = ① 고정 주거비 + ② 보증금 비용 + ③ 통근 비용
-//     = 통장에서 나가는 돈(①, 대출 이자, 교통비) + 보이지 않는 비용(내 돈 이자 손실, 시간)
+//     = 실제 지출비(①, 대출 이자, 교통비) + 암묵적 비용(예치 이자 손실, 시간)
 function calcListing(x, ctx) {
   const fixed = x.rent + x.mgmt + x.util;                                    // ① 월세 + 관리비 + 공과금
   const loan = Math.max(0, Math.min(x.loanAmount, x.deposit));               // 대출금은 보증금을 넘지 않게
   const loanInterest = loan * x.loanRate / 100 / 12;                          // ② 대출 이자
-  const depositLoss = Math.max(0, x.deposit - loan) * ctx.savingRate / 100 / 12;   // ② 내 돈 이자 손실
+  const depositLoss = Math.max(0, x.deposit - loan) * ctx.savingRate / 100 / 12;   // ② 예치 이자 손실
   const commuteHours = x.commuteMin * 2 / 60 * ctx.days;                      // 월 통근 시간(왕복)
   const timeCost = commuteHours * ctx.hourly * ctx.timeValue / 100;          // ③ 시간 비용
-  const cash = fixed + loanInterest + x.fare;                                 // 통장에서 나가는 돈
-  const hidden = depositLoss + timeCost;                                      // 보이지 않는 비용
+  const cash = fixed + loanInterest + x.fare;                                 // 실제 지출비
+  const hidden = depositLoss + timeCost;                                      // 암묵적 비용
   const total = cash + hidden;                                                // RHC
   const area = x.area > 0 ? x.area : null;                                    // 면적이 없으면 평·평당 표시 안 함
   return {

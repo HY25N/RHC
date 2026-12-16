@@ -33,7 +33,7 @@
       --line: #d8e0e6;    /* 테두리 */
       --ok: #1f7a5a;      /* 유리한 쪽 강조 */
       --warn: #9a5b00;    /* 주의 문구 (면적 차이) */
-      /* --c1·--c2: 결과 막대(나가는 돈·보이지 않는 비용), --c1·--c4: 지도 이름표 A·B, --c3·--c5: 지금은 안 씀 */
+      /* --c1·--c2: 결과 막대(실제 지출비·암묵적 비용), --c1·--c4: 지도 이름표 A·B, --c3·--c5: 지금은 안 씀 */
       --c1: #1d4e89;
       --c2: #5b8fb9;
       --c3: #d9a441;
@@ -108,7 +108,7 @@
     .card b small { color: var(--mute); font-size: 13px; font-weight: 400; }
     .card .bar { display: flex; height: 12px; border-radius: 4px; overflow: hidden; background: var(--bg); margin: 10px 0 4px; }
     .card td { padding: 5px 2px; }
-    .card tr.grp td { font-weight: 700; padding-top: 10px; }              /* 묶음 제목 줄: 통장에서 나가는 돈 / 보이지 않는 비용 */
+    .card tr.grp td { font-weight: 700; padding-top: 10px; }              /* 묶음 제목 줄: 실제 지출비 / 암묵적 비용 */
     .card tr:not(.grp) td:first-child { color: var(--mute); padding-left: 12px; }
     .card .per { color: var(--mute); font-size: 13px; margin: 8px 0 0; text-align: right; }   /* 면적·평당 비용 */
     .card .per:empty { display: none; }
@@ -192,8 +192,8 @@
 
   <!-- 3-1 제목 · 공식 -->
   <h1>RHC · 실질 주거비 계산기</h1>
-  <p class="sub">월세와 관리비만 비교하면 보이지 않는 비용이 있습니다. 보증금에 묶인 내 돈의 이자와 출퇴근 시간까지 돈으로 바꿔, 두 매물의 진짜 한 달 비용을 비교합니다.</p>
-  <div class="formula">RHC = 고정 주거비(월세 + 관리비 + 공과금) + 보증금 비용(대출 이자 + 내 돈 이자 손실) + 통근 비용(교통비 + 시간 가치)</div>
+  <p class="sub">월세와 관리비만 비교하면 놓치는 비용이 있습니다. 보증금에 묶인 내 돈의 이자와 출퇴근 시간까지 돈으로 바꿔, 두 매물의 진짜 한 달 비용을 비교합니다.</p>
+  <div class="formula">RHC = 고정 주거비(월세 + 관리비 + 공과금) + 보증금 비용(대출 이자 + 예치 이자 손실) + 통근 비용(교통비 + 시간 가치)</div>
 
   <div class="grid">
 
@@ -218,7 +218,7 @@
           <label id="rowCalc" hidden>월 소득 (만원, 자동 계산)<input id="incCalc" class="readonly" readonly tabindex="-1"></label>
           <label>통근 시간 가치<select id="tv"></select></label>
           <p class="hint" id="hv"></p>
-          <label>예금 금리 (연 %)<input id="sv" type="number" step="0.05" min="0"></label>
+          <label>예금리 (연 %)<input id="sv" type="number" step="0.05" min="0"></label>
           <p class="hint" id="svNote"></p>
         </div>
       </div>
@@ -352,14 +352,14 @@
     <p id="areaWarn"></p>
   </section>
 
-  <!-- 3-6 결과 카드 (매물마다 '통장에서 나가는 돈'과 '보이지 않는 비용', 내용은 JS 가 채움) -->
+  <!-- 3-6 결과 카드 (매물마다 '실제 지출비'와 '암묵적 비용', 내용은 JS 가 채움) -->
   <div class="cards">
     <section class="card" id="cardA"></section>
     <section class="card" id="cardB"></section>
   </div>
-  <p class="legend"><span class="dot" style="background:var(--c1)"></span>통장에서 나가는 돈 &nbsp; <span class="dot" style="background:var(--c2)"></span>보이지 않는 비용 &nbsp; (단위: 만원/월)</p>
+  <p class="legend"><span class="dot" style="background:var(--c1)"></span>실제 지출비 &nbsp; <span class="dot" style="background:var(--c2)"></span>암묵적 비용 &nbsp; (단위: 만원/월)</p>
 
-  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 시간 가치 50%는 미국 교통부의 출퇴근 시간 가치 기준입니다. 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 내 돈 이자 손실 = (보증금 − 대출 금액) × 예금 금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 통근 시간은 직선거리로 추정한 값이며 경로 탐색 API는 연동하지 않았습니다.</p>
+  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 예치 이자 손실 = (보증금 − 대출 금액) × 예금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 통근 시간은 직선거리로 추정한 값이며 경로 탐색 API는 연동하지 않았습니다.</p>
 </main>
 
 <!-- ═══════════════ [4] JS ═══════════════ -->
@@ -407,11 +407,11 @@ function renderIncomeUI(mode, hourly, days, hrs, timeValue) {
 // 매물마다 보증금 칸 아래 내역 한 줄
 function renderDepositCost(A, B) {
   [['A', A], ['B', B]].forEach(([p, r]) => {
-    $('dc' + p).textContent = `보증금 비용: 대출 이자 ${fmt(r.loanInterest)}만원 + 내 돈 이자 손실 ${fmt(r.depositLoss)}만원`;
+    $('dc' + p).textContent = `보증금 비용: 대출 이자 ${fmt(r.loanInterest)}만원 + 예치 이자 손실 ${fmt(r.depositLoss)}만원`;
   });
 }
 
-// 결과 카드 하나: 합계, 막대(나가는 돈 / 보이지 않는 비용), 항목 내역. max 는 두 매물 중 큰 합계 (막대 길이 기준)
+// 결과 카드 하나: 합계, 막대(실제 지출비 / 암묵적 비용), 항목 내역. max 는 두 매물 중 큰 합계 (막대 길이 기준)
 function renderCard(p, r, max, win) {
   const card = $('card' + p);
   const w = n => (max > 0 ? Math.max(0, n) / max * 100 : 0).toFixed(1) + '%';
@@ -421,12 +421,12 @@ function renderCard(p, r, max, win) {
     <b>${fmt(r.total)}만원<small> / 월</small></b>
     <div class="bar"><i style="width:${w(r.cash)};background:var(--c1)"></i><i style="width:${w(r.hidden)};background:var(--c2)"></i></div>
     <table><tbody>
-      <tr class="grp"><td>통장에서 나가는 돈</td><td>${fmt(r.cash)}</td></tr>
+      <tr class="grp"><td>실제 지출비</td><td>${fmt(r.cash)}</td></tr>
       <tr><td>월세·관리비·공과금</td><td>${fmt(r.fixed)}</td></tr>
       <tr><td>대출 이자</td><td>${fmt(r.loanInterest)}</td></tr>
       <tr><td>교통비</td><td>${fmt(r.fare)}</td></tr>
-      <tr class="grp"><td>보이지 않는 비용</td><td>${fmt(r.hidden)}</td></tr>
-      <tr><td>내 돈 이자 손실</td><td>${fmt(r.depositLoss)}</td></tr>
+      <tr class="grp"><td>암묵적 비용</td><td>${fmt(r.hidden)}</td></tr>
+      <tr><td>예치 이자 손실</td><td>${fmt(r.depositLoss)}</td></tr>
       <tr><td>통근 시간 (월 ${fmt(r.commuteHours)}시간)</td><td>${fmt(r.timeCost)}</td></tr>
     </tbody></table>
     <p class="per"></p>`;
@@ -804,7 +804,7 @@ function updateCommutes() {
 }
 
 /* ── 4-11 이벤트 · 시작 ────────────────────────────── */
-// 내 조건 기본값: 시간 가치 단계와 예금 금리는 rhc_calc.js 의 상수로 채움 (값을 바꾸려면 그 파일만 고치면 됨)
+// 내 조건 기본값: 시간 가치 단계와 예금리는 rhc_calc.js 의 상수로 채움 (값을 바꾸려면 그 파일만 고치면 됨)
 TIME_VALUES.forEach(t => $('tv').append(new Option(t.label, t.value)));   // new Option(보이는 글자, 값)
 $('tv').value = DEFAULT_TIME_VALUE;
 $('sv').value = DEFAULT_SAVING_RATE;
