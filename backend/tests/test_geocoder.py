@@ -126,9 +126,10 @@ def test_default_path_is_db_path(monkeypatch, tmp_path):
 
 # ---------- 직장 찾기 (find_workplace): 주소 → 아니면 장소 이름 후보 ----------
 
-def place(name, road="서울 강남구 강남대로 396", jibun="서울 강남구 역삼동 858", group="지하철역", cat="교통,수송 > 지하철,전철 > 수도권2호선"):
+def place(name, road="서울 강남구 강남대로 396", jibun="서울 강남구 역삼동 858", group="지하철역",
+          cat="교통,수송 > 지하철,전철 > 수도권2호선", code="SW8"):
     """가짜 카카오 장소 하나"""
-    return {"place_name": name, "road_address_name": road, "address_name": jibun,
+    return {"place_name": name, "road_address_name": road, "address_name": jibun, "category_group_code": code,
             "category_group_name": group, "category_name": cat, "y": "37.498", "x": "127.028"}
 
 
@@ -152,18 +153,41 @@ def test_workplace_region_then_places(fake):
     assert log == [("address.json", "용산"), ("keyword.json", "용산")]
 
 
-def test_workplace_places_only_asks_five(fake, monkeypatch):
+def test_workplace_places_in_capital_area_max_five(fake, monkeypatch):
+    # 장소 검색은 수도권 사각형 안에서 15개를 받아 거른 뒤 5개만
     _, plan = fake
-    plan += [Resp(), Resp(docs=[place(f"강남역 {i}") for i in range(5)])]
-    sizes = []
+    plan += [Resp(), Resp(docs=[place(f"강남역 {i}") for i in range(8)])]
+    asked = []
     get = kg.requests.get
     def spy(url, headers=None, params=None, timeout=None):
-        if url.endswith("keyword.json"): sizes.append(params.get("size"))
+        if url.endswith("keyword.json"): asked.append((params.get("size"), params.get("rect")))
         return get(url, headers=headers, params=params, timeout=timeout)
     monkeypatch.setattr(kg.requests, "get", spy)
     r = kg.find_workplace("강남역")
     assert len(r) == 5 and r[0]["address"] == "서울 강남구 강남대로 396" and r[0]["category"] == "지하철역"
-    assert sizes == [5]
+    assert asked == [(15, "124.5,36.8,127.9,38.3")]
+
+
+def test_workplace_outside_capital_area_dropped(fake):
+    # 충남 판교면(지명)·충남 판교역은 버리고, 경기 판교역만 남김
+    _, plan = fake
+    plan += [Resp(docs=[{"address_type": "REGION", "address_name": "충남 서천군 판교면", "y": "36.1", "x": "126.7"}]),
+             Resp(docs=[place("판교역(충남)", road="충남 서천군 판교면 저산길 8", jibun="충남 서천군 판교면 저산리 1"),
+                        place("판교역 신분당선", road="경기 성남시 분당구 판교역로 지하 160", jibun="경기 성남시 분당구 백현동 534")])]
+    assert [x["name"] for x in kg.find_workplace("판교")] == ["판교역 신분당선"]
+
+
+def test_workplace_skips_tourism_and_parking(fake):
+    _, plan = fake
+    plan += [Resp(), Resp(docs=[place("N서울타워", group="관광명소", code="AT4"), place("환승 공영주차장", group="주차장", code="PK6"),
+                                place("용산전자상가", group="", code="", cat="쇼핑 > 전자제품"), place("용산역")])]
+    assert [x["name"] for x in kg.find_workplace("용산")] == ["용산역", "용산전자상가"]
+
+
+def test_workplace_station_first(fake):
+    _, plan = fake
+    plan += [Resp(), Resp(docs=[place("강남역 CGV", group="문화시설", code="CT1"), place("강남역 2호선"), place("강남역 신분당선")])]
+    assert [x["name"] for x in kg.find_workplace("강남역")] == ["강남역 2호선", "강남역 신분당선", "강남역 CGV"]
 
 
 def test_workplace_nothing_found(fake):

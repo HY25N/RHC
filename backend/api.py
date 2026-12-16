@@ -119,7 +119,7 @@ def building_deals(
 
 @app.get("/geocode")
 def geocode(address: str = Query(..., min_length=1, description="직장 주소·역·회사 이름 (예: 강남역, 서울 중구 세종대로 110)")):
-    """직장 찾기. 정확한 주소면 1개, 아니면 장소 후보(최대 6개). 카카오 REST 키는 서버에만 두고 브라우저에는 결과만 보냄"""
+    """직장 찾기 (수도권만). 정확한 주소면 1개, 아니면 장소 후보(최대 6개). 카카오 REST 키는 서버에만 두고 브라우저에는 결과만 보냄"""
     query = address.strip()
     results = []
     if query:
@@ -129,5 +129,5 @@ def geocode(address: str = Query(..., min_length=1, description="직장 주소·
             print(f"/geocode 카카오 오류: {e}")
             raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
     if not results:
-        raise HTTPException(status_code=404, detail="찾지 못했습니다. 주소, 역 이름, 회사 이름으로 입력해 보세요.")
+        raise HTTPException(status_code=404, detail="찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요.")
     return {"results": results}

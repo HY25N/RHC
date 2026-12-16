@@ -49,19 +49,29 @@ def search_address(address):
     print(f"주소 검색 결과 없음: {address}")
     return None, None
 
-PLACE_RESULTS = 5          # 직장 찾기: 장소 이름 후보 수
+# 직장 찾기 설정
+PLACE_RESULTS = 5          # 화면에 보여 줄 장소 후보 수
+PLACE_FETCH = 15           # 걸러 낼 것을 생각해 카카오에는 최대치(15개)를 받음
+CAPITAL_AREA = ("서울", "경기", "인천")      # 매일 출퇴근할 범위 = 수도권 (매물이 서울뿐)
+CAPITAL_RECT = "124.5,36.8,127.9,38.3"       # 수도권을 덮는 사각형 (경도·위도: 왼쪽 아래 → 오른쪽 위). 강원·충청 일부도 걸려서 주소로 한 번 더 거름
+SKIP_CATEGORIES = ("AT4", "PK6")             # 관광명소, 주차장: 직장 후보로 쓸모없음
+STATION = "SW8"                              # 지하철역: 출퇴근 기준으로 가장 흔해서 맨 앞에
 EXACT_ADDRESS = ("REGION_ADDR", "ROAD_ADDR")   # 지번 주소·도로명 주소 = 정확한 위치 (REGION·ROAD 는 동네·도로 전체)
+
+def in_capital_area(address):
+    return address.startswith(CAPITAL_AREA)
 
 def find_workplace(query):
     """
     직장 찾기 (/geocode 에서 사용). 결과는 그대로 화면에 보내기만 하고 저장하지 않음 (카카오 정책: 실시간 호출만)
     1. 주소로 정확히 찾으면 그것 하나만
-    2. 아니면 장소 이름 후보 최대 5개. 주소 검색이 동네·도로 단위로만 찾았으면 그 위치를 '대략' 후보로 맨 앞에
+    2. 아니면 장소 이름 후보 최대 5개 (수도권만, 관광명소·주차장 빼고, 지하철역 먼저).
+       주소 검색이 동네·도로 단위로만 찾았으면 그 위치를 '대략' 후보로 맨 앞에
     결과: [{name, address, category, latitude, longitude, approx}], 못 찾으면 []
     카카오 연결·키·오류 응답이면 KakaoRequestError
     """
     results = []
-    docs = _kakao_documents("address", {"query": query})
+    docs = [d for d in _kakao_documents("address", {"query": query}) if in_capital_area(d["address_name"])]
     if docs:
         d = docs[0]
         exact = d.get("address_type") in EXACT_ADDRESS
@@ -71,7 +81,11 @@ def find_workplace(query):
             return [item]
         results.append(item)
 
-    for p in _kakao_documents("keyword", {"query": query, "size": PLACE_RESULTS}):
+    places = _kakao_documents("keyword", {"query": query, "size": PLACE_FETCH, "rect": CAPITAL_RECT})
+    places = [p for p in places
+              if p.get("category_group_code") not in SKIP_CATEGORIES and in_capital_area(p.get("address_name", ""))]
+    places.sort(key=lambda p: p.get("category_group_code") != STATION)   # 지하철역 먼저 (나머지 순서는 카카오 정확도순 그대로)
+    for p in places[:PLACE_RESULTS]:
         category = p.get("category_group_name") or p.get("category_name", "").split(" > ")[-1]   # '교통,수송 > … > 수도권2호선' → 마지막 칸
         results.append({"name": p["place_name"], "address": p.get("road_address_name") or p.get("address_name", ""),
                         "category": category, "latitude": float(p["y"]), "longitude": float(p["x"]), "approx": False})

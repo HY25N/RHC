@@ -142,7 +142,7 @@ def test_geocode_404_when_nothing_found(client, monkeypatch):
     monkeypatch.setattr(api, "find_workplace", lambda q: [])
     r = client.get("/geocode", params={"address": "없는곳"})
     assert r.status_code == 404
-    assert r.json()["detail"] == "찾지 못했습니다. 주소, 역 이름, 회사 이름으로 입력해 보세요."
+    assert r.json()["detail"] == "찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요."
 
 
 def test_geocode_404_for_blank_without_asking_kakao(client, monkeypatch):
