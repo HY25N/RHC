@@ -103,6 +103,57 @@ test('time value steps and saving rate default', () => {
   assert.equal(calc.SAVING_RATE_NOTE, '한국은행 기준금리 3.25%(2026-11-26) + 0.25%p');
 });
 
+// 두 매물 비교 · 판정 문구 · 손익분기
+const yA = () => calc.calcListing(A, ctx50), yB = () => calc.calcListing(B, ctx50);
+
+test('compare yongsan', () => {
+  const c = calc.compareListings(yA(), yB());
+  assert.equal(c.winner, 'B');
+  near(c.diff, 46.811, 0.001);
+  near(c.yearly, 561.73, 0.01);
+  assert.equal(c.breakeven.fast, 'A');
+  near(c.breakeven.extra, 59.186, 0.001);
+  near(c.breakeven.hoursSaved, 13.2, 1e-9);
+  assert.equal(c.breakeven.wonPerHour, 44838);
+});
+
+test('verdict text yongsan', () => {
+  const a = yA(), b = yB();
+  const t = calc.verdictText(a, b, calc.compareListings(a, b));
+  assert.equal(t.verdict, '매물 B(잠실엘타워)가 한 달에 46.8만원 덜 듭니다. (1년 561.7만원)');
+  assert.equal(t.breakeven, '손익분기: 매물 A는 시간 말고도 월 59.2만원 더 들지만 통근이 월 13.2시간 짧습니다. '
+    + '내 시간을 시간당 44,838원보다 비싸게 보면 매물 A가 유리합니다.');
+});
+
+test('fast side also cheaper', () => {
+  const a = calc.calcListing({ ...B, commuteMin: 10, fare: 5 }, ctx50), b = yB();   // 같은 집인데 A 가 통근도 짧고 교통비도 적음
+  const c = calc.compareListings(a, b);
+  assert.equal(c.winner, 'A');
+  assert.equal(c.breakeven.wonPerHour, null);
+  assert.equal(calc.verdictText(a, b, c).breakeven, '매물 A는 돈도 덜 들고 통근도 월 25.7시간 짧습니다.');
+});
+
+test('identical listings', () => {
+  const a = yA(), b = yA();
+  const c = calc.compareListings(a, b);
+  assert.equal(c.winner, null);
+  assert.equal(c.breakeven, null);
+  const t = calc.verdictText(a, b, c);
+  assert.equal(t.verdict, '두 매물의 한 달 비용이 거의 같습니다.');
+  assert.equal(t.breakeven, '');
+});
+
+test('default names no parentheses', () => {
+  const a = calc.calcListing({ ...A, name: '매물 A' }, ctx50), b = calc.calcListing({ ...B, name: '매물 B' }, ctx50);
+  assert.match(calc.verdictText(a, b, calc.compareListings(a, b)).verdict, /^매물 B가 한 달에/);
+});
+
+test('zero days gives no breakeven', () => {
+  const ctx = { ...ctx50, days: 0, hourly: 0 };
+  const a = calc.calcListing(A, ctx), b = calc.calcListing(B, ctx);
+  assert.equal(calc.compareListings(a, b).breakeven, null);
+});
+
 test('fmt uses korean digits and one decimal', () => {
   assert.equal(calc.fmt(1234.56), '1,234.6');
   assert.equal(calc.fmt(5), '5');

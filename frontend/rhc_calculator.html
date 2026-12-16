@@ -3,13 +3,13 @@
   RHC · 실질 주거비 계산기 (단일 파일 버전)
   ─────────────────────────────────────────────
   파일 구성 (Ctrl+F 로 "[숫자]" 검색하면 바로 이동)
-    [1] HEAD   : 메타, 폰트, Chart.js · 카카오맵 SDK 로드
-    [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃 / 2-4 입력 / 2-5 카드·표·차트 / 2-6 건물 검색 / 2-7 거래 목록 / 2-8 지도 / 2-9 직장 위치 / 2-10 통근 추정
-    [3] HTML   : 3-1 제목 / 3-2 내 조건 / 3-3 매물 A·B / 3-4 지도 / 3-5 기본비용 카드 / 3-6 RHC 카드 / 3-7 판정 / 3-8 차트·표
+    [1] HEAD   : 메타, 폰트, 카카오맵 SDK 로드
+    [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃 / 2-4 입력 / 2-5 판정·결과 카드·표 / 2-6 건물 검색 / 2-7 거래 목록 / 2-8 지도 / 2-9 직장 위치 / 2-10 통근 추정
+    [3] HTML   : 3-1 제목 / 3-2 내 조건 / 3-3 매물 A·B / 3-4 지도 / 3-5 판정 / 3-6 결과 카드
     [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 입력 읽기 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 건물 검색 / 4-7 거래 목록 / 4-8 지도 / 4-9 직장 위치 / 4-10 통근 추정 / 4-11 이벤트·시작
   계산 함수: 같은 폴더의 rhc_calc.js (화면과 따로 테스트 → frontend/tests/calc.test.js)
   단위: 금액은 모두 "만원/월", 시급은 내부적으로 "만원/시간"으로 계산합니다.
-  실행: 파일을 브라우저로 열면 됩니다. (VS Code 의 Live Server 확장 추천)
+  실행: backend 에서 uvicorn api:app 을 켜고 http://127.0.0.1:8000/ 로 열기 (VS Code Live Server 로 열어도 되지만 서버는 켜 둬야 함)
 -->
 <html lang="ko">
 
@@ -19,7 +19,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>RHC · 실질 주거비 계산기</title>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
   <!-- 카카오맵 SDK: 공식 가이드의 로드 방식 그대로 사용 (SDK 내부 파일·타일 주소를 직접 쓰지 말 것). appkey 는 JavaScript 키 -->
   <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=206d050fccf6464679c2d2bfec7fec03"></script>
 
@@ -33,7 +32,7 @@
       --mute: #5d6b76;    /* 보조 글자 */
       --line: #d8e0e6;    /* 테두리 */
       --ok: #1f7a5a;      /* 유리한 쪽 강조 */
-      /* 차트 5개 항목 색: 월세 / 관리비 / 공과금 / 대출이자 / 통근비용 */
+      /* --c1·--c2: 결과 막대(나가는 돈·보이지 않는 비용), --c1·--c4: 지도 이름표 A·B, --c3·--c5: 지금은 안 씀 */
       --c1: #1d4e89;
       --c2: #5b8fb9;
       --c3: #d9a441;
@@ -95,25 +94,28 @@
     .hint { color: var(--mute); font-size: 13px; margin: -4px 0 8px; text-align: right; }   /* 입력칸 아래 작은 안내 글씨 */
     .hint:empty { display: none; }
 
-    /* ── 2-5 카드 · 판정 · 차트 · 표 ──────────────────── */
-    .kpi { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
-    .kpi div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
-    .kpi b { display: block; font-size: 30px; line-height: 1.2; }
-    .kpi span { color: var(--mute); font-size: 13px; }
-    .kpi .base { display: block; color: var(--ink); font-weight: 500; font-size: 14px; margin: 4px 0 2px; }
-    .win { border-color: var(--ok) !important; }
+    /* ── 2-5 판정 · 결과 카드 · 표 ───────────────────── */
+    #verdict   { font-size: 17px; font-weight: 700; margin: 0 0 4px; }
+    #breakeven { color: var(--mute); margin: 0; }
+    #breakeven:empty { display: none; }
+
+    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .card .cname { color: var(--mute); font-size: 13px; }
+    .card b { display: block; font-size: 30px; line-height: 1.2; margin-top: 2px; }
+    .card b small { color: var(--mute); font-size: 13px; font-weight: 400; }
+    .card .bar { display: flex; height: 12px; border-radius: 4px; overflow: hidden; background: var(--bg); margin: 10px 0 4px; }
+    .card td { padding: 5px 2px; }
+    .card tr.grp td { font-weight: 700; padding-top: 10px; }              /* 묶음 제목 줄: 통장에서 나가는 돈 / 보이지 않는 비용 */
+    .card tr:not(.grp) td:first-child { color: var(--mute); padding-left: 12px; }
+    .win { border-color: var(--ok) !important; }                         /* 덜 드는 쪽 카드 */
     .win b { color: var(--ok); }
-
-    #verdict { font-size: 17px; font-weight: 700; margin: 0 0 4px; }
-    #detail  { color: var(--mute); margin: 0; }
-
-    .chartbox { position: relative; height: 260px; }
+    .legend { color: var(--mute); font-size: 13px; margin: 8px 0 0; }
+    @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
 
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; }
     th:first-child, td:first-child { text-align: left; }
     th { color: var(--mute); font-weight: 500; }
-    tr.total td { font-weight: 700; border-bottom: 0; }
     .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 
     /* ── 2-6 건물 검색 ────────────────────────────────── */
@@ -185,8 +187,8 @@
 
   <!-- 3-1 제목 · 공식 -->
   <h1>RHC · 실질 주거비 계산기</h1>
-  <p class="sub">월세와 관리비만 비교하면 보이지 않는 비용이 있습니다. 출퇴근에 쓰는 시간을 내 시급으로 바꿔 주거비에 더해, 두 매물의 진짜 월 부담을 비교합니다.</p>
-  <div class="formula">RHC = 월세 + 관리비 + 공과금 + 보증금 대출 이자 + 통근 기회비용 (시간 가치 + 교통비)</div>
+  <p class="sub">월세와 관리비만 비교하면 보이지 않는 비용이 있습니다. 보증금에 묶인 내 돈의 이자와 출퇴근 시간까지 돈으로 바꿔, 두 매물의 진짜 한 달 비용을 비교합니다.</p>
+  <div class="formula">RHC = 고정 주거비(월세 + 관리비 + 공과금) + 보증금 비용(대출 이자 + 내 돈 이자 손실) + 통근 비용(교통비 + 시간 가치)</div>
 
   <div class="grid">
 
@@ -335,56 +337,32 @@
     <p class="status" id="mapMsg" style="margin:8px 0 0">건물을 고르거나 직장 주소를 찾으면 지도에 표시됩니다.</p>
   </section>
 
-  <!-- 3-5 기본 비용 카드 (월세+관리비+공과금, 월 대출 이자) -->
-  <div class="kpi" style="margin-top:16px">
-    <div><span id="bAn"></span><b id="kAb"></b><span>기본 월세+관리비+공과금</span><span class="base" id="iA"></span></div>
-    <div><span id="bBn"></span><b id="kBb"></b><span>기본 월세+관리비+공과금</span><span class="base" id="iB"></span></div>
-  </div>
-
-  <!-- 3-6 월 실질 주거비(RHC) 카드 -->
-  <div class="kpi">
-    <div id="kA"><span id="kAn"></span><b id="kAv"></b><span>월 실질 주거비</span></div>
-    <div id="kB"><span id="kBn"></span><b id="kBv"></b><span>월 실질 주거비</span></div>
-  </div>
-
-  <!-- 3-7 판정 문구 -->
-  <section style="margin-bottom:16px">
+  <!-- 3-5 판정 (어느 쪽이 덜 드는지 + 손익분기) -->
+  <section style="margin:16px 0">
     <p id="verdict"></p>
-    <p id="detail"></p>
+    <p id="breakeven"></p>
   </section>
 
-  <!-- 3-8 차트 · 표 -->
-  <div class="grid">
-    <section>
-      <h2>비용 구성</h2>
-      <div class="chartbox"><canvas id="chart" role="img" aria-label="매물별 실질 주거비 구성 누적 막대 그래프"></canvas></div>
-    </section>
-    <section>
-      <h2>항목별 내역 (만원/월)</h2>
-      <table>
-        <thead><tr><th>항목</th><th id="thA"></th><th id="thB"></th></tr></thead>
-        <tbody id="tb"></tbody>
-      </table>
-    </section>
+  <!-- 3-6 결과 카드 (매물마다 '통장에서 나가는 돈'과 '보이지 않는 비용', 내용은 JS 가 채움) -->
+  <div class="cards">
+    <section class="card" id="cardA"></section>
+    <section class="card" id="cardB"></section>
   </div>
+  <p class="legend"><span class="dot" style="background:var(--c1)"></span>통장에서 나가는 돈 &nbsp; <span class="dot" style="background:var(--c2)"></span>보이지 않는 비용 &nbsp; (단위: 만원/월)</p>
 
-  <p class="note">시간 가치 = 적용 시급 × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득 ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액(보증금 × 대출 비율) × 연 금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 통근 시간은 입력값이고 경로 탐색 API는 연동하지 않았습니다.</p>
+  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 시간 가치 50%는 미국 교통부의 출퇴근 시간 가치 기준입니다. 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 내 돈 이자 손실 = (보증금 − 대출 금액) × 예금 금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 통근 시간은 직선거리로 추정한 값이며 경로 탐색 API는 연동하지 않았습니다.</p>
 </main>
 
 <!-- ═══════════════ [4] JS ═══════════════ -->
 <script src="rhc_calc.js"></script>   <!-- 계산 함수 (hourlyWage, calcListing, estimateCommute …) -->
 <script>
 /* ── 4-1 설정값 ─────────────────────────────────────── */
-const LABELS = ['월세', '관리비', '공과금', '보증금 대출 이자', '통근 기회비용']; // 표·차트 항목 순서
-const COLOR_VARS = ['--c1', '--c2', '--c3', '--c5', '--c4'];                      // LABELS 와 같은 순서
-let chart;                                                                          // Chart.js 인스턴스
 const API_BASE = location.port === '5500' ? 'http://127.0.0.1:8000' : '';           // 백엔드 주소: Live Server(5500)면 로컬 서버, 서버가 보낸 화면이면 같은 주소
 const picked = { A: null, B: null };                                                // 검색에서 고른 건물 (다음 단계에서 /deals 조회에 사용)
 
 /* ── 4-2 유틸 ───────────────────────────────────────── */
 const $   = id => document.getElementById(id);
 const num = id => parseFloat($(id).value) || 0;
-const cssVar = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 /* ── 4-3 입력 읽기 ─────────────────────────────────── */
 // 계산 함수(hourlyWage, calcListing 등)는 rhc_calc.js 에 있음. 여기서는 입력칸 값만 모아 넘김
@@ -424,79 +402,35 @@ function renderDepositCost(A, B) {
   });
 }
 
-// 카드 4개 (기본 비용 / RHC) + 유리한 쪽 강조
-function renderCards(A, B) {
-  $('bAn').textContent = $('kAn').textContent = A.name;
-  $('bBn').textContent = $('kBn').textContent = B.name;
-  $('kAb').textContent = fmt(A.base) + '만원';
-  $('kBb').textContent = fmt(B.base) + '만원';
-  $('iA').textContent  = '월 대출 이자 ' + fmt(A.vals[3]) + '만원';
-  $('iB').textContent  = '월 대출 이자 ' + fmt(B.vals[3]) + '만원';
-  $('kAv').textContent = fmt(A.total) + '만원';
-  $('kBv').textContent = fmt(B.total) + '만원';
-  $('kA').classList.toggle('win', A.total <= B.total);
-  $('kB').classList.toggle('win', A.total >  B.total);
+// 결과 카드 하나: 합계, 막대(나가는 돈 / 보이지 않는 비용), 항목 내역. max 는 두 매물 중 큰 합계 (막대 길이 기준)
+function renderCard(p, r, max, win) {
+  const card = $('card' + p);
+  const w = n => (max > 0 ? Math.max(0, n) / max * 100 : 0).toFixed(1) + '%';
+  card.classList.toggle('win', win);
+  card.innerHTML = `
+    <span class="cname"></span>
+    <b>${fmt(r.total)}만원<small> / 월</small></b>
+    <div class="bar"><i style="width:${w(r.cash)};background:var(--c1)"></i><i style="width:${w(r.hidden)};background:var(--c2)"></i></div>
+    <table><tbody>
+      <tr class="grp"><td>통장에서 나가는 돈</td><td>${fmt(r.cash)}</td></tr>
+      <tr><td>월세·관리비·공과금</td><td>${fmt(r.fixed)}</td></tr>
+      <tr><td>대출 이자</td><td>${fmt(r.loanInterest)}</td></tr>
+      <tr><td>교통비</td><td>${fmt(r.fare)}</td></tr>
+      <tr class="grp"><td>보이지 않는 비용</td><td>${fmt(r.hidden)}</td></tr>
+      <tr><td>내 돈 이자 손실</td><td>${fmt(r.depositLoss)}</td></tr>
+      <tr><td>통근 시간 (월 ${fmt(r.commuteHours)}시간)</td><td>${fmt(r.timeCost)}</td></tr>
+    </tbody></table>`;
+  card.querySelector('.cname').textContent = r.name === `매물 ${p}` ? r.name : `매물 ${p} · ${r.name}`;   // textContent: 건물명에 특수문자가 있어도 안전
 }
 
-// 판정 문구
-function renderVerdict(A, B, hourly) {
-  const aWin = A.total <= B.total;
-  const win = aWin ? A : B, lose = aWin ? B : A;
-  const diff = lose.total - win.total;
-  const who = aWin ? 'A' : 'B';
-  const label = win.name === `매물 ${who}` ? win.name : `매물 ${who}(${win.name})`;   // 같은 건물끼리 비교해도 어느 쪽인지 보이게
-  const sticker = A.base - B.base;   // 기본 비용만 비교했을 때 A - B
-  $('verdict').textContent = diff < 0.05
-    ? '두 매물의 실질 주거비가 거의 같습니다.'
-    : `${label}가 월 ${fmt(diff)}만원 유리합니다.`;
-  const kept = (sticker <= 0) === aWin || Math.abs(sticker) < 0.05;   // 기본 비용 순위와 RHC 순위가 같은지
-  $('detail').textContent =
-    `연간 차이 ${fmt(diff * 12)}만원. 월세·관리비·공과금만 비교하면 A가 B보다 월 ${fmt(Math.abs(sticker))}만원 ${sticker > 0 ? '비싸' : '저렴'}지만, `
-    + `통근 시간 가치(내 시급 ${fmt(hourly * 10000)}원)까지 더하면 결과가 ${kept ? '유지됩니다' : '뒤집힙니다'}.`;
-}
-
-// 항목별 표
-function renderTable(A, B, cols) {
-  $('thA').textContent = A.name;
-  $('thB').textContent = B.name;
-  $('tb').innerHTML =
-    LABELS.map((label, i) =>
-      `<tr><td><span class="dot" style="background:${cols[i]}"></span>${label}</td><td>${fmt(A.vals[i])}</td><td>${fmt(B.vals[i])}</td></tr>`
-    ).join('')
-    + `<tr class="total"><td>RHC 합계</td><td>${fmt(A.total)}</td><td>${fmt(B.total)}</td></tr>`
-    + `<tr><td>월 통근 시간</td><td>${fmt(A.commuteHours)}h</td><td>${fmt(B.commuteHours)}h</td></tr>`;
-}
-
-// 누적 막대 차트 (처음엔 생성, 이후엔 데이터만 교체)
-function renderChart(A, B, cols) {
-  const data = {
-    labels: [A.name, B.name],
-    datasets: LABELS.map((label, i) => ({ label, data: [A.vals[i], B.vals[i]], backgroundColor: cols[i] })),
-  };
-  const tick = cssVar('--mute'), grid = cssVar('--line');
-  if (chart) {
-    chart.data = data;
-    chart.options.scales.x.ticks.color = tick;
-    chart.options.scales.y.ticks.color = tick;
-    chart.options.plugins.legend.labels.color = tick;
-    chart.update();
-    return;
-  }
-  chart = new Chart($('chart'), {
-    type: 'bar',
-    data,
-    options: {
-      indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
-      scales: {
-        x: { stacked: true, ticks: { color: tick }, grid: { color: grid }, title: { display: true, text: '만원/월', color: tick } },
-        y: { stacked: true, ticks: { color: tick }, grid: { display: false } },
-      },
-      plugins: {
-        legend: { position: 'bottom', labels: { color: tick } },
-        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt(c.parsed.x)}만원` } },
-      },
-    },
-  });
+// 판정 문구 + 결과 카드 2개
+function renderResult(A, B) {
+  const cmp = compareListings(A, B), text = verdictText(A, B, cmp);
+  $('verdict').textContent = text.verdict;
+  $('breakeven').textContent = text.breakeven;
+  const max = Math.max(A.total, B.total);
+  renderCard('A', A, max, cmp.winner === 'A');
+  renderCard('B', B, max, cmp.winner === 'B');
 }
 
 // 전체 다시 그리기
@@ -504,17 +438,10 @@ function render() {
   const days = num('days'), hrs = num('hrs'), mode = $('mode').value, timeValue = num('tv');
   const hourly = hourlyWage({ mode, income: num('inc'), wage: num('wage'), hours: hrs, days });
   const ctx = { days, hourly, timeValue, savingRate: num('sv') };
-  const xA = readListing('A'), xB = readListing('B');
-  // (임시) 옛 카드·표·차트가 쓰는 모양으로 바꿈. 다음 커밋에서 결과 화면을 새로 만들면서 지움
-  const toOld = (r, x) => ({ ...r, base: r.fixed, vals: [x.rent, x.mgmt, x.util, r.loanInterest + r.depositLoss, r.fare + r.timeCost] });
-  const A = toOld(calcListing(xA, ctx), xA), B = toOld(calcListing(xB, ctx), xB);
-  const cols = COLOR_VARS.map(cssVar);
+  const A = calcListing(readListing('A'), ctx), B = calcListing(readListing('B'), ctx);
   renderIncomeUI(mode, hourly, days, hrs, timeValue);
   renderDepositCost(A, B);
-  renderCards(A, B);
-  renderVerdict(A, B, hourly);
-  renderTable(A, B, cols);
-  renderChart(A, B, cols);
+  renderResult(A, B);
 }
 
 /* ── 4-5 입력 동기화: 대출 비율 ↔ 대출 금액 ─────────── */

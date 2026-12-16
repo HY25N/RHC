@@ -75,7 +75,43 @@ function calcListing(x, ctx) {
   };
 }
 
+// 두 매물 비교: 어느 쪽이 덜 드는지 + 손익분기
+// A, B 는 calcListing 결과. 차이가 0.05만원 미만이면 winner 는 null (거의 같음)
+// 손익분기: 통근이 짧은 쪽(fast)이 시간 말고 더 내는 돈(extra) ÷ 아끼는 시간 = 시간 1시간의 값(원)
+function compareListings(A, B) {
+  const diff = Math.abs(A.total - B.total);
+  const winner = diff < 0.05 ? null : (A.total <= B.total ? 'A' : 'B');
+  const dh = A.commuteHours - B.commuteHours;
+  let breakeven = null;
+  if (Math.abs(dh) >= 0.05) {                                // 통근 시간이 거의 같으면 손익분기 없음
+    const fast = dh < 0 ? 'A' : 'B';
+    const [F, S] = fast === 'A' ? [A, B] : [B, A];
+    const extra = F.nonTime - S.nonTime, hoursSaved = Math.abs(dh);
+    breakeven = { fast, extra, hoursSaved, wonPerHour: extra > 0 ? Math.round(extra / hoursSaved * 10000) : null };
+  }
+  return { winner, diff, yearly: diff * 12, breakeven };
+}
+
+// 판정 문구 두 줄 (비용만 말함. '유리'는 손익분기에서만)
+function verdictText(A, B, cmp) {
+  let verdict = '두 매물의 한 달 비용이 거의 같습니다.';
+  if (cmp.winner) {
+    const name = (cmp.winner === 'A' ? A : B).name, plain = `매물 ${cmp.winner}`;
+    const label = name === plain ? plain : `${plain}(${name})`;   // 이름이 기본값이면 괄호 생략
+    verdict = `${label}가 한 달에 ${fmt(cmp.diff)}만원 덜 듭니다. (1년 ${fmt(cmp.yearly)}만원)`;
+  }
+  const be = cmp.breakeven;
+  let breakeven = '';
+  if (be && be.wonPerHour === null) {
+    breakeven = `매물 ${be.fast}는 돈도 덜 들고 통근도 월 ${fmt(be.hoursSaved)}시간 짧습니다.`;
+  } else if (be) {
+    breakeven = `손익분기: 매물 ${be.fast}는 시간 말고도 월 ${fmt(be.extra)}만원 더 들지만 통근이 월 ${fmt(be.hoursSaved)}시간 짧습니다. `
+      + `내 시간을 시간당 ${be.wonPerHour.toLocaleString('ko-KR')}원보다 비싸게 보면 매물 ${be.fast}가 유리합니다.`;
+  }
+  return { verdict, breakeven };
+}
+
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing };
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, compareListings, verdictText };
 }
