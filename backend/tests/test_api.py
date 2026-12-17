@@ -179,3 +179,39 @@ def test_geocode_502_when_kakao_fails(client, monkeypatch):
     r = client.get("/geocode", params={"address": "강남역"})
     assert r.status_code == 502
     assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
+
+
+# ---------- 건물 위치 (/location): 카카오에서 실시간으로, DB는 안 씀 ----------
+
+LOC = dict(region_code="11380", dong="역촌동", jibun="2-100", building_name="라움")
+
+
+def test_location_ok(client, monkeypatch):
+    got = []
+    monkeypatch.setattr(api, "find_building_location", lambda *a: got.append(a) or (37.6, 126.9))
+    r = client.get("/location", params=LOC)
+    assert r.status_code == 200
+    assert r.json() == {"latitude": 37.6, "longitude": 126.9}
+    assert got == [("11380", "역촌동", "2-100", "라움")]
+
+
+def test_location_404(client, monkeypatch):
+    monkeypatch.setattr(api, "find_building_location", lambda *a: None)
+    r = client.get("/location", params=LOC)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "건물 위치를 찾지 못했습니다."
+
+
+def test_location_502(client, monkeypatch):
+    def boom(*a):
+        raise api.KakaoRequestError("Status Code 500")
+    monkeypatch.setattr(api, "find_building_location", boom)
+    r = client.get("/location", params=LOC)
+    assert r.status_code == 502
+    assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
+
+
+def test_location_does_not_touch_db(client, monkeypatch):
+    # client 는 DB 파일이 없는 서버: /location 은 DB를 열지 않으므로 그래도 200
+    monkeypatch.setattr(api, "find_building_location", lambda *a: (37.6, 126.9))
+    assert client.get("/location", params={**LOC, "jibun": ""}).status_code == 200   # 지번이 빈 건물도 받음

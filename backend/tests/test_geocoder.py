@@ -79,6 +79,45 @@ def test_keyword_requires_same_dong(fake):
     assert kg.get_coordinates_by_keyword("영등포구", "양평동1가", "x") != (None, None)
 
 
+# ---------- 건물 위치 실시간 (find_building_location): 주소 → 없으면 키워드 ----------
+
+RAUM = ("11380", "역촌동", "2-100", "라움")      # 은평구 역촌동 2-100 라움
+
+
+def test_location_by_address(fake):
+    log, plan = fake
+    plan += [Resp(docs=[{"y": "37.6", "x": "126.9"}])]
+    assert kg.find_building_location(*RAUM) == (37.6, 126.9)
+    assert log == [("address.json", "서울특별시 은평구 역촌동2-100")]     # 주소로 찾으면 키워드는 안 부름
+
+
+def test_location_keyword_fallback(fake):
+    log, plan = fake
+    plan += [Resp(docs=[]), Resp(docs=[{"place_name": "라움", "address_name": "서울 은평구 역촌동 2-100",
+                                        "category_name": "아파트", "y": "37.61", "x": "126.92"}])]
+    assert kg.find_building_location(*RAUM) == (37.61, 126.92)
+    assert log[1] == ("keyword.json", "은평구 라움")
+
+
+def test_location_not_found(fake):
+    _, plan = fake
+    plan += [Resp(docs=[]), Resp(docs=[])]
+    assert kg.find_building_location(*RAUM) is None
+
+
+def test_location_unknown_gu(fake):
+    log, _ = fake
+    assert kg.find_building_location("99999", "역촌동", "2-100", "라움") is None
+    assert log == []                                      # 주소를 만들 수 없으면 카카오를 부르지 않음
+
+
+def test_location_keyword_error_raises(fake):
+    _, plan = fake
+    plan += [Resp(docs=[]), Resp(500)]
+    with pytest.raises(kg.KakaoRequestError):             # 키워드 검색 오류도 '못 찾음'이 아니라 오류
+        kg.find_building_location(*RAUM)
+
+
 def make_db(tmp_path):
     db = tmp_path / "g.db"
     database.init_db(db)
