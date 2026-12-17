@@ -32,7 +32,7 @@ def cols(db):
 
 
 def make_db(path, n=3, version=None):
-    """새 구조(버전 1) DB에 거래 n건(건물0, 건물1, …)을 넣고, 파일 내용을 돌려줌. version을 주면 구조 버전을 바꿈"""
+    """새 구조 DB에 거래 n건(건물0, 건물1, …)을 넣고, 파일 내용을 돌려줌. version을 주면 구조 버전 번호만 바꿈"""
     database.init_db(path)
     database.save_deals([deal(building_name=f"건물{i}", deal_month=12) for i in range(n)], path)
     if version is not None:
@@ -42,6 +42,29 @@ def make_db(path, n=3, version=None):
             conn.commit()
         finally:
             conn.close()
+    return Path(path).read_bytes()
+
+
+# 좌표 칸이 있던 버전 1 DB (v1.2.0 전의 PC·릴리스 DB). 좌표는 카카오에서 받은 것처럼 채움
+V1_LAT, V1_LNG = 37.6085313239435, 126.919390635756
+
+
+def make_v1_db(path, n=3):
+    """버전 1 구조(latitude·longitude 칸 있음) DB에 거래 n건, 모두 좌표 V1_LAT·V1_LNG. 파일 내용을 돌려줌"""
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute(database.CREATE_DEALS_V1_SQL.format(table="real_estate_deals"))
+        conn.execute("PRAGMA user_version = 1")
+        conn.commit()
+    finally:
+        conn.close()
+    database.save_deals([deal(building_name=f"건물{i}", deal_month=12) for i in range(n)], path)
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute("UPDATE real_estate_deals SET latitude = ?, longitude = ?", (V1_LAT, V1_LNG))
+        conn.commit()
+    finally:
+        conn.close()
     return Path(path).read_bytes()
 
 
