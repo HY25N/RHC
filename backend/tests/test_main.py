@@ -1,5 +1,5 @@
 # main.py 시험: 명령어(구 이름, --full)에 따른 수집 범위, 오래된 거래 정리, 시험 DB만 쓰는지
-# 국토부(fetch_real_estate_data)와 카카오(update_db_coordinates)는 가짜로 바꿈
+# 국토부(fetch_real_estate_data)는 가짜로 바꾸고, 카카오는 부르면 기록만 함 (수집은 카카오를 부르지 않아야 함)
 
 import runpy
 import sys
@@ -15,18 +15,18 @@ from helpers import BACKEND, deal, q
 
 def run_main(monkeypatch, tmp_path, argv, deals=()):
     """main.py를 명령어로 실행한 것처럼 돌림. DB는 tmp_path/test.db
-    돌려주는 값: (국토부에 요청한 (달, 구) 목록, 좌표 찾기에 넘어간 DB 경로 목록, 시험 DB 경로)"""
+    돌려주는 값: (국토부에 요청한 (달, 구) 목록, 카카오에 요청한 목록, 시험 DB 경로)"""
     db = tmp_path / "test.db"
     monkeypatch.setattr(database, "DB_PATH", db)            # main.py가 다시 실행되며 이 경로를 가져감
     monkeypatch.chdir(tmp_path)
-    calls, geo_paths = [], []
+    calls, kakao_calls = [], []
     monkeypatch.setattr(molit_parser, "fetch_real_estate_data",
                         lambda ymd, code: calls.append((ymd, code)) or list(deals))
-    monkeypatch.setattr(kakao_geocoder, "update_db_coordinates",
-                        lambda db_path=None, region_code=None: geo_paths.append(db_path) or (0, 0))
+    monkeypatch.setattr(kakao_geocoder, "_kakao_documents",
+                        lambda kind, params: kakao_calls.append((kind, params)) or [])
     monkeypatch.setattr(sys, "argv", ["main.py", *argv])
     runpy.run_path(str(BACKEND / "main.py"), run_name="__main__")
-    return calls, geo_paths, db
+    return calls, kakao_calls, db
 
 
 def test_default_is_3_months_all_gu(monkeypatch, tmp_path, capsys):
@@ -86,8 +86,18 @@ def test_main_prints_cleanup_and_deletes(monkeypatch, tmp_path, capsys):
 def test_main_uses_given_path_not_real_db(monkeypatch, tmp_path, capsys):
     this_month = molit_parser.recent_months(1)[0]
     new = deal(deal_year=int(this_month[:4]), deal_month=int(this_month[4:]))
-    _, geo_paths, db = run_main(monkeypatch, tmp_path, ["종로구"], deals=[new])
-    assert geo_paths == [db]                                            # 좌표 찾기도 같은 시험 DB
+    _, _, db = run_main(monkeypatch, tmp_path, ["종로구"], deals=[new])
     assert q(db, "SELECT COUNT(*) FROM real_estate_deals") == [(1,)]
     assert not (tmp_path / "rhc_database.db").exists()                  # 실행한 폴더에 DB를 만들지 않음
     assert "=== 완료" in capsys.readouterr().out
+
+
+def test_collection_never_calls_kakao(monkeypatch, tmp_path, capsys):
+    # 카카오 결과는 저장하면 안 되므로 수집은 카카오를 한 번도 부르지 않음 (좌표는 화면에서 고를 때 /location 으로)
+    this_month = molit_parser.recent_months(1)[0]
+    new = deal(deal_year=int(this_month[:4]), deal_month=int(this_month[4:]))
+    _, kakao_calls, _ = run_main(monkeypatch, tmp_path, ["종로구"], deals=[new])
+    assert kakao_calls == []
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    assert last.startswith("=== 완료: 1개 구 중 1개 처리, 신규 거래 1건, 걸린 시간 ")
+    assert "좌표" not in last

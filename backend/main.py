@@ -7,7 +7,6 @@ import sys
 import time
 from database import DB_PATH, init_db, save_deals, delete_old_deals
 from molit_parser import fetch_real_estate_data, recent_months, DailyLimitError
-from kakao_geocoder import update_db_coordinates
 from regions import SEOUL_GU, gu_name, gu_code
 
 MONTHS_TO_KEEP = 12     # 12개월치 DB
@@ -23,12 +22,12 @@ def parse_gu_args(args):
     return list(dict.fromkeys(gu_code(a) for a in args))   # 같은 구를 두 번 써도 한 번만
 
 def run_pipeline(codes, months_count=REFRESH_MONTHS, db_path=DB_PATH):
-    """구 하나씩: 최근 months_count개월 거래 수집 → DB 저장 → 그 구의 좌표 찾기. 결과 요약을 돌려줌"""
+    """구 하나씩: 최근 months_count개월 거래 수집 → DB 저장. 결과 요약을 돌려줌 (좌표는 저장하지 않음: 화면에서 고를 때 /location 으로)"""
     init_db(db_path)
     months = recent_months(months_count)   # 이번 달 포함 최근 months_count개월
     print(f"수집 기간: {months[0]} ~ {months[-1]} ({len(months)}개월)")
     start = time.time()
-    summary = {"done": 0, "new_deals": 0, "geo_ok": 0, "geo_fail": 0, "stopped_at": None}
+    summary = {"done": 0, "new_deals": 0, "stopped_at": None}
 
     for i, code in enumerate(codes, 1):
         gu_start = time.time()
@@ -44,9 +43,6 @@ def run_pipeline(codes, months_count=REFRESH_MONTHS, db_path=DB_PATH):
             summary["stopped_at"] = gu_name(code)
             break
 
-        ok, fail = update_db_coordinates(db_path, region_code=code)
-        summary["geo_ok"] += ok
-        summary["geo_fail"] += fail
         summary["done"] += 1
         print(f"  ({time.time() - gu_start:.0f}초)")
 
@@ -57,7 +53,7 @@ def run_pipeline(codes, months_count=REFRESH_MONTHS, db_path=DB_PATH):
     minutes = (time.time() - start) / 60
     state = f"중단 (멈춘 구: {summary['stopped_at']})" if summary["stopped_at"] else "완료"
     print(f"\n=== {state}: {len(codes)}개 구 중 {summary['done']}개 처리, 신규 거래 {summary['new_deals']}건, "
-          f"좌표 성공 {summary['geo_ok']} / 실패 {summary['geo_fail']}, 걸린 시간 {minutes:.1f}분 ===")
+          f"걸린 시간 {minutes:.1f}분 ===")
     return summary
 
 if __name__ == "__main__":
