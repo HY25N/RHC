@@ -10,7 +10,6 @@ import pytest
 
 import api
 import database
-import kakao_geocoder
 from helpers import BACKEND, V0_ROWS, V0_SEPT, cols, deal, make_v0_db, q
 
 KEY_COLUMNS = ("SELECT id, region_code, dong, jibun, building_name, deal_type, deposit, monthly_rent,"
@@ -99,13 +98,10 @@ def test_migrate_failure_rolls_back(tmp_path, monkeypatch):
     assert "real_estate_deals_new" not in names
 
 
-def test_geocoder_and_api_still_work_after_migration(tmp_path, monkeypatch):
+def test_api_works_after_migration(tmp_path, monkeypatch):
     db = tmp_path / "rhc_database.db"
     make_v0_db(db)
     database.init_db(db)
-    monkeypatch.setattr(kakao_geocoder, "search_address", lambda a: (None, None))
-    monkeypatch.setattr(kakao_geocoder, "get_coordinates_by_keyword", lambda g, d, b: (None, None))
-    assert kakao_geocoder.update_db_coordinates(db) == (0, 0)   # 좌표 없는 건물 0개 그대로
     monkeypatch.setattr(api, "DB_PATH", db)
     from fastapi.testclient import TestClient
     r = TestClient(api.app).get("/buildings", params={"q": "자이"})
@@ -140,8 +136,7 @@ def test_one_db_path_everywhere():
     assert database.DB_PATH == BACKEND / "rhc_database.db"
     assert database.DB_PATH.is_absolute()
     assert api.DB_PATH is database.DB_PATH
-    for f in (database.init_db, database.save_deals, database.delete_old_deals,
-              kakao_geocoder.update_db_coordinates):
+    for f in (database.init_db, database.save_deals, database.delete_old_deals):
         assert inspect.signature(f).parameters["db_path"].default is database.DB_PATH
     assert not hasattr(database, "DB_FILE")
 

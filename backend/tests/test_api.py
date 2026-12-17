@@ -110,6 +110,16 @@ def test_buildings_reads_db_path(tmp_path, monkeypatch):
     assert [b["building_name"] for b in r.json()] == ["자이테스트"]
 
 
+def test_buildings_has_no_coordinates(tmp_path, monkeypatch):
+    # 좌표는 /buildings 로 보내지 않음 (화면이 고를 때 /location 으로 받음)
+    db = tmp_path / "a.db"
+    database.init_db(db)
+    database.save_deals([deal(building_name="자이테스트", deal_month=12)], db)
+    monkeypatch.setattr(api, "DB_PATH", db)
+    [b] = TestClient(api.app).get("/buildings", params={"q": "자이"}).json()
+    assert set(b) == {"region_code", "dong", "jibun", "building_name", "deal_count", "gu_name"}
+
+
 def test_buildings_special_chars_are_plain_letters(tmp_path, monkeypatch):
     # 검색어의 %·_ 는 '아무 글자'가 아니라 글자 그대로 찾음 (예전에는 % 하나로 모든 건물이 나옴)
     db = tmp_path / "s.db"

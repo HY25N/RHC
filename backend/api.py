@@ -85,8 +85,6 @@ def search_buildings(
         params.append(region_code)
     sql = f"""
         SELECT region_code, dong, jibun, building_name,
-               MAX(latitude)  AS latitude,
-               MAX(longitude) AS longitude,
                COUNT(*)       AS deal_count
         FROM real_estate_deals
         WHERE {where}
