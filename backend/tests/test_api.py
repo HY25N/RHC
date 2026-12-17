@@ -87,6 +87,18 @@ def test_html_loads_calc_js():
     assert '<script src="rhc_calc.js"></script>' in html
 
 
+def test_html_calls_location():
+    # 건물을 고르면 화면이 /location 으로 위치를 받아 옴 (검색 결과의 좌표는 쓰지 않음)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "/location?" in html
+
+
+def test_html_credits_kakao_search():
+    # 카카오 안내대로 화면에 출처 표시
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "주소·장소 검색: 카카오맵 오픈 API" in html
+
+
 # ---------- 검색·거래 목록 ----------
 
 def test_buildings_reads_db_path(tmp_path, monkeypatch):
