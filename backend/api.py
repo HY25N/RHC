@@ -5,9 +5,11 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from database import DB_PATH
 from kakao_geocoder import KakaoRequestError, find_building_location, find_workplace
+from kakao_route import KakaoQuotaError, find_transit_routes
 from regions import SEOUL_GU, gu_name
 
 app = FastAPI(title="RHC API")
@@ -20,7 +22,7 @@ ALLOWED_ORIGINS = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],   # POST 는 /route (좌표를 주소창 대신 본문으로 받음)
     allow_headers=["*"],
 )
 # 응답이 1KB를 넘으면 압축해서 보냄 (큰 단지 거래 목록 224KB → 약 11KB)
@@ -155,3 +157,32 @@ def building_location(
     if found is None:
         raise HTTPException(status_code=404, detail="건물 위치를 찾지 못했습니다.")
     return {"latitude": found[0], "longitude": found[1]}
+
+
+class Point(BaseModel):
+    """좌표 하나 (한국 안만: 위도 33~39, 경도 124~132)"""
+    latitude: float = Field(ge=33, le=39)
+    longitude: float = Field(ge=124, le=132)
+
+
+class RouteRequest(BaseModel):
+    start: Point   # 건물
+    end: Point     # 직장
+
+
+@app.post("/route")
+def transit_route(body: RouteRequest):
+    """
+    대중교통 경로 (가장 빠른 경로 + 카카오 추천 3개). 카카오에서 바로 받아 돌려주고 저장하지 않음 (카카오 정책: 실시간 호출만)
+    좌표는 주소창(GET)이 아니라 본문(POST)으로 받음: 서버 접속 기록에 좌표가 남지 않게
+    """
+    try:
+        routes = find_transit_routes(body.start.latitude, body.start.longitude, body.end.latitude, body.end.longitude)
+    except KakaoQuotaError:
+        raise HTTPException(status_code=429, detail="오늘 대중교통 경로 조회 한도를 다 썼습니다. 직선거리로 추정합니다.")
+    except KakaoRequestError as e:
+        print(f"/route 카카오 오류: {e}")   # e 에는 상태 코드만 있음 (좌표 없음)
+        raise HTTPException(status_code=502, detail="경로 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
+    if not routes:
+        raise HTTPException(status_code=404, detail="대중교통 경로를 찾지 못했습니다.")
+    return {"routes": routes}
