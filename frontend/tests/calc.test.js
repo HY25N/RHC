@@ -202,3 +202,17 @@ test('fmt uses korean digits and one decimal', () => {
   assert.equal(calc.fmt(1234.56), '1,234.6');
   assert.equal(calc.fmt(5), '5');
 });
+
+// ---------- 대중교통 경로 글자 (v1.3.0) ----------
+
+test('fareText value / range / none', () => {
+  assert.equal(calc.fareText({ fare: 1550, fare_max: null }), '1,550원');
+  assert.equal(calc.fareText({ fare: 1500, fare_max: 2500 }), '1,500~2,500원');
+  assert.equal(calc.fareText({ fare: null, fare_max: null }), '');
+});
+
+test('routeLabel with and without fare', () => {
+  assert.equal(calc.routeLabel({ minutes: 33, summary: '1호선', fare: 1550, fare_max: null }), '33분 · 1호선 · 1,550원');
+  assert.equal(calc.routeLabel({ minutes: 54, summary: '버스 470', fare: 1500, fare_max: 2500 }), '54분 · 버스 470 · 1,500~2,500원');
+  assert.equal(calc.routeLabel({ minutes: 5, summary: '걷기', fare: null, fare_max: null }), '5분 · 걷기');
+});

@@ -94,9 +94,16 @@ def test_html_calls_location():
 
 
 def test_html_credits_kakao_search():
-    # 카카오 안내대로 화면에 출처 표시
+    # 카카오 안내대로 화면에 출처 표시 (주소·장소 검색 + 대중교통 경로)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "주소·장소 검색: 카카오맵 오픈 API" in html
+    assert "주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API" in html
+
+
+def test_html_calls_route_with_post():
+    # 대중교통이면 화면이 /route 로 경로를 받아 옴. 좌표는 주소창이 아니라 본문(POST)으로
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "/route`" in html and "method: 'POST'" in html
+    assert "/route?" not in html
 
 
 # ---------- 검색·거래 목록 ----------

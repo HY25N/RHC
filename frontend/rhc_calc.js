@@ -53,6 +53,19 @@ function estimateCommute(km, mode) {
   return Math.round(km / m.kmh * 60 + m.buffer);
 }
 
+// 대중교통 경로 요금 글자: '1,550원', 범위면 '1,500~2,500원', 요금이 없으면 ''
+// r 은 서버 /route 의 경로 하나 { minutes, ride_minutes, walk_minutes, summary, fare, fare_max }
+function fareText(r) {
+  if (r.fare == null) return '';
+  const won = n => n.toLocaleString('ko-KR');
+  return r.fare_max == null ? `${won(r.fare)}원` : `${won(r.fare)}~${won(r.fare_max)}원`;
+}
+
+// 경로 고르기 칸 글자: '33분 · 1호선 · 1,550원' (요금이 없으면 요금 부분은 뺌)
+function routeLabel(r) {
+  return [`${r.minutes}분`, r.summary, fareText(r)].filter(Boolean).join(' · ');
+}
+
 // ㎡ → 평 (1평 = 400/121 ㎡ ≈ 3.3058㎡)
 const toPyeong = sqm => sqm * 121 / 400;
 
@@ -130,5 +143,5 @@ function verdictText(A, B, cmp) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, compareListings, verdictText, toPyeong };
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, compareListings, verdictText, toPyeong, fareText, routeLabel };
 }
