@@ -359,7 +359,7 @@
   </div>
   <p class="legend"><span class="dot" style="background:var(--c1)"></span>실제 지출비 &nbsp; <span class="dot" style="background:var(--c2)"></span>암묵적 비용 &nbsp; (단위: 만원/월)</p>
 
-  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 예치 이자 손실 = (보증금 − 대출 금액) × 예금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 통근 시간은 직선거리로 추정한 값이며 경로 탐색 API는 연동하지 않았습니다.</p>
+  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 예치 이자 손실 = (보증금 − 대출 금액) × 예금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 통근 시간은 직선거리로 추정한 값이며 경로 탐색 API는 연동하지 않았습니다. 주소·장소 검색: 카카오맵 오픈 API.</p>
 </main>
 
 <!-- ═══════════════ [4] JS ═══════════════ -->
@@ -546,16 +546,41 @@ function setupSearch(p) {
   }
 
   function choose(b) {
+    b.latitude = b.longitude = null;                  // 위치는 고를 때마다 /location 에서 새로 받음 (검색 결과에 실린 좌표는 쓰지 않음)
     picked[p] = b;
     $('n' + p).value = b.building_name;
     box.value = '';
     list.hidden = true;
     list.replaceChildren();
     status.textContent = `선택: ${b.building_name} (${placeOf(b)}) · 거래 불러오는 중…`;
+    setMarker(p, b);                                  // 예전 이름표를 지움 (새 이름표는 위치가 오면)
+    updateCommute(p);                                 // 위치가 아직 없으니 예전 추정 문구도 지움
+    render();
+    fillFromDeals(p, b);                              // 거래 목록과 위치는 동시에 불러옴 (서로 기다리지 않음)
+    locateBuilding(p, b);
+  }
+}
+
+// 고른 건물의 위치를 서버(/location → 카카오)에서 받아 지도 이름표·통근 추정에 씀
+// 위치는 이 화면의 picked 에만 두고 저장하지 않음 (카카오 정책: 실시간 호출만)
+async function locateBuilding(p, b) {
+  const params = new URLSearchParams({
+    region_code: b.region_code, dong: b.dong, jibun: b.jibun, building_name: b.building_name,
+  });
+  try {
+    const res = await fetch(`${API_BASE}/location?${params}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const loc = await res.json();
+    if (picked[p] !== b) return;                      // 그 사이 다른 건물을 골랐으면 옛 결과는 버림
+    b.latitude = loc.latitude;
+    b.longitude = loc.longitude;
     setMarker(p, b);
     updateCommute(p);
     render();
-    fillFromDeals(p, b);
+  } catch (err) {
+    if (picked[p] !== b) return;
+    console.error('[RHC] /location 요청 실패', err);
+    $('est' + p).textContent = '위치를 찾지 못했어요. 편도 통근 시간을 직접 넣어 주세요.';   // 통근 값은 그대로 둠
   }
 }
 
@@ -658,7 +683,7 @@ function initMap() {
   });
 }
 
-// 매물 A/B 위치에 이름표 마커를 놓음. b 는 /buildings 에서 고른 건물 (latitude, longitude 포함)
+// 매물 A/B 위치에 이름표 마커를 놓음. b는 고른 건물, 좌표(latitude, longitude)는 /location 에서 받아 채움 (없으면 이름표 없음)
 const markers = { A: null, B: null };                 // 카카오 이름표 객체
 const pins    = { A: null, B: null };                 // 이름표 안의 div (겹침 처리용)
 const coords  = { A: null, B: null, W: null };        // 매물 A·B와 직장(W)의 좌표 { lat, lng }

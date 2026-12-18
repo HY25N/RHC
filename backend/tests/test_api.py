@@ -87,6 +87,18 @@ def test_html_loads_calc_js():
     assert '<script src="rhc_calc.js"></script>' in html
 
 
+def test_html_calls_location():
+    # 건물을 고르면 화면이 /location 으로 위치를 받아 옴 (검색 결과의 좌표는 쓰지 않음)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "/location?" in html
+
+
+def test_html_credits_kakao_search():
+    # 카카오 안내대로 화면에 출처 표시
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "주소·장소 검색: 카카오맵 오픈 API" in html
+
+
 # ---------- 검색·거래 목록 ----------
 
 def test_buildings_reads_db_path(tmp_path, monkeypatch):
@@ -96,6 +108,16 @@ def test_buildings_reads_db_path(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "DB_PATH", db)
     r = TestClient(api.app).get("/buildings", params={"q": "자이"})
     assert [b["building_name"] for b in r.json()] == ["자이테스트"]
+
+
+def test_buildings_has_no_coordinates(tmp_path, monkeypatch):
+    # 좌표는 /buildings 로 보내지 않음 (화면이 고를 때 /location 으로 받음)
+    db = tmp_path / "a.db"
+    database.init_db(db)
+    database.save_deals([deal(building_name="자이테스트", deal_month=12)], db)
+    monkeypatch.setattr(api, "DB_PATH", db)
+    [b] = TestClient(api.app).get("/buildings", params={"q": "자이"}).json()
+    assert set(b) == {"region_code", "dong", "jibun", "building_name", "deal_count", "gu_name"}
 
 
 def test_buildings_special_chars_are_plain_letters(tmp_path, monkeypatch):
@@ -179,3 +201,39 @@ def test_geocode_502_when_kakao_fails(client, monkeypatch):
     r = client.get("/geocode", params={"address": "강남역"})
     assert r.status_code == 502
     assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
+
+
+# ---------- 건물 위치 (/location): 카카오에서 실시간으로, DB는 안 씀 ----------
+
+LOC = dict(region_code="11380", dong="역촌동", jibun="2-100", building_name="라움")
+
+
+def test_location_ok(client, monkeypatch):
+    got = []
+    monkeypatch.setattr(api, "find_building_location", lambda *a: got.append(a) or (37.6, 126.9))
+    r = client.get("/location", params=LOC)
+    assert r.status_code == 200
+    assert r.json() == {"latitude": 37.6, "longitude": 126.9}
+    assert got == [("11380", "역촌동", "2-100", "라움")]
+
+
+def test_location_404(client, monkeypatch):
+    monkeypatch.setattr(api, "find_building_location", lambda *a: None)
+    r = client.get("/location", params=LOC)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "건물 위치를 찾지 못했습니다."
+
+
+def test_location_502(client, monkeypatch):
+    def boom(*a):
+        raise api.KakaoRequestError("Status Code 500")
+    monkeypatch.setattr(api, "find_building_location", boom)
+    r = client.get("/location", params=LOC)
+    assert r.status_code == 502
+    assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
+
+
+def test_location_does_not_touch_db(client, monkeypatch):
+    # client 는 DB 파일이 없는 서버: /location 은 DB를 열지 않으므로 그래도 200
+    monkeypatch.setattr(api, "find_building_location", lambda *a: (37.6, 126.9))
+    assert client.get("/location", params={**LOC, "jibun": ""}).status_code == 200   # 지번이 빈 건물도 받음

@@ -11,7 +11,7 @@ import pytest
 
 import database
 import download_db
-from helpers import BACKEND, make_db, q
+from helpers import BACKEND, make_db, make_v1_db, q
 
 
 @pytest.fixture(scope="module")
@@ -20,6 +20,7 @@ def server(tmp_path_factory):
     /redirect(→ /good.db), /cut(절반만 보내고 끊음), 그 밖은 404"""
     d = tmp_path_factory.mktemp("srv")
     files = {"/good.db": make_db(d / "good.db", 3), "/v0.db": make_db(d / "v0.db", 1, version=0),
+             "/v1.db": make_v1_db(d / "v1.db", 1),
              "/page.html": b"<html>Not Found</html>", "/broken.db": b"SQLite format 3\x00" + b"\x00garbage" * 50}
 
     class Handler(BaseHTTPRequestHandler):
@@ -77,8 +78,9 @@ def test_follows_redirect_like_github(server, tmp_path):
 
 
 @pytest.mark.parametrize("path,word", [("/nope.db", "404"), ("/page.html", "SQLite 파일이 아닙니다"),
-                                       ("/broken.db", "DB를 읽지 못했습니다"), ("/v0.db", "구조 버전이 0")],
-                         ids=["404", "html", "broken", "old_version"])
+                                       ("/broken.db", "DB를 읽지 못했습니다"), ("/v0.db", "구조 버전이 0"),
+                                       ("/v1.db", "구조 버전이 1")],
+                         ids=["404", "html", "broken", "old_version", "v1_with_coordinates"])
 def test_bad_files_keep_old_db(server, tmp_path, path, word):
     db = tmp_path / "rhc_database.db"
     old = make_db(db, 5)

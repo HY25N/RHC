@@ -3,11 +3,35 @@ from pathlib import Path
 
 # DB 파일 위치: database.py와 같은 폴더(backend). 어디서 실행해도 같은 파일을 씀
 DB_PATH = Path(__file__).resolve().parent / "rhc_database.db"
-SCHEMA_VERSION = 1            # DB 구조 버전 (DB 파일 안의 PRAGMA user_version에 저장)
+SCHEMA_VERSION = 2            # DB 구조 버전 (DB 파일 안의 PRAGMA user_version에 저장)
 
 # 거래 표. house_type = 집 종류(아파트/오피스텔/연립다세대), 현재는 '아파트'
 # UNIQUE: 같은 거래가 두 번 저장되지 않게 막음 (집 종류가 다르면 다른 거래)
+# 좌표 칸 없음: 카카오 좌표는 저장하면 안 되므로 화면에서 고를 때 /location 으로 받음 (버전 2)
 CREATE_DEALS_SQL = """
+CREATE TABLE {table} (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    region_code TEXT NOT NULL,
+    house_type TEXT NOT NULL DEFAULT '아파트',
+    dong TEXT NOT NULL DEFAULT '',
+    jibun TEXT NOT NULL DEFAULT '',
+    building_name TEXT NOT NULL,
+    deal_type TEXT NOT NULL,
+    deposit INTEGER NOT NULL,
+    monthly_rent INTEGER NOT NULL DEFAULT 0,
+    exclusive_area REAL NOT NULL DEFAULT 0,
+    deal_year INTEGER NOT NULL,
+    deal_month INTEGER NOT NULL,
+    deal_day INTEGER NOT NULL DEFAULT 0,
+    floor TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(region_code, house_type, dong, building_name, deal_type, deposit, monthly_rent,
+           exclusive_area, deal_year, deal_month, deal_day, floor)
+)
+"""
+
+# 버전 1 표 (좌표 칸 있음). 버전 0 → 1 변환에만 씀 — 고치지 말 것
+CREATE_DEALS_V1_SQL = """
 CREATE TABLE {table} (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     region_code TEXT NOT NULL,
@@ -36,15 +60,21 @@ CREATE TABLE {table} (
 OLD_COLUMNS = ("id, region_code, dong, jibun, building_name, deal_type, deposit, monthly_rent, "
                "exclusive_area, deal_year, deal_month, deal_day, floor, latitude, longitude, created_at")
 MIGRATE_V1_SQL = [
-    CREATE_DEALS_SQL.format(table="real_estate_deals_new"),
+    CREATE_DEALS_V1_SQL.format(table="real_estate_deals_new"),
     f"INSERT INTO real_estate_deals_new ({OLD_COLUMNS}, house_type) "
     f"SELECT {OLD_COLUMNS}, '아파트' FROM real_estate_deals",
     "DROP TABLE real_estate_deals",
     "ALTER TABLE real_estate_deals_new RENAME TO real_estate_deals",
 ]
 
+# 버전 1 → 2: 카카오에서 받아 저장했던 좌표 칸 삭제 (카카오 정책: 결과 저장 금지)
+MIGRATE_V2_SQL = [
+    "ALTER TABLE real_estate_deals DROP COLUMN latitude",
+    "ALTER TABLE real_estate_deals DROP COLUMN longitude",
+]
+
 def init_db(db_path=DB_PATH):
-    """DB 준비. 표가 없으면 새로 만들고, 옛 구조(버전 0)면 한 번만 새 구조로 옮김"""
+    """DB 준비. 표가 없으면 새로 만들고, 옛 구조(버전 0·1)면 한 번만 새 구조(버전 2)로 옮김"""
     conn = sqlite3.connect(db_path, isolation_level=None)   # BEGIN/COMMIT을 직접 관리
     try:
         has_table = conn.execute(
@@ -55,8 +85,11 @@ def init_db(db_path=DB_PATH):
         if not has_table:                       # 새 DB
             conn.execute(CREATE_DEALS_SQL.format(table="real_estate_deals"))
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        elif version == 0:                      # house_type 칸이 없는 옛 DB
+        elif version == 0:                      # house_type 칸이 없는 옛 DB → 1 → 2
             migrate_to_v1(conn, db_path)
+            migrate_to_v2(conn)
+        elif version == 1:                      # 좌표 칸이 있는 DB → 2
+            migrate_to_v2(conn)
     finally:
         conn.close()
 
@@ -84,6 +117,23 @@ def migrate_to_v1(conn, db_path):
     count = conn.execute("SELECT COUNT(*) FROM real_estate_deals").fetchone()[0]
     print(f"DB 구조 변경 완료: {count}건 옮김 (버전 1)")
 
+def migrate_to_v2(conn):
+    """좌표 칸 두 개를 지움. 중간에 실패하면 전부 되돌림
+    백업 파일은 만들지 않음 (백업에 카카오 좌표가 그대로 남으므로). 필요하면 실행 전에 직접 복사"""
+    conn.execute("BEGIN")
+    try:
+        for sql in MIGRATE_V2_SQL:
+            conn.execute(sql)
+        conn.execute("PRAGMA user_version = 2")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")                # 하나라도 실패하면 옮기기 전으로
+        raise
+
+    conn.execute("VACUUM")                      # 지운 칸의 숫자가 파일 빈자리에 남지 않게 파일을 새로 씀
+    count = conn.execute("SELECT COUNT(*) FROM real_estate_deals").fetchone()[0]
+    print(f"DB 구조 변경 완료: {count}건 (버전 2, 좌표 칸 삭제)")
+
 def save_deals(deals, db_path=DB_PATH):
     """파싱된 거래 데이터를 DB에 삽입(중복은 무시)하고, 신규 삽입 건수를 반환"""
     conn = sqlite3.connect(db_path)
@@ -97,7 +147,7 @@ def save_deals(deals, db_path=DB_PATH):
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """
 
-    # ? 13개와 값 13개의 개수가 같아야 함 (좌표는 지오코더가 나중에 UPDATE로 채움)
+    # ? 13개와 값 13개의 개수가 같아야 함
     data_tuples = [
         (
             d["region_code"],
