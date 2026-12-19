@@ -1,0 +1,223 @@
+# kakao_route.py 테스트: 카카오 대중교통 경로 요청 값, 경로 고르기(가장 빠른 것 + 추천 순서 3개), 시간 나누기·요약·요금, 오류 구별
+# 카카오 요청(requests.get)은 미리 정한 응답을 돌려주는 가짜로 바꿈. 가짜 경로 모양은 12-18 사용자 PC 실측 응답을 줄인 것
+
+import pytest
+import requests
+
+import kakao_route as kr
+
+
+class Resp:
+    """가짜 카카오 응답"""
+    def __init__(self, status=200, body=None, text="err"):
+        self.status_code, self._body, self.text = status, body or {}, text
+
+    def json(self):
+        return self._body
+
+
+def step(kind, sec, name=None):
+    """경로 구간 하나 (kind: BUS / SUBWAY / WALKING)"""
+    p = {"type": kind, "time": sec, "distance": 100}
+    if name:
+        p["vehicles"] = [{"type": "x", "name": name}]
+    return {"properties": p}
+
+
+def route(total, steps=None, fare=None):
+    """경로 하나. fare 를 안 주면 1550원"""
+    return {"properties": {"type": "SUBWAY", "totalTime": total, "totalDistance": 1000, "transfers": 0,
+                           "fare": {"value": 1550} if fare is None else fare},
+            "steps": steps or [step("SUBWAY", total // 2, "1호선")]}
+
+
+def ok(*routes):
+    return Resp(body={"status": "OK", "properties": {"total": len(routes)}, "routes": list(routes)})
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    """요청을 받을 때마다 plan에서 하나씩 꺼내 돌려줌(예외면 발생). log에는 (url, headers, params)를 남김"""
+    log, plan = [], []
+
+    def get(url, headers=None, params=None, timeout=None):
+        log.append((url, headers, params))
+        r = plan.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    monkeypatch.setattr(kr, "KAKAO_REST_API_KEY", "x")
+    monkeypatch.setattr(kr.requests, "get", get)
+    return log, plan
+
+
+# ---------- 카카오에 보내는 값 ----------
+
+def test_request_params_x_is_longitude(fake):
+    log, plan = fake
+    plan += [ok(route(600))]
+    kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
+    url, headers, params = log[0]
+    assert url == "https://dapi.kakao.com/v2/routing/publictraffic"
+    assert headers == {"Authorization": "KakaoAK x"}
+    assert params == {"start_x": 126.9, "start_y": 37.5, "end_x": 126.97, "end_y": 37.56}   # x = 경도, y = 위도
+
+
+# ---------- 경로 고르기 ----------
+
+def times(routes):
+    return [r["properties"]["totalTime"] for r in routes]
+
+
+def test_pick_fastest_first_then_recommended():
+    routes = [route(t) for t in (3265, 2411, 2467, 3000, 2500)]
+    assert times(kr.pick_routes(routes)) == [2411, 3265, 2467, 3000]     # 가장 빠른 것 → 나머지는 카카오 추천 순서 앞 3개
+
+
+def test_pick_fastest_outside_top3():
+    routes = [route(t) for t in (3000, 3100, 3200, 3300, 1000)]
+    assert times(kr.pick_routes(routes)) == [1000, 3000, 3100, 3200]
+
+
+def test_pick_no_duplicate_when_fastest_is_first():
+    routes = [route(t) for t in (1957, 2295, 3227, 2800, 2900)]
+    assert times(kr.pick_routes(routes)) == [1957, 2295, 3227, 2800]
+
+
+def test_pick_fewer_routes():
+    assert times(kr.pick_routes([route(900), route(800)])) == [800, 900]
+    assert kr.pick_routes([]) == []
+
+
+def test_pick_tie_keeps_order():
+    a, b = route(1000, fare={"value": 1}), route(1000, fare={"value": 2})
+    assert kr.pick_routes([a, b]) == [a, b]                             # 시간이 같으면 추천 순서가 앞선 것이 먼저
+
+
+# ---------- 시간 나누기 · 요약 · 요금 ----------
+
+GANGNAM = route(2411, [step("BUS", 346, "171"), step("WALKING", 262), step("SUBWAY", 1110, "3호선"),
+                       step("WALKING", 128), step("SUBWAY", 309, "신분당선")], fare={"value": 2350})
+
+
+def test_summarize_subway_bus_walk():
+    # 경희궁자이 → 강남역 실측 2번 경로: 승차 = 걷기를 뺀 346 + 1110 + 309 = 1765초 → 29분
+    assert kr.summarize(GANGNAM) == {"minutes": 40, "ride_minutes": 29, "walk_minutes": 11,
+                                     "summary": "버스 171 → 3호선 → 신분당선", "fare": 2350, "fare_max": None}
+
+
+def test_minutes_round_half_up():
+    s = kr.summarize(route(150, [step("SUBWAY", 90, "1호선")]))     # 2.5분 → 3분, 1.5분 → 2분 (파이썬 round 는 2.5 → 2)
+    assert (s["minutes"], s["ride_minutes"], s["walk_minutes"]) == (3, 2, 1)
+
+
+def test_walk_minutes_never_negative():
+    s = kr.summarize(route(100, [step("SUBWAY", 100, "1호선")]))
+    assert (s["minutes"], s["ride_minutes"], s["walk_minutes"]) == (2, 2, 0)
+
+
+def test_walk_only_route():
+    s = kr.summarize(route(300, [step("WALKING", 300)], fare={}))
+    assert (s["summary"], s["ride_minutes"], s["walk_minutes"], s["fare"]) == ("걷기", 0, 5, None)
+
+
+def test_summary_without_vehicle_name():
+    s = kr.summarize(route(600, [step("BUS", 300), step("SUBWAY", 200)]))
+    assert s["summary"] == "버스 → 지하철"
+
+
+def test_fare_value():
+    assert kr.summarize(route(600, fare={"value": 1550}))["fare"] == 1550
+
+
+def test_fare_min_max():
+    s = kr.summarize(route(600, fare={"min": 1500, "max": 2500}))
+    assert (s["fare"], s["fare_max"]) == (1500, 2500)
+
+
+def test_fare_min_equals_max():
+    s = kr.summarize(route(600, fare={"min": 1500, "max": 1500}))
+    assert (s["fare"], s["fare_max"]) == (1500, None)
+
+
+def test_fare_missing():
+    s = kr.summarize({"properties": {"totalTime": 600}, "steps": []})
+    assert (s["fare"], s["fare_max"]) == (None, None)
+
+
+def test_find_transit_routes_end_to_end(fake):
+    _, plan = fake
+    plan += [ok(route(3265, [step("BUS", 2284, "470")], fare={"value": 1500}), GANGNAM)]
+    found = kr.find_transit_routes(37.569, 126.966, 37.498, 127.028)
+    assert [r["minutes"] for r in found] == [40, 54]
+    assert [r["summary"] for r in found] == ["버스 171 → 3호선 → 신분당선", "버스 470"]
+
+
+# ---------- 오류 구별 ----------
+
+@pytest.mark.parametrize("status", ["NO_RESULTS", "EQUAL_POINTS", "STARTNODES_NULL", "ENDNODES_NULL"])
+def test_not_ok_status_returns_empty(fake, status):
+    _, plan = fake
+    plan += [Resp(body={"status": status})]
+    assert kr.fetch_transit_routes(37.5, 126.9, 37.5, 126.9) == []
+
+
+def test_ok_without_routes_returns_empty(fake):
+    _, plan = fake
+    plan += [Resp(body={"status": "OK"})]
+    assert kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97) == []
+
+
+def test_invalid_request_raises(fake):
+    _, plan = fake
+    plan += [Resp(body={"status": "INVALID_REQUEST"})]
+    with pytest.raises(kr.KakaoRequestError):
+        kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
+
+
+def test_429_raises_quota(fake):
+    _, plan = fake
+    plan += [Resp(429)]
+    with pytest.raises(kr.KakaoQuotaError):
+        kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
+    assert issubclass(kr.KakaoQuotaError, kr.KakaoRequestError)        # api 에서 429 를 먼저 구별, 나머지는 502
+
+
+def test_500_raises(fake):
+    _, plan = fake
+    plan += [Resp(500)]
+    with pytest.raises(kr.KakaoRequestError) as e:
+        kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
+    assert not isinstance(e.value, kr.KakaoQuotaError)
+
+
+def test_timeout_retried_once(fake):
+    log, plan = fake
+    plan += [requests.ConnectTimeout(), ok(route(600))]
+    assert len(kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)) == 1
+    assert len(log) == 2
+
+
+def test_timeout_twice_raises(fake):
+    _, plan = fake
+    plan += [requests.ConnectTimeout(), requests.ConnectTimeout()]
+    with pytest.raises(kr.KakaoRequestError):
+        kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
+
+
+def test_no_key_raises(fake, monkeypatch):
+    log, _ = fake
+    monkeypatch.setattr(kr, "KAKAO_REST_API_KEY", None)
+    with pytest.raises(kr.KakaoRequestError):
+        kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
+    assert log == []                                                    # 키가 없으면 카카오에 묻지 않음
+
+
+def test_error_message_has_no_coordinates(fake):
+    # 오류 메시지는 서버 로그(print)에 찍힘 → 카카오 응답 본문(좌표가 들어 있을 수 있음)을 넣지 않음
+    _, plan = fake
+    plan += [Resp(500, text='{"start_x": 126.9123, "start_y": 37.5123}')]
+    with pytest.raises(kr.KakaoRequestError) as e:
+        kr.fetch_transit_routes(37.5123, 126.9123, 37.56, 126.97)
+    assert "126.9123" not in str(e.value) and "37.5123" not in str(e.value)

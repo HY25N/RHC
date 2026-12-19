@@ -94,9 +94,16 @@ def test_html_calls_location():
 
 
 def test_html_credits_kakao_search():
-    # 카카오 안내대로 화면에 출처 표시
+    # 카카오 안내대로 화면에 출처 표시 (주소·장소 검색 + 대중교통 경로)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "주소·장소 검색: 카카오맵 오픈 API" in html
+    assert "주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API" in html
+
+
+def test_html_calls_route_with_post():
+    # 대중교통이면 화면이 /route 로 경로를 받아 옴. 좌표는 주소창이 아니라 본문(POST)으로
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "/route`" in html and "method: 'POST'" in html
+    assert "/route?" not in html
 
 
 # ---------- 검색·거래 목록 ----------
@@ -237,3 +244,77 @@ def test_location_does_not_touch_db(client, monkeypatch):
     # client 는 DB 파일이 없는 서버: /location 은 DB를 열지 않으므로 그래도 200
     monkeypatch.setattr(api, "find_building_location", lambda *a: (37.6, 126.9))
     assert client.get("/location", params={**LOC, "jibun": ""}).status_code == 200   # 지번이 빈 건물도 받음
+
+
+# ---------- 대중교통 경로 (POST /route): 카카오 대신 가짜 find_transit_routes, DB는 안 씀 ----------
+
+ROUTE_BODY = {"start": {"latitude": 37.5, "longitude": 126.9}, "end": {"latitude": 37.56, "longitude": 126.97}}
+ONE_ROUTE = {"minutes": 33, "ride_minutes": 20, "walk_minutes": 13, "summary": "1호선", "fare": 1550, "fare_max": None}
+
+
+def test_route_ok(client, monkeypatch):
+    got = []
+    monkeypatch.setattr(api, "find_transit_routes", lambda *a: got.append(a) or [ONE_ROUTE])
+    r = client.post("/route", json=ROUTE_BODY)
+    assert r.status_code == 200
+    assert r.json() == {"routes": [ONE_ROUTE]}
+    assert got == [(37.5, 126.9, 37.56, 126.97)]                       # 출발(건물) 위도·경도, 도착(직장) 위도·경도 순서
+
+
+def test_route_404_when_empty(client, monkeypatch):
+    monkeypatch.setattr(api, "find_transit_routes", lambda *a: [])
+    r = client.post("/route", json=ROUTE_BODY)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "대중교통 경로를 찾지 못했습니다."
+
+
+def test_route_429(client, monkeypatch):
+    def quota(*a):
+        raise api.KakaoQuotaError("Status Code 429")
+    monkeypatch.setattr(api, "find_transit_routes", quota)
+    r = client.post("/route", json=ROUTE_BODY)
+    assert r.status_code == 429
+    assert r.json()["detail"] == "오늘 대중교통 경로 조회 한도를 다 썼습니다. 직선거리로 추정합니다."
+
+
+def test_route_502_and_no_coordinates_in_log(client, monkeypatch, capsys):
+    def boom(*a):
+        raise api.KakaoRequestError("Status Code 500")
+    monkeypatch.setattr(api, "find_transit_routes", boom)
+    r = client.post("/route", json={"start": {"latitude": 37.5123, "longitude": 126.9123},
+                                    "end": {"latitude": 37.56, "longitude": 126.97}})
+    assert r.status_code == 502
+    assert r.json()["detail"] == "경로 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
+    out = capsys.readouterr().out
+    assert "/route 카카오 오류" in out and "126.9123" not in out and "37.5123" not in out   # 서버 로그에 좌표가 남지 않음
+
+
+@pytest.mark.parametrize("body", [
+    {"start": {"latitude": 40.0, "longitude": 126.9}, "end": ROUTE_BODY["end"]},     # 위도 범위 밖 (33~39)
+    {"start": {"latitude": 37.5, "longitude": 140.0}, "end": ROUTE_BODY["end"]},     # 경도 범위 밖 (124~132)
+    {"start": {"latitude": 37.5}, "end": ROUTE_BODY["end"]},                          # 칸 빠짐
+    {"start": ROUTE_BODY["start"]},
+])
+def test_route_422_bad_body(client, monkeypatch, body):
+    monkeypatch.setattr(api, "find_transit_routes", lambda *a: pytest.fail("잘못된 요청인데 카카오에 물어봄"))
+    assert client.post("/route", json=body).status_code == 422
+
+
+def test_route_get_not_allowed(client):
+    # 좌표를 주소창(GET)으로 받지 않음: 접속 기록에 좌표가 남기 때문
+    assert client.get("/route", params={"start_lat": 37.5}).status_code == 405
+
+
+def test_route_cors_preflight_post(client):
+    # 개발 화면(5500)은 JSON 본문 POST라 브라우저가 먼저 OPTIONS로 물어봄
+    r = client.options("/route", headers={"Origin": "http://127.0.0.1:5500", "Access-Control-Request-Method": "POST",
+                                          "Access-Control-Request-Headers": "content-type"})
+    assert r.status_code == 200
+    assert r.headers["access-control-allow-origin"] == "http://127.0.0.1:5500"
+    assert "POST" in r.headers["access-control-allow-methods"]
+
+
+def test_route_does_not_touch_db(client, monkeypatch):
+    # client 는 DB 파일이 없는 서버: /route 는 DB를 열지 않으므로 그래도 200
+    monkeypatch.setattr(api, "find_transit_routes", lambda *a: [ONE_ROUTE])
+    assert client.post("/route", json=ROUTE_BODY).status_code == 200
