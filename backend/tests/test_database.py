@@ -1,4 +1,4 @@
-# database.py 시험: 새 DB 만들기, 거래 저장, 옛 구조 → 새 구조(버전 0 → 1 → 2) 옮기기, 오래된 거래 정리, DB 경로
+# database.py 시험: 새 DB 만들기, 거래 저장(다시 수집하면 계약 구분 채움), 옛 구조 → 새 구조(버전 0 → 1 → 2 → 3) 옮기기, 오래된 거래 정리, DB 경로
 
 import inspect
 import os
@@ -11,7 +11,7 @@ import pytest
 
 import api
 import database
-from helpers import BACKEND, V0_ROWS, V0_SEPT, V1_LAT, V1_LNG, cols, deal, make_v0_db, make_v1_db, q
+from helpers import BACKEND, V0_ROWS, V0_SEPT, V1_LAT, V1_LNG, cols, deal, make_v0_db, make_v1_db, make_v2_db, q
 
 KEY_COLUMNS = ("SELECT id, region_code, dong, jibun, building_name, deal_type, deposit, monthly_rent,"
                " exclusive_area, deal_year, deal_month, deal_day, floor, created_at"
@@ -20,12 +20,12 @@ KEY_COLUMNS = ("SELECT id, region_code, dong, jibun, building_name, deal_type, d
 
 # ---------- 새 DB와 저장 ----------
 
-def test_new_db_version_2_without_coordinates(tmp_path):
+def test_new_db_version_3_has_contract_type(tmp_path):
     db = tmp_path / "new.db"
     database.init_db(db)
-    assert "house_type" in cols(db)
+    assert "house_type" in cols(db) and "contract_type" in cols(db)
     assert "latitude" not in cols(db) and "longitude" not in cols(db)   # 좌표는 저장하지 않음 (카카오 정책)
-    assert q(db, "PRAGMA user_version") == [(2,)]
+    assert q(db, "PRAGMA user_version") == [(3,)]
     assert [p.name for p in tmp_path.iterdir()] == ["new.db"]          # 새 DB는 백업을 만들지 않음
 
 
@@ -43,7 +43,35 @@ def test_same_deal_different_house_type_both_saved(tmp_path):
     assert database.save_deals([deal(), deal(house_type="오피스텔")], db) == 2
 
 
-# ---------- 옛 구조(버전 0) → 버전 1 → 버전 2 ----------
+def test_save_keeps_contract_type(tmp_path):
+    db = tmp_path / "n.db"
+    database.init_db(db)
+    database.save_deals([deal(), deal(deposit=900, contract_type="갱신"), deal(deposit=800, contract_type="")], db)
+    assert q(db, "SELECT deposit, contract_type FROM real_estate_deals ORDER BY deposit") == [
+        (800, ""), (900, "갱신"), (1000, "신규")]
+
+
+def test_recollect_fills_type_and_counts_only_new(tmp_path):
+    # 옛 DB(계약 구분 빈칸) 위에서 다시 수집: 있던 거래는 계약 구분만 채우고, 신규 건수에는 새 거래만 셈
+    db = tmp_path / "n.db"
+    database.init_db(db)
+    old = [deal(building_name=f"건물{i}", contract_type="") for i in range(3)]
+    assert database.save_deals(old, db) == 3
+    again = [deal(building_name=f"건물{i}") for i in range(3)] + [deal(building_name="새건물")]
+    assert database.save_deals(again, db) == 1
+    assert q(db, "SELECT COUNT(*), MIN(contract_type), MAX(contract_type) FROM real_estate_deals") == [(4, "신규", "신규")]
+    assert database.save_deals(again, db) == 0                    # 또 하면 0건
+
+
+def test_blank_type_does_not_erase(tmp_path):
+    db = tmp_path / "n.db"
+    database.init_db(db)
+    database.save_deals([deal(contract_type="갱신")], db)
+    assert database.save_deals([deal(contract_type="")], db) == 0     # 국토부가 빈 값을 줘도
+    assert q(db, "SELECT contract_type FROM real_estate_deals") == [("갱신",)]   # 있던 값은 그대로
+
+
+# ---------- 옛 구조(버전 0) → 버전 1 → 버전 2 → 버전 3 ----------
 
 def test_migrate_old_db(tmp_path):
     db = tmp_path / "rhc_database.db"
@@ -58,7 +86,7 @@ def test_migrate_old_db(tmp_path):
     assert after == before                                   # 거래·id·저장 시각 모두 그대로
     assert len(after) == V0_ROWS
     assert q(db, "SELECT DISTINCT house_type FROM real_estate_deals") == [("아파트",)]
-    assert q(db, "PRAGMA user_version") == [(2,)]            # 0 → 1 → 2 한 번에
+    assert q(db, "PRAGMA user_version") == [(3,)]            # 0 → 1 → 2 → 3 한 번에
     assert "house_type" in cols(db)
     assert "latitude" not in cols(db) and "longitude" not in cols(db)
     # 백업은 옮기기 전 상태 그대로
@@ -86,7 +114,7 @@ def test_migrate_twice_is_safe(tmp_path):
     assert db.read_bytes() == once
     assert not (tmp_path / "rhc_database_before_v1.db").exists()
     assert q(db, "SELECT COUNT(*) FROM real_estate_deals") == [(V0_ROWS,)]
-    assert q(db, "PRAGMA user_version") == [(2,)]
+    assert q(db, "PRAGMA user_version") == [(3,)]
 
 
 def test_migrate_failure_rolls_back(tmp_path, monkeypatch):
@@ -114,7 +142,7 @@ def test_migrate_v1_to_v2_removes_coordinates(tmp_path):
 
     assert q(db, KEY_COLUMNS) == before                      # 거래·id·저장 시각 모두 그대로
     assert "latitude" not in cols(db) and "longitude" not in cols(db)
-    assert q(db, "PRAGMA user_version") == [(2,)]
+    assert q(db, "PRAGMA user_version") == [(3,)]
     # 지운 칸의 숫자가 파일 안 빈자리에도 남지 않음 (VACUUM). SQLite는 실수를 8바이트로 저장
     data = db.read_bytes()
     for v in (V1_LAT, V1_LNG):
@@ -134,6 +162,32 @@ def test_migrate_v2_failure_rolls_back(tmp_path, monkeypatch):
     assert q(db, "PRAGMA user_version") == [(1,)]
     assert "latitude" in cols(db) and "longitude" in cols(db)   # 하나도 안 지워진 상태로 되돌아감
     assert q(db, "SELECT COUNT(*), MIN(latitude) FROM real_estate_deals") == [(5, V1_LAT)]
+
+
+def test_migrate_v2_to_v3(tmp_path, capsys):
+    db = tmp_path / "rhc_database.db"
+    make_v2_db(db, 5)
+    before = q(db, KEY_COLUMNS)
+    assert q(db, "PRAGMA user_version") == [(2,)] and "contract_type" not in cols(db)
+
+    database.init_db(db)
+
+    assert q(db, KEY_COLUMNS) == before                      # 거래·id·저장 시각 모두 그대로
+    assert q(db, "SELECT DISTINCT contract_type FROM real_estate_deals") == [("",)]   # 다시 수집하기 전에는 빈칸
+    assert q(db, "PRAGMA user_version") == [(3,)]
+    assert [p.name for p in tmp_path.iterdir()] == ["rhc_database.db"]   # 칸 추가만이라 백업 없음
+    assert "버전 3" in capsys.readouterr().out
+
+
+def test_migrate_v3_failure_rolls_back(tmp_path, monkeypatch):
+    db = tmp_path / "rhc_database.db"
+    make_v2_db(db, 5)
+    monkeypatch.setattr(database, "MIGRATE_V3_SQL", database.MIGRATE_V3_SQL + ["SELECT * FROM 없는표"])
+    with pytest.raises(sqlite3.OperationalError):
+        database.init_db(db)
+    assert q(db, "PRAGMA user_version") == [(2,)]
+    assert "contract_type" not in cols(db)                   # 칸 추가도 되돌아감
+    assert q(db, "SELECT COUNT(*) FROM real_estate_deals") == [(5,)]
 
 
 def test_api_works_after_migration(tmp_path, monkeypatch):

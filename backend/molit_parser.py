@@ -34,7 +34,8 @@ def parse_real_estate_xml(xml_data):
             "deal_year": int(item.findtext("dealYear", "0")),
             "deal_month": int(item.findtext("dealMonth", "0")),
             "deal_day": int(item.findtext("dealDay", "0")),
-            "floor": item.findtext("floor", "").strip()
+            "floor": item.findtext("floor", "").strip(),
+            "contract_type": item.findtext("contractType", "").strip()      # 신규 / 갱신 / 빈 값
         }
         
         deal_info["deal_type"] = "월세" if deal_info["monthly_rent"] > 0 else "전세"

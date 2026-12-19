@@ -1,5 +1,8 @@
-# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 거래 2000건 제한·압축, CORS, DB 경로, DB가 없을 때 503
+# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 거래 2000건 제한·압축·계약 구분, /data-info, CORS, DB 경로, DB가 없을 때 503
 # 진짜 DB 대신 시험마다 임시 DB를 만들어 api.DB_PATH를 바꿔 끼움
+
+import re
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -87,6 +90,29 @@ def test_html_loads_calc_js():
     assert '<script src="rhc_calc.js"></script>' in html
 
 
+def test_html_does_not_redeclare_calc_names():
+    # 화면과 rhc_calc.js 는 같은 전역에서 돌아서, 같은 이름을 또 선언하면 화면 스크립트 전체가 멈춤 (SyntaxError)
+    js = api.CALC_FILE.read_text(encoding="utf-8")
+    names = re.search(r"module\.exports = \{(.*?)\}", js, re.S).group(1)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for name in re.findall(r"\w+", names):
+        assert not re.search(rf"\b(const|let|var|function)\s+{name}\b", html), name
+
+
+def test_html_has_contract_toggle():
+    # 매물 A·B 마다 신규/갱신 버튼이 있고, 거래 거르기는 rhc_calc.js 함수를 씀
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for p in "AB":
+        assert f'id="kindRow{p}"' in html and f'id="kind{p}"' in html
+    for name in ("startPick", "dealsFor", "areaList", "kindForArea", "otherKind"):
+        assert f"{name}(" in html
+
+
+def test_html_shows_data_info():
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert 'id="dataInfo"' in html and "${API_BASE}/data-info" in html
+
+
 def test_html_calls_location():
     # 건물을 고르면 화면이 /location 으로 위치를 받아 옴 (검색 결과의 좌표는 쓰지 않음)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
@@ -143,6 +169,37 @@ def test_buildings_special_chars_are_plain_letters(tmp_path, monkeypatch):
     assert found("래미") == ["래미안"]          # 보통 검색은 그대로
 
 
+def test_deals_has_contract_type(client_with):
+    r = client_with(1).get("/deals", params=BIG)
+    assert set(r.json()[0]) == {"deal_type", "deposit", "monthly_rent", "exclusive_area", "floor",
+                                "deal_year", "deal_month", "deal_day", "contract_type"}
+    assert r.json()[0]["contract_type"] == "신규"
+
+
+# ---------- 데이터 기준일 (/data-info) ----------
+
+def test_data_info(tmp_path, monkeypatch):
+    db = tmp_path / "d.db"
+    database.init_db(db)
+    database.save_deals([deal(deal_month=12, deal_day=12), deal(deal_year=2027, deal_month=1, deal_day=5),
+                         deal(deal_month=9, deal_day=30)], db)
+    conn = sqlite3.connect(db)
+    conn.execute("UPDATE real_estate_deals SET created_at = '2026-12-14 16:30:00'")   # DB에는 UTC로 저장됨
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(api, "DB_PATH", db)
+    r = TestClient(api.app).get("/data-info")
+    assert r.status_code == 200
+    assert r.json() == {"collected_at": "2026-12-15", "latest_deal": "2027-01-05", "deal_count": 3}   # 한국 시간 다음 날 01:30, 달·날 두 자리
+
+
+def test_data_info_empty_db(tmp_path, monkeypatch):
+    db = tmp_path / "d.db"
+    database.init_db(db)
+    monkeypatch.setattr(api, "DB_PATH", db)
+    assert TestClient(api.app).get("/data-info").json() == {"collected_at": None, "latest_deal": None, "deal_count": 0}
+
+
 def test_deals_up_to_2000(client_with):
     r = client_with(2100).get("/deals", params=BIG)
     assert r.status_code == 200 and len(r.json()) == 2000
@@ -170,6 +227,7 @@ def test_503_when_db_missing(client, tmp_path):
     r = client.get("/buildings", params={"q": "자이"})
     assert r.status_code == 503 and "download_db.py" in r.json()["detail"]
     assert client.get("/deals", params=dict(region_code="1", dong="a", jibun="1", building_name="b")).status_code == 503
+    assert client.get("/data-info").status_code == 503
     assert not (tmp_path / "none.db").exists()                       # 빈 DB 파일을 만들지 않음
     assert client.get("/health").status_code == 200 and client.get("/").status_code == 200
 
