@@ -61,6 +61,7 @@
     h2 { font-size: 16px; margin: 0 0 12px; font-weight: 700; }
     .sub  { color: var(--mute); margin: 0 0 24px; white-space: nowrap; overflow-x: auto; }
     .note { color: var(--mute); font-size: 13px; margin: 16px 0 0; }
+    .datainfo { color: var(--mute); font-size: 13px; margin: -14px 0 22px; text-align: right; }   /* 공식 아래 '실거래 데이터 기준일' */
     .formula {
       background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c1);
       border-radius: 6px; padding: 12px 16px; margin-bottom: 22px;
@@ -202,6 +203,7 @@
   <h1>RHC · 실질 주거비 계산기</h1>
   <p class="sub">월세와 관리비만 비교하면 놓치는 비용이 있습니다. 보증금에 묶인 내 돈의 이자와 출퇴근 시간까지 돈으로 바꿔, 두 매물의 진짜 한 달 비용을 비교합니다.</p>
   <div class="formula">RHC = 고정 주거비(월세 + 관리비 + 공과금) + 보증금 비용(대출 이자 + 예치 이자 손실) + 통근 비용(교통비 + 시간 가치)</div>
+  <p class="datainfo" id="dataInfo" hidden></p>
 
   <div class="grid">
 
@@ -383,7 +385,7 @@
   </div>
   <p class="legend"><span class="dot" style="background:var(--c1)"></span>실제 지출비 &nbsp; <span class="dot" style="background:var(--c2)"></span>암묵적 비용 &nbsp; (단위: 만원/월)</p>
 
-  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 예치 이자 손실 = (보증금 − 대출 금액) × 예금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 대중교통 통근 시간은 카카오 경로의 이동 시간(승차 + 도보, 역·정류장 대기시간 제외)이며 조회 시각에 따라 다를 수 있고, 경로를 받지 못하면 직선거리로 추정합니다. 자가용·도보 통근 시간은 직선거리로 추정한 값입니다. 대중교통 월 교통비는 고른 경로의 기본 요금 × 2 × 월 근무일이며 정기권·K-패스 할인은 반영하지 않습니다(직접 수정 가능). 주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API.</p>
+  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 예치 이자 손실 = (보증금 − 대출 금액) × 예금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 신규 계약으로 채워지며(신규가 없으면 갱신 계약), 계약 구분 버튼으로 갱신 계약을 보거나 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 갱신 계약은 인상 상한(5%)이 걸린 경우가 많아 시세보다 낮을 수 있습니다. 대중교통 통근 시간은 카카오 경로의 이동 시간(승차 + 도보, 역·정류장 대기시간 제외)이며 조회 시각에 따라 다를 수 있고, 경로를 받지 못하면 직선거리로 추정합니다. 자가용·도보 통근 시간은 직선거리로 추정한 값입니다. 대중교통 월 교통비는 고른 경로의 기본 요금 × 2 × 월 근무일이며 정기권·K-패스 할인은 반영하지 않습니다(직접 수정 가능). 주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API.</p>
 </main>
 
 <!-- ═══════════════ [4] JS ═══════════════ -->
@@ -506,6 +508,20 @@ async function loadRegions() {
     });
   } catch (err) {
     console.error('[RHC] /regions 요청 실패', err);
+  }
+}
+
+// 화면 맨 위 '실거래 데이터 기준일' (서버 /data-info). 못 받거나 거래가 없으면 줄을 숨긴 채로 둠
+async function loadDataInfo() {
+  try {
+    const res = await fetch(`${API_BASE}/data-info`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const info = await res.json();
+    if (!info.collected_at) return;
+    $('dataInfo').textContent = `실거래 데이터: ${info.collected_at} 수집 · 최근 계약 ${info.latest_deal} (국토교통부)`;
+    $('dataInfo').hidden = false;
+  } catch (err) {
+    console.error('[RHC] /data-info 요청 실패', err);
   }
 }
 
@@ -970,6 +986,7 @@ document.querySelectorAll('input, select').forEach(el => {
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
 });
 loadRegions();
+loadDataInfo();
 setupSearch('A');
 setupSearch('B');
 setupDeals('A');

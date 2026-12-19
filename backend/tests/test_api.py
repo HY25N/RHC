@@ -108,6 +108,11 @@ def test_html_has_contract_toggle():
         assert f"{name}(" in html
 
 
+def test_html_shows_data_info():
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert 'id="dataInfo"' in html and "${API_BASE}/data-info" in html
+
+
 def test_html_calls_location():
     # 건물을 고르면 화면이 /location 으로 위치를 받아 옴 (검색 결과의 좌표는 쓰지 않음)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
