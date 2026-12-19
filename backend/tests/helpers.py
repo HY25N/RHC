@@ -12,7 +12,7 @@ def deal(**kw):
     """가짜 거래 하나 (필요한 칸만 바꿔서 씀). 예: deal(deal_month=9)"""
     d = dict(region_code="11110", dong="무악동", jibun="89", building_name="테스트",
              deal_type="월세", deposit=1000, monthly_rent=50, exclusive_area=59.9,
-             deal_year=2026, deal_month=11, deal_day=1, floor="3")
+             deal_year=2026, deal_month=11, deal_day=1, floor="3", contract_type="신규")
     d.update(kw)
     return d
 
@@ -58,11 +58,26 @@ def make_v1_db(path, n=3):
         conn.commit()
     finally:
         conn.close()
-    database.save_deals([deal(building_name=f"건물{i}", deal_month=12) for i in range(n)], path)
+    # save_deals는 지금 구조(계약 구분 칸 있음)에 맞춰 쓰므로, 옛 표에는 SQL로 직접 넣음
+    names = ("region_code", "dong", "jibun", "building_name", "deal_type", "deposit", "monthly_rent",
+             "exclusive_area", "deal_year", "deal_month", "deal_day", "floor")
+    rows = [tuple(deal(building_name=f"건물{i}", deal_month=12)[k] for k in names) for i in range(n)]
     conn = sqlite3.connect(path)
     try:
+        conn.executemany(f"INSERT INTO real_estate_deals ({', '.join(names)}) VALUES ({', '.join('?' * len(names))})", rows)
         conn.execute("UPDATE real_estate_deals SET latitude = ?, longitude = ?", (V1_LAT, V1_LNG))
         conn.commit()
+    finally:
+        conn.close()
+    return Path(path).read_bytes()
+
+
+def make_v2_db(path, n=3):
+    """버전 2 구조(계약 구분 칸 없음, v1.2.0~v1.3.0의 DB)에 거래 n건. 버전 1을 만든 뒤 진짜 변환 함수로 2로 바꿈"""
+    make_v1_db(path, n)
+    conn = sqlite3.connect(path, isolation_level=None)
+    try:
+        database.migrate_to_v2(conn)
     finally:
         conn.close()
     return Path(path).read_bytes()
