@@ -216,3 +216,11 @@ test('routeLabel with and without fare', () => {
   assert.equal(calc.routeLabel({ minutes: 54, summary: '버스 470', fare: 1500, fare_max: 2500 }), '54분 · 버스 470 · 1,500~2,500원');
   assert.equal(calc.routeLabel({ minutes: 5, summary: '걷기', fare: null, fare_max: null }), '5분 · 걷기');
 });
+
+test('monthlyFare: one-way fare x 2 x days, in 10,000 won, 1 decimal', () => {
+  assert.equal(calc.monthlyFare(1550, 22), 6.8);
+  assert.equal(calc.monthlyFare(1500, 21), 6.3);
+  assert.equal(calc.monthlyFare(1650, 22), 7.3);
+  assert.equal(calc.monthlyFare(1550, 0), 0);
+  assert.equal(calc.monthlyFare(null, 22), null);
+});

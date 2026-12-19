@@ -280,13 +280,19 @@
       </select></label>
       <label class="cm" for="tA">편도 통근 (분)
         <span class="cmrow">
-          <select id="tmA"><option value="auto">자동 추정</option><option value="manual">직접 입력</option></select>
+          <select id="tmA"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
           <input id="tA" type="number" value="15">
         </span>
       </label>
       <label class="rt" id="rtRowA" hidden>경로<select id="rtA"></select></label>
       <p class="est" id="estA"></p>
-      <label>월 교통비 (만원)<input id="fA" type="number" value="0" step="0.5"></label>
+      <label class="cm" for="fA">월 교통비 (만원)
+        <span class="cmrow">
+          <select id="fmA"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
+          <input id="fA" type="number" value="0" step="0.1">
+        </span>
+      </label>
+      <p class="est" id="feA"></p>
     </section>
     <section>
       <h2>매물 B</h2>
@@ -331,13 +337,19 @@
       </select></label>
       <label class="cm" for="tB">편도 통근 (분)
         <span class="cmrow">
-          <select id="tmB"><option value="auto">자동 추정</option><option value="manual">직접 입력</option></select>
+          <select id="tmB"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
           <input id="tB" type="number" value="70">
         </span>
       </label>
       <label class="rt" id="rtRowB" hidden>경로<select id="rtB"></select></label>
       <p class="est" id="estB"></p>
-      <label>월 교통비 (만원)<input id="fB" type="number" value="6.5" step="0.5"></label>
+      <label class="cm" for="fB">월 교통비 (만원)
+        <span class="cmrow">
+          <select id="fmB"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
+          <input id="fB" type="number" value="6.5" step="0.1">
+        </span>
+      </label>
+      <p class="est" id="feB"></p>
     </section>
   </div>
 
@@ -362,7 +374,7 @@
   </div>
   <p class="legend"><span class="dot" style="background:var(--c1)"></span>실제 지출비 &nbsp; <span class="dot" style="background:var(--c2)"></span>암묵적 비용 &nbsp; (단위: 만원/월)</p>
 
-  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 예치 이자 손실 = (보증금 − 대출 금액) × 예금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 대중교통 통근 시간은 카카오 경로의 이동 시간(승차 + 도보, 역·정류장 대기시간 제외)이며 조회 시각에 따라 다를 수 있고, 경로를 받지 못하면 직선거리로 추정합니다. 자가용·도보 통근 시간은 직선거리로 추정한 값입니다. 주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API.</p>
+  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 예치 이자 손실 = (보증금 − 대출 금액) × 예금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 대중교통 통근 시간은 카카오 경로의 이동 시간(승차 + 도보, 역·정류장 대기시간 제외)이며 조회 시각에 따라 다를 수 있고, 경로를 받지 못하면 직선거리로 추정합니다. 자가용·도보 통근 시간은 직선거리로 추정한 값입니다. 대중교통 월 교통비는 고른 경로의 기본 요금 × 2 × 월 근무일이며 정기권·K-패스 할인은 반영하지 않습니다(직접 수정 가능). 주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API.</p>
 </main>
 
 <!-- ═══════════════ [4] JS ═══════════════ -->
@@ -813,16 +825,22 @@ function pickWorkplace(r) {
 const routeOf = { A: null, B: null };                 // { b: 건물, w: 직장, status: 'loading'|'ok'|'fail'|'quota', routes: [...] }
 const ROUTE_FAIL = { fail: '(경로 실패 → 직선 추정)', quota: '(오늘 경로 한도 끝 → 직선 추정)' };
 
+// 매물 p 의 편도 통근(분)과 월 교통비를 지금 건물·직장·통근 수단에 맞게 채움
+function updateCommute(p) {
+  fillCommute(p);
+  applyFare(p);
+}
+
 // 직장과 매물 p 의 건물 위치가 모두 있으면 편도 통근(분)을 채우고 근거를 보여 줌. 하나라도 없으면 입력값 그대로 둠
 // 좌표는 지도(coords)가 아니라 picked·workplace 에서 가져옴: 지도를 못 불러와도 동작
-function updateCommute(p) {
+function fillCommute(p) {
   const b = picked[p], est = $('est' + p), auto = $('tm' + p).value === 'auto';
   $('rtRow' + p).hidden = true;                       // 경로 고르기 칸은 경로를 받았을 때만 보임
   if (!workplace || !b || b.latitude == null || b.longitude == null) { est.textContent = ''; return; }
   const mode = $('cm' + p).value;                     // 매물마다 고른 통근 수단 (transit·car·walk)
-  const job = routeOf[p];
+  const job = currentRoutes(p);
   if (mode === 'transit') {
-    if (!job || job.b !== b || job.w !== workplace) { loadRoutes(p); return; }   // 이 건물·직장의 경로가 아직 없으면 받기
+    if (!job) { loadRoutes(p); return; }              // 이 건물·직장의 경로가 아직 없으면 받기
     if (job.status === 'loading') { est.textContent = '대중교통 경로 찾는 중…'; return; }   // 숫자는 그대로 둠
     if (job.status === 'ok') {
       const r = job.routes[$('rt' + p).selectedIndex] || job.routes[0];
@@ -843,6 +861,32 @@ function updateCommute(p) {
   }
   $('t' + p).value = min;
   est.textContent = `${COMMUTE_MODES[mode].label} · 직선 ${fmt(km)}km → 약 ${min}분 ${why}`;
+}
+
+// 지금 건물·직장의 대중교통 경로 결과 (다른 건물·직장 것이거나 아직 없으면 null)
+function currentRoutes(p) {
+  const job = routeOf[p];
+  return job && job.b === picked[p] && job.w === workplace ? job : null;
+}
+
+// 매물 p 의 월 교통비: '자동'이면 고른 대중교통 경로의 요금 × 2 × 월 근무일로 채움
+// 요금을 못 얻으면(경로 실패·요금 없음·자가용·도보) 빈칸으로 두고 직접 넣게 함. '직접 입력'이면 언제나 그대로
+function applyFare(p) {
+  const b = picked[p], note = $('fe' + p);
+  note.textContent = '';
+  if ($('fm' + p).value === 'manual') return;
+  if (!workplace || !b || b.latitude == null || b.longitude == null) return;   // 위치가 아직 없으면 처음 값 그대로
+  const job = $('cm' + p).value === 'transit' ? currentRoutes(p) : null;
+  if (job && job.status === 'loading') return;        // 경로를 기다리는 중: 그대로 둠
+  const r = job && job.status === 'ok' ? job.routes[$('rt' + p).selectedIndex] || job.routes[0] : null;
+  const days = num('days'), fare = r ? monthlyFare(r.fare, days) : null;
+  if (fare === null) {
+    $('f' + p).value = '';                            // 빈칸은 계산에서 0원
+    note.textContent = '교통비는 직접 넣어 주세요';
+    return;
+  }
+  $('f' + p).value = fare;
+  note.textContent = `편도 ${r.fare.toLocaleString('ko-KR')}원${r.fare_max == null ? '' : '(최소 요금)'} × 2 × ${days}일`;
 }
 
 // 매물 p 의 건물 → 직장 대중교통 경로를 서버에서 받음. 좌표는 주소창이 아니라 본문(POST)으로 보냄 (서버 기록에 남지 않게)
@@ -906,11 +950,17 @@ setupDeals('B');
   $('cm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 통근 수단을 바꾸면 다시 추정
   $('tm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 자동 추정으로 돌리면 바로 다시 채움
   $('rt' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 다른 경로를 고르면 그 경로로 (다시 받지 않음)
+  $('fm' + p).addEventListener('change', () => { applyFare(p); render(); });       // 교통비를 자동으로 돌리면 바로 다시 채움
+  $('f' + p).addEventListener('input', () => {                                     // 교통비를 직접 고치면 '직접 입력'으로 바꿈
+    $('fm' + p).value = 'manual';
+    applyFare(p);
+  });
   $('t' + p).addEventListener('input', () => {                                     // 통근 시간을 직접 고치면 '직접 입력'으로 바꿈
     $('tm' + p).value = 'manual';
     updateCommute(p);
   });
 });
+$('days').addEventListener('input', () => { applyFare('A'); applyFare('B'); render(); });   // 월 근무일이 바뀌면 교통비도 다시 (경로는 다시 받지 않음)
 $('workBtn').addEventListener('click', findWorkplace);
 $('work').addEventListener('keydown', e => { if (e.key === 'Enter') findWorkplace(); });
 initMap();
