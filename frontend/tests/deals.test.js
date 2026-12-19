@@ -1,0 +1,68 @@
+// rhc_calc.js 거래 거르기 테스트: 신규/갱신 버튼, 면적 목록 (Node 기본 테스트, 설치할 패키지 없음)
+// 실행: 저장소 맨 위에서  node --test "frontend/tests/*.test.js"
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const calc = require('../rhc_calc.js');
+
+// 가짜 거래 (서버 /deals 처럼 최신순). area 는 전용 면적, kind 는 계약 구분
+const d = (area, kind, deposit = 1000) => ({ exclusive_area: area, contract_type: kind, deposit });
+
+// 59㎡: 갱신(최신) → 신규 → 갱신 / 84㎡: 신규만 / 102㎡: 갱신만 / 120㎡: 계약 구분 빈칸만
+const DEALS = [d(59.2, '갱신', 1), d(84.9, '신규', 2), d(59.4, '신규', 3), d(102, '갱신', 4), d(59.0, '갱신', 5), d(120, '', 6), d(84.6, '', 7)];
+const OLD_DB = [d(59.2, ''), d(84.9, ''), d(59.4, '')];    // 다시 수집하기 전 DB: 전부 빈칸
+
+test('areaKey groups by 1㎡', () => {
+  assert.equal(calc.areaKey(d(84.6, '')), 85);
+  assert.equal(calc.areaKey(d(59.4, '')), 59);
+});
+
+test('hasContractInfo: true if any 신규/갱신, false for old DB', () => {
+  assert.equal(calc.hasContractInfo(DEALS), true);
+  assert.equal(calc.hasContractInfo(OLD_DB), false);
+  assert.equal(calc.hasContractInfo([]), false);
+});
+
+test('otherKind swaps', () => {
+  assert.equal(calc.otherKind('신규'), '갱신');
+  assert.equal(calc.otherKind('갱신'), '신규');
+});
+
+test('dealsFor keeps order and filters by area and kind', () => {
+  assert.deepEqual(calc.dealsFor(DEALS, 59, '갱신').map(x => x.deposit), [1, 5]);
+  assert.deepEqual(calc.dealsFor(DEALS, 59, '신규').map(x => x.deposit), [3]);
+  assert.deepEqual(calc.dealsFor(DEALS, 85, '신규').map(x => x.deposit), [2]);      // 빈칸(7)은 빠짐
+  assert.deepEqual(calc.dealsFor(OLD_DB, 59, null).map(x => x.deposit), [1000, 1000]);   // kind null = 그 면적 전부
+});
+
+test('areaCounts counts 신규·갱신·전체 per area', () => {
+  const c = calc.areaCounts(DEALS);
+  assert.deepEqual(c[59], { 신규: 1, 갱신: 2, 전체: 3 });
+  assert.deepEqual(c[85], { 신규: 1, 갱신: 0, 전체: 2 });
+  assert.deepEqual(c[120], { 신규: 0, 갱신: 0, 전체: 1 });
+});
+
+test('areaList: sorted; areas with only blank deals hidden when info exists', () => {
+  assert.deepEqual(calc.areaList(DEALS), [59, 85, 102]);              // 120㎡ 은 빈칸뿐이라 숨김
+  assert.deepEqual(calc.areaList(OLD_DB), [59, 85]);                  // 옛 DB 는 전부 보여 줌
+});
+
+test('startPick: 신규 first, area of latest 신규', () => {
+  assert.deepEqual(calc.startPick(DEALS), { kind: '신규', area: 85 });  // 최신 거래(59㎡ 갱신)가 아니라 최신 신규
+});
+
+test('startPick: building with only 갱신 starts with 갱신', () => {
+  assert.deepEqual(calc.startPick([d(102, '갱신'), d(84, '갱신')]), { kind: '갱신', area: 102 });
+});
+
+test('startPick: old DB has no kind, latest area', () => {
+  assert.deepEqual(calc.startPick(OLD_DB), { kind: null, area: 59 });
+  assert.deepEqual(calc.startPick([]), { kind: null, area: null });
+});
+
+test('kindForArea keeps kind if present, else switches, else keeps', () => {
+  assert.equal(calc.kindForArea(DEALS, 59, '신규'), '신규');
+  assert.equal(calc.kindForArea(DEALS, 102, '신규'), '갱신');         // 102㎡ 은 갱신뿐 → 자동 전환
+  assert.equal(calc.kindForArea(DEALS, 85, '갱신'), '신규');
+  assert.equal(calc.kindForArea(OLD_DB, 59, null), null);             // 옛 DB 는 그대로 null
+});

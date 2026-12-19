@@ -61,6 +61,7 @@
     h2 { font-size: 16px; margin: 0 0 12px; font-weight: 700; }
     .sub  { color: var(--mute); margin: 0 0 24px; white-space: nowrap; overflow-x: auto; }
     .note { color: var(--mute); font-size: 13px; margin: 16px 0 0; }
+    .datainfo { color: var(--mute); font-size: 13px; margin: -14px 0 22px; text-align: right; }   /* 공식 아래 '실거래 데이터 기준일' */
     .formula {
       background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c1);
       border-radius: 6px; padding: 12px 16px; margin-bottom: 22px;
@@ -155,6 +156,13 @@
     .dealbox tbody tr { cursor: pointer; }
     .dealbox tbody tr:hover { background: var(--bg); }
     .dealbox tbody tr.on { background: var(--bg); font-weight: 700; }
+    .kindrow { display: flex; justify-content: space-between; align-items: center;   /* '계약 구분' 줄 (label 과 같은 모양) */
+               gap: 10px; margin: 8px 0; color: var(--mute); font-size: 14px; }
+    .kindrow[hidden] { display: none; }
+    .kind { width: 120px; padding: 7px 9px; border: 1px solid var(--c1); border-radius: 6px; background: var(--bg);
+            color: var(--c1); font: inherit; font-weight: 700; cursor: pointer; }   /* 신규/갱신 바꾸기 버튼 */
+    .kind:disabled { opacity: .5; cursor: default; }
+    .deals select[id^="area"] { width: 230px; min-width: 0; }   /* '85㎡ · 25.7평 (신규 8 · 갱신 4)' 가 잘리지 않게 */
 
     /* ── 2-8 지도 ─────────────────────────────────────── */
     .mapbox { height: 320px; border: 1px solid var(--line); border-radius: 6px; }
@@ -195,6 +203,7 @@
   <h1>RHC · 실질 주거비 계산기</h1>
   <p class="sub">월세와 관리비만 비교하면 놓치는 비용이 있습니다. 보증금에 묶인 내 돈의 이자와 출퇴근 시간까지 돈으로 바꿔, 두 매물의 진짜 한 달 비용을 비교합니다.</p>
   <div class="formula">RHC = 고정 주거비(월세 + 관리비 + 공과금) + 보증금 비용(대출 이자 + 예치 이자 손실) + 통근 비용(교통비 + 시간 가치)</div>
+  <p class="datainfo" id="dataInfo" hidden></p>
 
   <div class="grid">
 
@@ -248,6 +257,7 @@
       <p class="status" id="sA"></p>
       <ul class="results" id="resA" hidden></ul>
       <div class="deals" id="dealsA" hidden>
+        <div class="kindrow" id="kindRowA" hidden>계약 구분<button class="kind" id="kindA" type="button">신규 ⇄</button></div>
         <label>면적 (전용)<select id="areaA"></select></label>
         <label>정렬<select id="sortA">
           <option value="recent">최근 계약순</option>
@@ -305,6 +315,7 @@
       <p class="status" id="sB"></p>
       <ul class="results" id="resB" hidden></ul>
       <div class="deals" id="dealsB" hidden>
+        <div class="kindrow" id="kindRowB" hidden>계약 구분<button class="kind" id="kindB" type="button">신규 ⇄</button></div>
         <label>면적 (전용)<select id="areaB"></select></label>
         <label>정렬<select id="sortB">
           <option value="recent">최근 계약순</option>
@@ -374,7 +385,7 @@
   </div>
   <p class="legend"><span class="dot" style="background:var(--c1)"></span>실제 지출비 &nbsp; <span class="dot" style="background:var(--c2)"></span>암묵적 비용 &nbsp; (단위: 만원/월)</p>
 
-  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 예치 이자 손실 = (보증금 − 대출 금액) × 예금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 거래로 채워지며, 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 대중교통 통근 시간은 카카오 경로의 이동 시간(승차 + 도보, 역·정류장 대기시간 제외)이며 조회 시각에 따라 다를 수 있고, 경로를 받지 못하면 직선거리로 추정합니다. 자가용·도보 통근 시간은 직선거리로 추정한 값입니다. 대중교통 월 교통비는 고른 경로의 기본 요금 × 2 × 월 근무일이며 정기권·K-패스 할인은 반영하지 않습니다(직접 수정 가능). 주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API.</p>
+  <p class="note">시간 비용 = 적용 시급 × 통근 시간 가치(%) × 왕복 통근 시간 × 월 근무일 (월급 입력 시 시급 = 월 소득(실수령) ÷ (하루 근무 시간 × 월 근무일)). 대출 이자 = 대출 금액 × 대출 금리 ÷ 12, 예치 이자 손실 = (보증금 − 대출 금액) × 예금리 ÷ 12. 대출 상품은 금리만 직접 입력하는 단순화 모델이며, 실제 금리와 한도는 상품별 조건을 확인해야 합니다. 보증금·월세는 건물을 검색해 고르면 국토교통부 실거래가의 최근 신규 계약으로 채워지며(신규가 없으면 갱신 계약), 계약 구분 버튼으로 갱신 계약을 보거나 면적별 거래 목록에서 다른 거래를 고르거나 직접 수정할 수 있습니다. 갱신 계약은 인상 상한(5%)이 걸린 경우가 많아 시세보다 낮을 수 있습니다. 대중교통 통근 시간은 카카오 경로의 이동 시간(승차 + 도보, 역·정류장 대기시간 제외)이며 조회 시각에 따라 다를 수 있고, 경로를 받지 못하면 직선거리로 추정합니다. 자가용·도보 통근 시간은 직선거리로 추정한 값입니다. 대중교통 월 교통비는 고른 경로의 기본 요금 × 2 × 월 근무일이며 정기권·K-패스 할인은 반영하지 않습니다(직접 수정 가능). 주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API.</p>
 </main>
 
 <!-- ═══════════════ [4] JS ═══════════════ -->
@@ -500,6 +511,20 @@ async function loadRegions() {
   }
 }
 
+// 화면 맨 위 '실거래 데이터 기준일' (서버 /data-info). 못 받거나 거래가 없으면 줄을 숨긴 채로 둠
+async function loadDataInfo() {
+  try {
+    const res = await fetch(`${API_BASE}/data-info`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const info = await res.json();
+    if (!info.collected_at) return;
+    $('dataInfo').textContent = `실거래 데이터: ${info.collected_at} 수집 · 최근 계약 ${info.latest_deal} (국토교통부)`;
+    $('dataInfo').hidden = false;
+  } catch (err) {
+    console.error('[RHC] /data-info 요청 실패', err);
+  }
+}
+
 const MAX_RESULTS = 50;                                 // 서버 /buildings 의 LIMIT 50 과 같은 값
 const placeOf = b => `${b.gu_name} ${b.dong} ${b.jibun}`.trim();   // '강남구 신사동 123' (같은 동 이름이 여러 구에 있어서 구까지)
 
@@ -602,8 +627,8 @@ async function locateBuilding(p, b) {
 /* ── 4-7 거래 목록 (/deals) → 면적 선택 · 정렬 · 클릭해서 채우기 ── */
 const dealsOf  = { A: [], B: [] };                     // 고른 건물의 전체 거래 (API 가 최신순으로 줌)
 const usedDeal = { A: null, B: null };                 // 지금 보증금·월세에 채운 거래 (표에서 굵게 표시)
+const kindOf   = { A: null, B: null };                 // 지금 보는 계약 구분 '신규' / '갱신' (계약 구분이 없는 옛 DB 면 null)
 const MAX_ROWS = 20;                                    // 면적마다 최근 계약 20건까지만 표시
-const areaKey  = d => Math.round(d.exclusive_area);     // 84.8 → 85 처럼 1㎡ 단위로 묶음
 const SORTS = {                                         // 정렬 규칙 (값이 같으면 최근 계약이 위로)
   recent:   () => 0,
   depDesc:  (x, y) => y.deposit - x.deposit,
@@ -628,18 +653,21 @@ async function fillFromDeals(p, b) {
     if (deals.length === 0) { status.textContent = `선택: ${where} · 거래 내역이 없어 값을 채우지 않았습니다.`; return; }
 
     dealsOf[p] = deals;
-    const count = {};                                  // 면적별 거래 건수
-    deals.forEach(d => { count[areaKey(d)] = (count[areaKey(d)] || 0) + 1; });
-    $('area' + p).replaceChildren(...Object.keys(count).map(Number).sort((x, y) => x - y).map(k => {
+    const start = startPick(deals);                    // 신규가 있으면 최신 신규, 없으면 최신 갱신 (rhc_calc.js)
+    kindOf[p] = start.kind;
+    const count = areaCounts(deals);                   // 면적별 신규·갱신·전체 건수
+    $('area' + p).replaceChildren(...areaList(deals).map(k => {
       const opt = document.createElement('option');
       opt.value = k;
-      opt.textContent = `${k}㎡ · ${fmt(toPyeong(k))}평 (${count[k]}건)`;
+      const n = start.kind ? `신규 ${count[k].신규} · 갱신 ${count[k].갱신}` : `${count[k].전체}건`;
+      opt.textContent = `${k}㎡ · ${fmt(toPyeong(k))}평 (${n})`;
       return opt;
     }));
-    $('area' + p).value = areaKey(deals[0]);          // 최신 거래의 면적부터
+    $('area' + p).value = start.area;
+    $('kindRow' + p).hidden = start.kind === null;     // 계약 구분이 없는 옛 DB 면 버튼을 숨기고 전부 보여 줌
     $('sort' + p).value = 'recent';
     $('deals' + p).hidden = false;
-    showDeals(p, true);
+    showDeals(p, true, start.kind === '갱신' ? '이 건물은 신규 거래가 없어 갱신 거래를 보여 줘요' : '');
   } catch (err) {
     if (picked[p] !== b) return;
     console.error('[RHC] /deals 요청 실패', err);
@@ -647,10 +675,17 @@ async function fillFromDeals(p, b) {
   }
 }
 
-// 고른 면적의 최근 20건을 정렬해서 표로 그림. fillLatest 가 true 면 그중 최신 거래로 값을 채움
-function showDeals(p, fillLatest) {
-  const recent = dealsOf[p].filter(d => areaKey(d) === +$('area' + p).value).slice(0, MAX_ROWS);
-  if (fillLatest) applyDeal(p, recent[0]);
+// 고른 면적·계약 구분의 최근 20건을 정렬해서 표로 그림. fillLatest 가 true 면 그중 최신 거래로 값을 채움 (note: 상태 문구에 덧붙일 안내)
+function showDeals(p, fillLatest, note = '') {
+  const area = +$('area' + p).value, kind = kindOf[p];
+  const recent = dealsFor(dealsOf[p], area, kind).slice(0, MAX_ROWS);
+  if (fillLatest) applyDeal(p, recent[0], note);
+  if (kind) {                                          // 버튼: 지금 종류를 보여 주고, 그 면적에 반대 종류가 없으면 끔
+    const other = otherKind(kind), can = dealsFor(dealsOf[p], area, other).length > 0;
+    $('kind' + p).textContent = `${kind} ⇄`;
+    $('kind' + p).disabled = !can;
+    $('kind' + p).title = can ? `누르면 ${other} 거래로 바뀝니다` : `이 면적은 ${other} 거래가 없어요`;
+  }
   const rows = [...recent].sort(SORTS[$('sort' + p).value]);
   $('dealRows' + p).replaceChildren(...rows.map(d => {
     const tr = document.createElement('tr');
@@ -664,7 +699,7 @@ function showDeals(p, fillLatest) {
 }
 
 // 거래 1건의 보증금·월세·전용 면적을 입력칸에 채움 (단위: 만원, 전세는 월세 0)
-function applyDeal(p, d) {
+function applyDeal(p, d, note = '') {
   usedDeal[p] = d;
   $('d' + p).value = d.deposit;
   $('qm' + p).value = d.exclusive_area;               // 전용 면적도 그 거래 값으로 (평당 비용·면적 경고에 씀)
@@ -672,13 +707,22 @@ function applyDeal(p, d) {
   syncLoan({ target: $('d' + p) });                   // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
   render();
   $('s' + p).textContent =
-    `선택: ${picked[p].building_name} (${placeOf(picked[p])}) · ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.deal_type} 거래로 채움`
+    `선택: ${picked[p].building_name} (${placeOf(picked[p])}) · ${d.deal_year}.${d.deal_month}.${d.deal_day} `
+    + `${d.deal_type}${d.contract_type ? `(${d.contract_type})` : ''} 거래로 채움` + (note ? ` · ${note}` : '')
     + ` · 표에서 다른 거래를 누르면 바뀌고, 값은 직접 수정할 수 있습니다`;
 }
 
-// 면적·정렬 선택칸 연결
+// 면적·정렬 선택칸, 신규/갱신 버튼 연결
 function setupDeals(p) {
-  $('area' + p).addEventListener('input', () => showDeals(p, true));   // 면적을 바꾸면 그 면적의 최신 거래로 채움
+  $('area' + p).addEventListener('input', () => {                      // 면적을 바꾸면 그 면적의 최신 거래로 채움
+    const before = kindOf[p];
+    kindOf[p] = kindForArea(dealsOf[p], +$('area' + p).value, before);  // 그 면적에 지금 종류가 없으면 반대 종류로
+    showDeals(p, true, kindOf[p] !== before ? `이 면적은 ${before} 거래가 없어 ${kindOf[p]} 거래를 보여 줘요` : '');
+  });
+  $('kind' + p).addEventListener('click', () => {                      // 신규 ⇄ 갱신: 그 종류의 최신 거래로 채움
+    kindOf[p] = otherKind(kindOf[p]);
+    showDeals(p, true);
+  });
   $('sort' + p).addEventListener('input', () => showDeals(p, false));  // 정렬만 바꾸면 값은 그대로
 }
 
@@ -942,6 +986,7 @@ document.querySelectorAll('input, select').forEach(el => {
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
 });
 loadRegions();
+loadDataInfo();
 setupSearch('A');
 setupSearch('B');
 setupDeals('A');

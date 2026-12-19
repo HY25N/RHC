@@ -1,6 +1,7 @@
 # api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 거래 2000건 제한·압축·계약 구분, /data-info, CORS, DB 경로, DB가 없을 때 503
 # 진짜 DB 대신 시험마다 임시 DB를 만들어 api.DB_PATH를 바꿔 끼움
 
+import re
 import sqlite3
 
 import pytest
@@ -87,6 +88,29 @@ def test_html_loads_calc_js():
     # 화면 파일이 계산 함수 파일을 불러오는 줄 (주소가 바뀌면 /rhc_calc.js 와 함께 고쳐야 함)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     assert '<script src="rhc_calc.js"></script>' in html
+
+
+def test_html_does_not_redeclare_calc_names():
+    # 화면과 rhc_calc.js 는 같은 전역에서 돌아서, 같은 이름을 또 선언하면 화면 스크립트 전체가 멈춤 (SyntaxError)
+    js = api.CALC_FILE.read_text(encoding="utf-8")
+    names = re.search(r"module\.exports = \{(.*?)\}", js, re.S).group(1)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for name in re.findall(r"\w+", names):
+        assert not re.search(rf"\b(const|let|var|function)\s+{name}\b", html), name
+
+
+def test_html_has_contract_toggle():
+    # 매물 A·B 마다 신규/갱신 버튼이 있고, 거래 거르기는 rhc_calc.js 함수를 씀
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for p in "AB":
+        assert f'id="kindRow{p}"' in html and f'id="kind{p}"' in html
+    for name in ("startPick", "dealsFor", "areaList", "kindForArea", "otherKind"):
+        assert f"{name}(" in html
+
+
+def test_html_shows_data_info():
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert 'id="dataInfo"' in html and "${API_BASE}/data-info" in html
 
 
 def test_html_calls_location():
