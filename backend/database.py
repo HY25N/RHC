@@ -3,11 +3,12 @@ from pathlib import Path
 
 # DB 파일 위치: database.py와 같은 폴더(backend). 어디서 실행해도 같은 파일을 씀
 DB_PATH = Path(__file__).resolve().parent / "rhc_database.db"
-SCHEMA_VERSION = 2            # DB 구조 버전 (DB 파일 안의 PRAGMA user_version에 저장)
+SCHEMA_VERSION = 3            # DB 구조 버전 (DB 파일 안의 PRAGMA user_version에 저장)
 
 # 거래 표. house_type = 집 종류(아파트/오피스텔/연립다세대), 현재는 '아파트'
 # UNIQUE: 같은 거래가 두 번 저장되지 않게 막음 (집 종류가 다르면 다른 거래)
 # 좌표 칸 없음: 카카오 좌표는 저장하면 안 되므로 화면에서 고를 때 /location 으로 받음 (버전 2)
+# contract_type = 계약 구분(신규/갱신, 모르면 빈 값). UNIQUE에는 넣지 않음 (버전 3)
 CREATE_DEALS_SQL = """
 CREATE TABLE {table} (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -24,6 +25,7 @@ CREATE TABLE {table} (
     deal_month INTEGER NOT NULL,
     deal_day INTEGER NOT NULL DEFAULT 0,
     floor TEXT NOT NULL DEFAULT '',
+    contract_type TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(region_code, house_type, dong, building_name, deal_type, deposit, monthly_rent,
            exclusive_area, deal_year, deal_month, deal_day, floor)
@@ -73,8 +75,17 @@ MIGRATE_V2_SQL = [
     "ALTER TABLE real_estate_deals DROP COLUMN longitude",
 ]
 
+# 버전 2 → 3: 계약 구분 칸 추가. 옛 거래는 빈 값 → 다시 수집(--full)하면 save_deals가 채움
+MIGRATE_V3_SQL = [
+    "ALTER TABLE real_estate_deals ADD COLUMN contract_type TEXT NOT NULL DEFAULT ''",
+]
+
+# 같은 거래인지 가리는 칸 (CREATE_DEALS_SQL의 UNIQUE와 같아야 함)
+UNIQUE_COLUMNS = ("region_code, house_type, dong, building_name, deal_type, deposit, monthly_rent, "
+                  "exclusive_area, deal_year, deal_month, deal_day, floor")
+
 def init_db(db_path=DB_PATH):
-    """DB 준비. 표가 없으면 새로 만들고, 옛 구조(버전 0·1)면 한 번만 새 구조(버전 2)로 옮김"""
+    """DB 준비. 표가 없으면 새로 만들고, 옛 구조(버전 0·1·2)면 한 번만 새 구조(버전 3)로 옮김"""
     conn = sqlite3.connect(db_path, isolation_level=None)   # BEGIN/COMMIT을 직접 관리
     try:
         has_table = conn.execute(
@@ -85,11 +96,15 @@ def init_db(db_path=DB_PATH):
         if not has_table:                       # 새 DB
             conn.execute(CREATE_DEALS_SQL.format(table="real_estate_deals"))
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        elif version == 0:                      # house_type 칸이 없는 옛 DB → 1 → 2
+        elif version == 0:                      # house_type 칸이 없는 옛 DB → 1 → 2 → 3
             migrate_to_v1(conn, db_path)
             migrate_to_v2(conn)
-        elif version == 1:                      # 좌표 칸이 있는 DB → 2
+            migrate_to_v3(conn)
+        elif version == 1:                      # 좌표 칸이 있는 DB → 2 → 3
             migrate_to_v2(conn)
+            migrate_to_v3(conn)
+        elif version == 2:                      # 계약 구분 칸이 없는 DB → 3
+            migrate_to_v3(conn)
     finally:
         conn.close()
 
@@ -134,20 +149,38 @@ def migrate_to_v2(conn):
     count = conn.execute("SELECT COUNT(*) FROM real_estate_deals").fetchone()[0]
     print(f"DB 구조 변경 완료: {count}건 (버전 2, 좌표 칸 삭제)")
 
+def migrate_to_v3(conn):
+    """계약 구분 칸을 추가함. 중간에 실패하면 되돌림. 칸 추가만이라 백업·VACUUM 없음"""
+    conn.execute("BEGIN")
+    try:
+        for sql in MIGRATE_V3_SQL:
+            conn.execute(sql)
+        conn.execute("PRAGMA user_version = 3")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+    count = conn.execute("SELECT COUNT(*) FROM real_estate_deals").fetchone()[0]
+    print(f"DB 구조 변경 완료: {count}건 (버전 3, 계약 구분 칸 추가)")
+
 def save_deals(deals, db_path=DB_PATH):
-    """파싱된 거래 데이터를 DB에 삽입(중복은 무시)하고, 신규 삽입 건수를 반환"""
+    """파싱된 거래 데이터를 DB에 넣고, 새로 들어간 건수를 반환
+    이미 있는 거래(UNIQUE가 같음)는 건너뛰되, 계약 구분이 비어 있으면 이번 값으로 채움 (빈 값으로 지우지는 않음)"""
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
 
-    # INSERT OR IGNORE: UNIQUE에 걸리는 중복 거래는 에러 없이 건너뜀
-    insert_sql = """
-    INSERT OR IGNORE INTO real_estate_deals
+    # ON CONFLICT … DO UPDATE: 같은 거래면 새 줄을 만들지 않고 계약 구분만 고침 (SQLite 3.24 이상)
+    insert_sql = f"""
+    INSERT INTO real_estate_deals
     (region_code, house_type, dong, jibun, building_name, deal_type, deposit, monthly_rent,
-     exclusive_area, deal_year, deal_month, deal_day, floor)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     exclusive_area, deal_year, deal_month, deal_day, floor, contract_type)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT({UNIQUE_COLUMNS}) DO UPDATE SET contract_type = excluded.contract_type
+    WHERE excluded.contract_type <> '' AND real_estate_deals.contract_type <> excluded.contract_type
     """
 
-    # ? 13개와 값 13개의 개수가 같아야 함
+    # ? 14개와 값 14개의 개수가 같아야 함
     data_tuples = [
         (
             d["region_code"],
@@ -162,15 +195,16 @@ def save_deals(deals, db_path=DB_PATH):
             d["deal_year"],
             d["deal_month"],
             d["deal_day"],
-            d["floor"]
+            d["floor"],
+            d.get("contract_type", "")  # parser가 계약 구분을 안 주면 빈 값
         ) for d in deals
     ]
     
+    # 새로 들어간 건수 = 넣기 전후 거래 수 차이 (total_changes는 계약 구분을 채운 UPDATE까지 세므로 쓰지 않음)
+    before = cursor.execute("SELECT COUNT(*) FROM real_estate_deals").fetchone()[0]
     cursor.executemany(insert_sql, data_tuples)
     conn.commit()
-
-    # 새 연결에서의 total_changes = 이번에 실제로 삽입된 건수 (무시된 중복은 제외)
-    inserted_count = conn.total_changes
+    inserted_count = cursor.execute("SELECT COUNT(*) FROM real_estate_deals").fetchone()[0] - before
     conn.close()
     
     return inserted_count
