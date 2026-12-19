@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
@@ -112,7 +113,7 @@ def building_deals(
     """건물 하나의 거래 목록 (최신 계약일 순, 최대 2000건). 건물은 /buildings 결과의 값으로 지정"""
     sql = """
         SELECT deal_type, deposit, monthly_rent, exclusive_area, floor,
-               deal_year, deal_month, deal_day
+               deal_year, deal_month, deal_day, contract_type
         FROM real_estate_deals
         WHERE region_code = ? AND dong = ? AND jibun = ? AND building_name = ?
         ORDER BY deal_year DESC, deal_month DESC, deal_day DESC
@@ -139,6 +140,24 @@ def geocode(address: str = Query(..., min_length=1, description="직장 주소·
     if not results:
         raise HTTPException(status_code=404, detail="찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요.")
     return {"results": results}
+
+
+@app.get("/data-info")
+def data_info():
+    """데이터 기준일: 마지막으로 수집한 날(한국 시간)과 가장 늦은 계약일, 거래 수. 거래가 없으면 날짜는 null"""
+    conn = get_connection()
+    try:
+        count, created, latest = conn.execute(
+            "SELECT COUNT(*), MAX(created_at), MAX(deal_year * 10000 + deal_month * 100 + deal_day) FROM real_estate_deals"
+        ).fetchone()
+    finally:
+        conn.close()
+    collected_at = latest_deal = None
+    if created:     # created_at은 SQLite가 UTC로 저장 (예: 2026-12-14 16:30:00) → 한국 시간(+9시간) 날짜
+        collected_at = (datetime.strptime(created[:19], "%Y-%m-%d %H:%M:%S") + timedelta(hours=9)).date().isoformat()
+    if latest:      # 20261212 → 2026-12-12
+        latest_deal = f"{latest // 10000:04d}-{latest // 100 % 100:02d}-{latest % 100:02d}"
+    return {"collected_at": collected_at, "latest_deal": latest_deal, "deal_count": count}
 
 
 @app.get("/location")
