@@ -155,6 +155,13 @@
     .dealbox tbody tr { cursor: pointer; }
     .dealbox tbody tr:hover { background: var(--bg); }
     .dealbox tbody tr.on { background: var(--bg); font-weight: 700; }
+    .kindrow { display: flex; justify-content: space-between; align-items: center;   /* '계약 구분' 줄 (label 과 같은 모양) */
+               gap: 10px; margin: 8px 0; color: var(--mute); font-size: 14px; }
+    .kindrow[hidden] { display: none; }
+    .kind { width: 120px; padding: 7px 9px; border: 1px solid var(--c1); border-radius: 6px; background: var(--bg);
+            color: var(--c1); font: inherit; font-weight: 700; cursor: pointer; }   /* 신규/갱신 바꾸기 버튼 */
+    .kind:disabled { opacity: .5; cursor: default; }
+    .deals select[id^="area"] { width: 230px; min-width: 0; }   /* '85㎡ · 25.7평 (신규 8 · 갱신 4)' 가 잘리지 않게 */
 
     /* ── 2-8 지도 ─────────────────────────────────────── */
     .mapbox { height: 320px; border: 1px solid var(--line); border-radius: 6px; }
@@ -248,6 +255,7 @@
       <p class="status" id="sA"></p>
       <ul class="results" id="resA" hidden></ul>
       <div class="deals" id="dealsA" hidden>
+        <div class="kindrow" id="kindRowA" hidden>계약 구분<button class="kind" id="kindA" type="button">신규 ⇄</button></div>
         <label>면적 (전용)<select id="areaA"></select></label>
         <label>정렬<select id="sortA">
           <option value="recent">최근 계약순</option>
@@ -305,6 +313,7 @@
       <p class="status" id="sB"></p>
       <ul class="results" id="resB" hidden></ul>
       <div class="deals" id="dealsB" hidden>
+        <div class="kindrow" id="kindRowB" hidden>계약 구분<button class="kind" id="kindB" type="button">신규 ⇄</button></div>
         <label>면적 (전용)<select id="areaB"></select></label>
         <label>정렬<select id="sortB">
           <option value="recent">최근 계약순</option>
@@ -602,6 +611,7 @@ async function locateBuilding(p, b) {
 /* ── 4-7 거래 목록 (/deals) → 면적 선택 · 정렬 · 클릭해서 채우기 ── */
 const dealsOf  = { A: [], B: [] };                     // 고른 건물의 전체 거래 (API 가 최신순으로 줌)
 const usedDeal = { A: null, B: null };                 // 지금 보증금·월세에 채운 거래 (표에서 굵게 표시)
+const kindOf   = { A: null, B: null };                 // 지금 보는 계약 구분 '신규' / '갱신' (계약 구분이 없는 옛 DB 면 null)
 const MAX_ROWS = 20;                                    // 면적마다 최근 계약 20건까지만 표시
 const SORTS = {                                         // 정렬 규칙 (값이 같으면 최근 계약이 위로)
   recent:   () => 0,
@@ -627,18 +637,21 @@ async function fillFromDeals(p, b) {
     if (deals.length === 0) { status.textContent = `선택: ${where} · 거래 내역이 없어 값을 채우지 않았습니다.`; return; }
 
     dealsOf[p] = deals;
-    const count = {};                                  // 면적별 거래 건수
-    deals.forEach(d => { count[areaKey(d)] = (count[areaKey(d)] || 0) + 1; });
-    $('area' + p).replaceChildren(...Object.keys(count).map(Number).sort((x, y) => x - y).map(k => {
+    const start = startPick(deals);                    // 신규가 있으면 최신 신규, 없으면 최신 갱신 (rhc_calc.js)
+    kindOf[p] = start.kind;
+    const count = areaCounts(deals);                   // 면적별 신규·갱신·전체 건수
+    $('area' + p).replaceChildren(...areaList(deals).map(k => {
       const opt = document.createElement('option');
       opt.value = k;
-      opt.textContent = `${k}㎡ · ${fmt(toPyeong(k))}평 (${count[k]}건)`;
+      const n = start.kind ? `신규 ${count[k].신규} · 갱신 ${count[k].갱신}` : `${count[k].전체}건`;
+      opt.textContent = `${k}㎡ · ${fmt(toPyeong(k))}평 (${n})`;
       return opt;
     }));
-    $('area' + p).value = areaKey(deals[0]);          // 최신 거래의 면적부터
+    $('area' + p).value = start.area;
+    $('kindRow' + p).hidden = start.kind === null;     // 계약 구분이 없는 옛 DB 면 버튼을 숨기고 전부 보여 줌
     $('sort' + p).value = 'recent';
     $('deals' + p).hidden = false;
-    showDeals(p, true);
+    showDeals(p, true, start.kind === '갱신' ? '이 건물은 신규 거래가 없어 갱신 거래를 보여 줘요' : '');
   } catch (err) {
     if (picked[p] !== b) return;
     console.error('[RHC] /deals 요청 실패', err);
@@ -646,10 +659,17 @@ async function fillFromDeals(p, b) {
   }
 }
 
-// 고른 면적의 최근 20건을 정렬해서 표로 그림. fillLatest 가 true 면 그중 최신 거래로 값을 채움
-function showDeals(p, fillLatest) {
-  const recent = dealsOf[p].filter(d => areaKey(d) === +$('area' + p).value).slice(0, MAX_ROWS);
-  if (fillLatest) applyDeal(p, recent[0]);
+// 고른 면적·계약 구분의 최근 20건을 정렬해서 표로 그림. fillLatest 가 true 면 그중 최신 거래로 값을 채움 (note: 상태 문구에 덧붙일 안내)
+function showDeals(p, fillLatest, note = '') {
+  const area = +$('area' + p).value, kind = kindOf[p];
+  const recent = dealsFor(dealsOf[p], area, kind).slice(0, MAX_ROWS);
+  if (fillLatest) applyDeal(p, recent[0], note);
+  if (kind) {                                          // 버튼: 지금 종류를 보여 주고, 그 면적에 반대 종류가 없으면 끔
+    const other = otherKind(kind), can = dealsFor(dealsOf[p], area, other).length > 0;
+    $('kind' + p).textContent = `${kind} ⇄`;
+    $('kind' + p).disabled = !can;
+    $('kind' + p).title = can ? `누르면 ${other} 거래로 바뀝니다` : `이 면적은 ${other} 거래가 없어요`;
+  }
   const rows = [...recent].sort(SORTS[$('sort' + p).value]);
   $('dealRows' + p).replaceChildren(...rows.map(d => {
     const tr = document.createElement('tr');
@@ -663,7 +683,7 @@ function showDeals(p, fillLatest) {
 }
 
 // 거래 1건의 보증금·월세·전용 면적을 입력칸에 채움 (단위: 만원, 전세는 월세 0)
-function applyDeal(p, d) {
+function applyDeal(p, d, note = '') {
   usedDeal[p] = d;
   $('d' + p).value = d.deposit;
   $('qm' + p).value = d.exclusive_area;               // 전용 면적도 그 거래 값으로 (평당 비용·면적 경고에 씀)
@@ -671,13 +691,22 @@ function applyDeal(p, d) {
   syncLoan({ target: $('d' + p) });                   // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
   render();
   $('s' + p).textContent =
-    `선택: ${picked[p].building_name} (${placeOf(picked[p])}) · ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.deal_type} 거래로 채움`
+    `선택: ${picked[p].building_name} (${placeOf(picked[p])}) · ${d.deal_year}.${d.deal_month}.${d.deal_day} `
+    + `${d.deal_type}${d.contract_type ? `(${d.contract_type})` : ''} 거래로 채움` + (note ? ` · ${note}` : '')
     + ` · 표에서 다른 거래를 누르면 바뀌고, 값은 직접 수정할 수 있습니다`;
 }
 
-// 면적·정렬 선택칸 연결
+// 면적·정렬 선택칸, 신규/갱신 버튼 연결
 function setupDeals(p) {
-  $('area' + p).addEventListener('input', () => showDeals(p, true));   // 면적을 바꾸면 그 면적의 최신 거래로 채움
+  $('area' + p).addEventListener('input', () => {                      // 면적을 바꾸면 그 면적의 최신 거래로 채움
+    const before = kindOf[p];
+    kindOf[p] = kindForArea(dealsOf[p], +$('area' + p).value, before);  // 그 면적에 지금 종류가 없으면 반대 종류로
+    showDeals(p, true, kindOf[p] !== before ? `이 면적은 ${before} 거래가 없어 ${kindOf[p]} 거래를 보여 줘요` : '');
+  });
+  $('kind' + p).addEventListener('click', () => {                      // 신규 ⇄ 갱신: 그 종류의 최신 거래로 채움
+    kindOf[p] = otherKind(kindOf[p]);
+    showDeals(p, true);
+  });
   $('sort' + p).addEventListener('input', () => showDeals(p, false));  // 정렬만 바꾸면 값은 그대로
 }
 

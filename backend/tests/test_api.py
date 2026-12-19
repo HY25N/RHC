@@ -99,6 +99,15 @@ def test_html_does_not_redeclare_calc_names():
         assert not re.search(rf"\b(const|let|var|function)\s+{name}\b", html), name
 
 
+def test_html_has_contract_toggle():
+    # 매물 A·B 마다 신규/갱신 버튼이 있고, 거래 거르기는 rhc_calc.js 함수를 씀
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for p in "AB":
+        assert f'id="kindRow{p}"' in html and f'id="kind{p}"' in html
+    for name in ("startPick", "dealsFor", "areaList", "kindForArea", "otherKind"):
+        assert f"{name}(" in html
+
+
 def test_html_calls_location():
     # 건물을 고르면 화면이 /location 으로 위치를 받아 옴 (검색 결과의 좌표는 쓰지 않음)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
