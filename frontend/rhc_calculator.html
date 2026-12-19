@@ -603,7 +603,6 @@ async function locateBuilding(p, b) {
 const dealsOf  = { A: [], B: [] };                     // 고른 건물의 전체 거래 (API 가 최신순으로 줌)
 const usedDeal = { A: null, B: null };                 // 지금 보증금·월세에 채운 거래 (표에서 굵게 표시)
 const MAX_ROWS = 20;                                    // 면적마다 최근 계약 20건까지만 표시
-const areaKey  = d => Math.round(d.exclusive_area);     // 84.8 → 85 처럼 1㎡ 단위로 묶음
 const SORTS = {                                         // 정렬 규칙 (값이 같으면 최근 계약이 위로)
   recent:   () => 0,
   depDesc:  (x, y) => y.deposit - x.deposit,

@@ -147,7 +147,57 @@ function verdictText(A, B, cmp) {
   return { verdict, breakeven, areaWarning };
 }
 
+/* ── 거래 목록 거르기 (신규/갱신 버튼, 면적 목록) ──
+   거래 d 는 서버 /deals 의 한 줄 (최신순). d.contract_type 은 '신규' / '갱신' / '' (모름) */
+const KINDS = ['신규', '갱신'];
+const areaKey = d => Math.round(d.exclusive_area);     // 84.8 → 85 처럼 1㎡ 단위로 묶음
+const otherKind = kind => (kind === '신규' ? '갱신' : '신규');
+
+// 계약 구분이 있는 거래가 하나라도 있는지 (다시 수집하기 전 DB 는 전부 빈칸 → false → 버튼 숨김)
+function hasContractInfo(deals) {
+  return deals.some(d => KINDS.includes(d.contract_type));
+}
+
+// 그 면적·그 종류의 거래 (순서 그대로). kind 가 null 이면 그 면적 전부
+function dealsFor(deals, area, kind) {
+  return deals.filter(d => areaKey(d) === area && (kind === null || d.contract_type === kind));
+}
+
+// 면적마다 신규·갱신·전체 건수 { 85: { 신규: 8, 갱신: 4, 전체: 12 } }
+function areaCounts(deals) {
+  const count = {};
+  deals.forEach(d => {
+    const c = count[areaKey(d)] = count[areaKey(d)] || { 신규: 0, 갱신: 0, 전체: 0 };
+    if (KINDS.includes(d.contract_type)) c[d.contract_type] += 1;
+    c.전체 += 1;
+  });
+  return count;
+}
+
+// 면적 선택칸에 보일 면적 (작은 것부터). 계약 구분이 있는 건물이면 빈칸 거래뿐인 면적은 뺌 (빈 표가 안 생기게)
+function areaList(deals) {
+  const info = hasContractInfo(deals);
+  const count = areaCounts(deals);
+  return Object.keys(count).map(Number).filter(a => !info || count[a].신규 + count[a].갱신 > 0).sort((x, y) => x - y);
+}
+
+// 건물을 골랐을 때 시작할 종류와 면적: 신규가 있으면 최신 신규, 없으면 최신 갱신. 계약 구분이 없으면 종류 null + 최신 거래 면적
+function startPick(deals) {
+  const first = deals.find(d => d.contract_type === '신규') || deals.find(d => d.contract_type === '갱신');
+  if (first) return { kind: first.contract_type, area: areaKey(first) };
+  return { kind: null, area: deals.length ? areaKey(deals[0]) : null };
+}
+
+// 면적을 바꿨을 때 종류: 그 면적에 지금 종류가 있으면 그대로, 없고 반대 종류가 있으면 반대로 (빈 표가 안 생기게)
+function kindForArea(deals, area, kind) {
+  if (kind === null) return null;
+  const has = k => deals.some(d => areaKey(d) === area && d.contract_type === k);
+  if (!has(kind) && has(otherKind(kind))) return otherKind(kind);
+  return kind;
+}
+
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, compareListings, verdictText, toPyeong, fareText, routeLabel, monthlyFare };
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, compareListings, verdictText, toPyeong, fareText, routeLabel, monthlyFare,
+    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea };
 }
