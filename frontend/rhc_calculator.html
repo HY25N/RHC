@@ -858,12 +858,12 @@ function setMarker(p, b) {
   fitMarkers();
 }
 
-// 매물 p 의 통근 경로를 지도에 그림: 타는 구간은 실선, 걷는 구간은 점선. 색은 이름표와 같음
+// 매물 p 의 통근 경로를 지도에 그림: 타는 구간은 실선, 걷는 구간은 점선(. . . .). 색은 이름표와 같고, 지도 글자가 보이게 반투명
 // 지금 쓰는 경로(pickedRoute)가 이미 그린 것과 같으면 아무것도 안 함: 금액만 고쳐도 지도가 움직이지 않게
 const drawn = { A: null, B: null };                   // 그려 둔 경로 { r: 경로, lines: 카카오 선 객체들 }
 const LINE_STYLE = {                                  // 길이 겹치면 가는 B 가 굵은 A 위에 보임
-  A: { color: '--mapA', weight: 7, z: 1 },
-  B: { color: '--mapB', weight: 4, z: 2 },
+  A: { color: '--mapA', weight: 5, dot: 4, z: 1 },
+  B: { color: '--mapB', weight: 3, dot: 4, z: 2 },
 };
 function drawRoute(p) {
   if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
@@ -872,12 +872,35 @@ function drawRoute(p) {
   if (drawn[p]) drawn[p].lines.forEach(line => line.setMap(null));   // 예전 경로는 지움
   drawn[p] = null;
   if (!r) return;                                     // 찾는 중이거나 경로를 못 받음
-  const style = LINE_STYLE[p], color = getComputedStyle(document.documentElement).getPropertyValue(style.color).trim();
-  drawn[p] = { r, lines: routeLines(r, picked[p], workplace).map(l => new kakao.maps.Polyline({
-    map, path: l.points.map(([lat, lng]) => new kakao.maps.LatLng(lat, lng)),
-    strokeColor: color, strokeWeight: style.weight, strokeOpacity: 0.85, strokeStyle: l.walk ? 'shortdash' : 'solid', zIndex: style.z,
-  })) };
+  drawn[p] = { r, lines: [] };
+  addLines(p, [...r.lines, ...(r.walks || [])]);
   fitMarkers();
+  if ($('cm' + p).value === 'transit' && !r.walks) loadWalks(p, r);
+}
+
+// 선들을 매물 p 의 모양으로 지도에 더함. lines 는 [{ walk, points: [[위도, 경도], …] }]
+function addLines(p, lines) {
+  const style = LINE_STYLE[p], color = getComputedStyle(document.documentElement).getPropertyValue(style.color).trim();
+  drawn[p].lines.push(...lines.map(l => new kakao.maps.Polyline({
+    map, path: l.points.map(([lat, lng]) => new kakao.maps.LatLng(lat, lng)), zIndex: style.z,
+    strokeColor: color, strokeOpacity: 0.7, strokeWeight: l.walk ? style.dot : style.weight, strokeStyle: l.walk ? 'shortdot' : 'solid',
+  })));
+}
+
+// 대중교통 경로 r 의 '집 → 첫 정류장', '마지막 정류장 → 직장' 길을 도보 경로로 받아 이어 그림 (고른 경로만, 경로마다 한 번)
+// 그림에만 씀: 시간·요금은 대중교통 결과 그대로. 못 받으면 그 구간은 그리지 않음 (건물을 뚫는 곧은 선을 긋지 않게)
+async function loadWalks(p, r) {
+  r.walks = [];                                       // 경로와 함께 화면 메모리에만 둠
+  const found = await Promise.all(walkGaps(r, picked[p], workplace).map(async ([from, to]) => {
+    try {
+      const res = await requestRoute(from, to, 'walk');
+      return res.ok ? (await res.json()).routes[0].lines : [];
+    } catch (err) {
+      return [];
+    }
+  }));
+  r.walks = found.flat();
+  if (drawn[p] && drawn[p].r === r) addLines(p, r.walks);   // 그 사이 다른 경로로 바꿨으면 받아만 둠
 }
 
 // 표시된 이름표와 경로 선이 모두 보이게 지도를 맞춤 (매물 A·B와 직장)
@@ -1066,7 +1089,20 @@ function applyFare(p) {
   note.textContent = `편도 ${r.fare.toLocaleString('ko-KR')}원${r.fare_max == null ? '' : '(최소 요금)'} × 2 × ${days}일`;
 }
 
-// 매물 p 의 건물 → 직장 경로를 지금 통근 수단으로 서버에서 받음. 좌표는 주소창이 아니라 본문(POST)으로 보냄 (서버 기록에 남지 않게)
+// 서버에 경로를 물어봄. 좌표는 주소창이 아니라 본문(POST)으로 보냄 (서버 기록에 남지 않게)
+function requestRoute(from, to, mode) {
+  return fetch(`${API_BASE}/route`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      start: { latitude: from.latitude, longitude: from.longitude },
+      end: { latitude: to.latitude, longitude: to.longitude },
+      mode,
+    }),
+  });
+}
+
+// 매물 p 의 건물 → 직장 경로를 지금 통근 수단으로 서버에서 받음
 async function loadRoutes(p) {
   const b = picked[p], w = workplace, mode = $('cm' + p).value;
   if (!routeOf[p] || routeOf[p].b !== b || routeOf[p].w !== w) routeOf[p] = { b, w, jobs: {} };   // 건물·직장이 바뀌었으면 옛 경로는 모두 버림
@@ -1074,15 +1110,7 @@ async function loadRoutes(p) {
   const job = kept.jobs[mode] = { status: 'loading', routes: [], departure: null };
   updateCommute(p);                                   // '경로 찾는 중…' 표시
   try {
-    const res = await fetch(`${API_BASE}/route`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        start: { latitude: b.latitude, longitude: b.longitude },
-        end: { latitude: w.latitude, longitude: w.longitude },
-        mode,
-      }),
-    });
+    const res = await requestRoute(b, w, mode);
     if (res.status === 429) job.status = 'quota';     // 카카오 하루 한도를 다 씀
     else if (!res.ok) throw new Error('HTTP ' + res.status);
     else {

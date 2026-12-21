@@ -76,18 +76,14 @@ function routeNote(mode, r, departure) {
   return `${km} · ${m}/${d}(${day}) ${h}시 출발 기준 (주차 제외)`;
 }
 
-// 지도에 그릴 선 목록 [{ walk, points: [[위도, 경도], …] }]. 집 ↔ 첫 점, 마지막 점 ↔ 직장이 20m 넘게 떨어져 있으면 곧은 걷기 선으로 이음
-// (카카오가 정류장까지 걷는 길의 좌표를 주지 않아서. 실제 길 모양은 아님)
-function routeLines(r, start, end) {
+// 대중교통 경로에서 좌표가 빠진 걷는 구간 [[출발, 도착], …]: 집 → 첫 정류장, 마지막 정류장 → 직장 (30m 안이면 뺌)
+// 카카오 대중교통 응답에는 이 구간의 길이 없어서, 화면이 도보 경로로 따로 받아 그림. 좌표는 { latitude, longitude }
+function walkGaps(r, start, end) {
   if (r.lines.length === 0) return [];
-  const first = r.lines[0].points[0], last = r.lines[r.lines.length - 1].points.slice(-1)[0];
-  const home = [start.latitude, start.longitude], work = [end.latitude, end.longitude];
-  const far = (a, b) => distanceKm(...a, ...b) > 0.02;
-  return [
-    ...(far(home, first) ? [{ walk: true, points: [home, first] }] : []),
-    ...r.lines,
-    ...(far(last, work) ? [{ walk: true, points: [last, work] }] : []),
-  ];
+  const spot = ([latitude, longitude]) => ({ latitude, longitude });
+  const first = spot(r.lines[0].points[0]), last = spot(r.lines[r.lines.length - 1].points.slice(-1)[0]);
+  const from = { latitude: start.latitude, longitude: start.longitude }, to = { latitude: end.latitude, longitude: end.longitude };
+  return [[from, first], [last, to]].filter(([a, b]) => distanceKm(a.latitude, a.longitude, b.latitude, b.longitude) > 0.03);
 }
 
 // 자가용인데 교통비가 빈칸인 매물 안내: 0원으로 계산돼 실제보다 싸게 보이는 것을 알려 줌. list 는 ['A'], ['A', 'B'] 처럼
@@ -231,6 +227,6 @@ function kindForArea(deals, area, kind) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, routeLines, fareMissingText, monthlyFare,
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea };
 }
