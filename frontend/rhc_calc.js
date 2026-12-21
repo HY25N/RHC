@@ -26,7 +26,7 @@ const DEFAULT_TIME_VALUE = 50;
 
 // 예금리 기본값(연 %): 보증금에 묶인 내 돈을 예금에 넣었다면 받았을 이자. 기준금리가 바뀌면 두 줄 같이 고치기
 const DEFAULT_SAVING_RATE = 3.5;
-const SAVING_RATE_NOTE = '한국은행 기준금리 3.25%(2026-11-26) + 0.25%p';
+const SAVING_RATE_NOTE = '기준금리 3.25% + 0.25%p';
 
 // 숫자를 '1,234.5' 처럼 (소수 최대 1자리)
 const fmt = n => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
@@ -139,11 +139,10 @@ function verdictText(A, B, cmp) {
   if (be && be.wonPerHour === null) {
     breakeven = `매물 ${be.fast}는 돈도 덜 들고 통근도 월 ${fmt(be.hoursSaved)}시간 짧습니다.`;
   } else if (be) {
-    breakeven = `손익분기: 매물 ${be.fast}는 시간 말고도 월 ${fmt(be.extra)}만원 더 들지만 통근이 월 ${fmt(be.hoursSaved)}시간 짧습니다. `
-      + `내 시간을 시간당 ${be.wonPerHour.toLocaleString('ko-KR')}원보다 비싸게 보면 매물 ${be.fast}가 유리합니다.`;
+    breakeven = `손익분기: 내 시간이 시간당 ${be.wonPerHour.toLocaleString('ko-KR')}원보다 비싸면 매물 ${be.fast}가 유리 ` + `(월 ${fmt(be.extra)}만원 더 들고 통근 ${fmt(be.hoursSaved)}시간 짧음)`;
   }
   const areaWarning = cmp.areaGap === null ? '' :
-    `면적이 ${Math.round(cmp.areaGap * 100)}% 다릅니다 (A ${fmt(A.area)}㎡·${fmt(A.pyeong)}평, B ${fmt(B.area)}㎡·${fmt(B.pyeong)}평). 평당 비용도 같이 보세요.`;
+    `면적 차이 ${Math.round(cmp.areaGap * 100)}% (A ${fmt(A.pyeong)}평 · B ${fmt(B.pyeong)}평) · 평당 비용도 보세요`;
   return { verdict, breakeven, areaWarning };
 }
 

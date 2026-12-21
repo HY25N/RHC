@@ -119,6 +119,27 @@ def test_html_calls_location():
     assert "/location?" in html
 
 
+def test_html_desktop_layout():
+    # 데스크탑 배치: 왼쪽(.side) = 지도·판정·결과 카드, 오른쪽(.inputs-col) = 내 조건·매물 A·B
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    side = html.index('<aside class="side">')
+    inputs = html.index('<div class="inputs-col">')
+    assert side < inputs
+    for id_ in ("map", "verdict", "cardA", "cardB"):
+        assert side < html.index(f'id="{id_}"') < inputs, id_
+    for id_ in ("inc", "work", "dA", "dB"):
+        assert inputs < html.index(f'id="{id_}"'), id_
+
+
+def test_html_ids_used_by_script_exist():
+    # 칸을 옮기다 id 를 빠뜨리면 그 칸을 쓰는 스크립트가 멈춤: $('글자') 로 부르는 id 는 모두 화면에 있어야 함
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    ids = set(re.findall(r'\bid="([^"]+)"', html))
+    used = set(re.findall(r"\$\('([A-Za-z]+)'\)", html))
+    used |= {f"{name}{p}" for name in re.findall(r"\$\('([A-Za-z]+)' \+ p\)", html) for p in "AB"}
+    assert used and not (used - ids), sorted(used - ids)
+
+
 def test_html_credits_kakao_search():
     # 카카오 안내대로 화면에 출처 표시 (주소·장소 검색 + 대중교통 경로)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")

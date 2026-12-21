@@ -100,7 +100,7 @@ test('time value steps and saving rate default', () => {
   assert.equal(calc.TIME_VALUES.find(t => t.value === 50).label, '보통 출퇴근(50%)');
   assert.equal(calc.DEFAULT_TIME_VALUE, 50);
   assert.equal(calc.DEFAULT_SAVING_RATE, 3.5);
-  assert.equal(calc.SAVING_RATE_NOTE, '한국은행 기준금리 3.25%(2026-11-26) + 0.25%p');
+  assert.equal(calc.SAVING_RATE_NOTE, '기준금리 3.25% + 0.25%p');
 });
 
 // 두 매물 비교 · 판정 문구 · 손익분기
@@ -121,8 +121,7 @@ test('verdict text yongsan', () => {
   const a = yA(), b = yB();
   const t = calc.verdictText(a, b, calc.compareListings(a, b));
   assert.equal(t.verdict, '매물 B(잠실엘타워)가 한 달에 46.8만원 덜 듭니다. (1년 561.7만원)');
-  assert.equal(t.breakeven, '손익분기: 매물 A는 시간 말고도 월 59.2만원 더 들지만 통근이 월 13.2시간 짧습니다. '
-    + '내 시간을 시간당 44,838원보다 비싸게 보면 매물 A가 유리합니다.');
+  assert.equal(t.breakeven, '손익분기: 내 시간이 시간당 44,838원보다 비싸면 매물 A가 유리 (월 59.2만원 더 들고 통근 13.2시간 짧음)');
 });
 
 test('fast side also cheaper', () => {
@@ -176,7 +175,7 @@ test('area warning yongsan', () => {
   const c = calc.compareListings(a, b);
   near(c.areaGap, 0.5625, 1e-9);
   assert.equal(calc.verdictText(a, b, c).areaWarning,
-    '면적이 56% 다릅니다 (A 25㎡·7.6평, B 16㎡·4.8평). 평당 비용도 같이 보세요.');
+    '면적 차이 56% (A 7.6평 · B 4.8평) · 평당 비용도 보세요');
 });
 
 test('area within 20%', () => {
