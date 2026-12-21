@@ -93,6 +93,20 @@
     .inputs h2 { display: flex; align-items: center; gap: 8px; }
     .inputs h2::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c1); }   /* 지도 이름표 색 */
     .inputs section + section h2::before { background: var(--c4); }
+    /* 매물 A·B 의 같은 칸을 늘 같은 높이에: 한쪽만 거래 목록이나 경로 칸이 생겨도 두 매물이 줄을 맞춰 같이 내려감
+       (두 칸이 줄 높이를 나눠 씀. --row 는 4-11 에서 넣음. 줄끼리는 여백이 겹치지 않아 반씩 나눔) */
+    @media (min-width: 721px) {
+      @supports (grid-template-rows: subgrid) {
+        .inputs { gap: 0 14px; align-items: stretch; }
+        .inputs section { grid-row: 1 / span 30; display: grid; grid-template: subgrid / minmax(0, 1fr); align-content: start; }
+        .inputs section > * { grid-row: var(--row); grid-column: 1; }
+        .inputs section > label { margin: 4px 0; }
+        .inputs section > .status { margin: 4px 0; }
+        .inputs section > .est, .inputs section > .hint { margin: 0 0 4px; }
+        .inputs section > .deals { margin: -4px 0 4px; }
+        .inputs section > ul { left: 0; right: 0; }      /* 떠 있는 검색 목록 */
+      }
+    }
     /* 1440px보다 좁은 화면(작은 노트북·휴대폰)은 아직 다듬기 전: 한 줄로 쌓고 페이지 전체가 스크롤 (입력 → 지도 → 결과) */
     @media (max-width: 1439px) {
       main { height: auto; }
@@ -803,6 +817,7 @@ function setupDeals(p) {
 // 지도는 이 구역 안에서만 다룸. 다른 코드는 여기 함수만 부릅니다. (나중에 지도를 바꿔도 이 구역만 고치면 됨)
 const MAP_CENTER = { lat: 37.5666, lng: 126.9784 };   // 처음 보여 줄 위치: 서울시청 근처
 let map = null;                                       // 카카오 지도 객체 (SDK 를 못 불러오면 null 로 남음)
+let mapMoved = false;                                 // 마지막으로 맞춘 뒤 사용자가 지도를 끌거나 확대했는지
 
 function initMap() {
   if (!window.kakao || !kakao.maps) {                 // 키·도메인 문제로 SDK 를 못 불러와도 계산기는 그대로 동작
@@ -813,7 +828,12 @@ function initMap() {
     center: new kakao.maps.LatLng(MAP_CENTER.lat, MAP_CENTER.lng),
     level: 8,                                         // 카카오는 숫자가 작을수록 가까이 보임
   });
-  window.addEventListener('resize', () => map.relayout());   // 지도 칸 크기가 창 크기를 따라 바뀌면 다시 그림 (카카오 안내)
+  const box = $('map');
+  ['mousedown', 'touchstart', 'wheel'].forEach(type => box.addEventListener(type, () => { mapMoved = true; }, { passive: true }));
+  new ResizeObserver(() => {                          // 지도 칸 크기가 바뀌면(창 크기, 아래 결과 칸이 커질 때) 지도가 크기를 다시 재게 함 (카카오 안내)
+    map.relayout();
+    if (!mapMoved) fitMarkers();                      // 사용자가 지도를 움직인 뒤면 보던 곳 그대로
+  }).observe(box);
 }
 
 // 매물 A/B 위치에 이름표 마커를 놓음. b는 고른 건물, 좌표(latitude, longitude)는 /location 에서 받아 채움 (없으면 이름표 없음)
@@ -867,9 +887,10 @@ function fitMarkers() {
   if (pins.B) pins.B.classList.toggle('stack', same);
   const shown = ['A', 'B', 'W'].filter(p => coords[p]);                  // 지도에 보일 곳
   if (shown.length === 0) return;
+  mapMoved = false;
   const c = coords[shown[0]];
   if (shown.every(p => coords[p].lat === c.lat && coords[p].lng === c.lng)) {   // 한 곳뿐이거나 모두 같은 곳이면 이동만
-    map.panTo(new kakao.maps.LatLng(c.lat, c.lng));
+    map.setCenter(new kakao.maps.LatLng(c.lat, c.lng));   // panTo(미끄러지는 이동)는 바로 뒤에 오는 맞춤과 부딪힐 수 있어 쓰지 않음
     return;
   }
   const bounds = new kakao.maps.LatLngBounds();       // 보일 곳을 모두 담는 사각형
@@ -1101,6 +1122,8 @@ document.querySelectorAll('input, select').forEach(el => {
   if (el.classList.contains('search') || el.closest('.deals')) return;        // 검색칸, 거래 목록은 계산 입력이 아니므로 제외 (따로 처리)
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
 });
+document.querySelectorAll('.inputs section').forEach(s =>                    // 매물 A·B 의 같은 칸을 같은 줄에 놓음 (CSS 2-3 의 --row)
+  [...s.children].forEach((el, i) => el.style.setProperty('--row', i + 1)));
 loadRegions();
 loadDataInfo();
 setupSearch('A');
