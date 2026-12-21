@@ -127,8 +127,8 @@
     #verdict   { flex-basis: 100%; font-size: 16px; line-height: 1.45; font-weight: 700; margin: 0; }
     #breakeven { color: var(--mute); font-size: 13px; line-height: 1.5; margin: 0; }
     #breakeven:empty { display: none; }
-    #areaWarn  { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 0; }
-    #areaWarn:empty { display: none; }
+    #areaWarn, #fareWarn { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 0; }
+    #areaWarn:empty, #fareWarn:empty { display: none; }
 
     .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .card .tbls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }   /* 실제 지출비 | 암묵적 비용 */
@@ -258,6 +258,7 @@
         <section class="verdict">
           <p id="verdict"></p>
           <p id="breakeven"></p>
+          <p id="fareWarn"></p>
           <p id="areaWarn"></p>
         </section>
         <!-- 3-6 결과 카드 (매물마다 '실제 지출비'와 '암묵적 비용', 내용은 JS 가 채움) -->
@@ -533,6 +534,8 @@ function renderResult(A, B, ready) {
   const cmp = compareListings(A, B), text = verdictText(A, B, cmp);
   $('verdict').textContent = both ? text.verdict : '두 매물의 보증금·월세를 넣으면 어느 쪽이 덜 드는지 알려 드려요.';
   $('breakeven').textContent = both ? text.breakeven : '';
+  const noFare = ['A', 'B'].filter(p => $('cm' + p).value === 'car' && $('f' + p).value === '');   // 자가용인데 교통비가 빈칸 (0을 넣으면 넣은 것으로 봄)
+  $('fareWarn').textContent = both ? fareMissingText(noFare) : '';
   $('areaWarn').textContent = both ? text.areaWarning : '';
   const max = Math.max(ready.A ? A.total : 0, ready.B ? B.total : 0);
   [['A', A], ['B', B]].forEach(([p, r]) =>

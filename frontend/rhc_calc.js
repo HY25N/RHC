@@ -76,6 +76,11 @@ function routeNote(mode, r, departure) {
   return `${km} · ${m}/${d}(${day}) ${h}시 출발 기준 (주차 제외)`;
 }
 
+// 자가용인데 교통비가 빈칸인 매물 안내: 0원으로 계산돼 실제보다 싸게 보이는 것을 알려 줌. list 는 ['A'], ['A', 'B'] 처럼
+function fareMissingText(list) {
+  return list.length ? `매물 ${list.join('·')}는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)` : '';
+}
+
 // 월 교통비(만원): 편도 요금(원) × 왕복 2 × 월 근무일, 소수 한 자리 반올림 (1,550원 × 2 × 22일 = 6.8). 요금이 없으면 null
 function monthlyFare(fareWon, days) {
   if (fareWon == null) return null;
@@ -212,6 +217,6 @@ function kindForArea(deals, area, kind) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, monthlyFare,
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, fareMissingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea };
 }

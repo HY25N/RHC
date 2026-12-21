@@ -223,6 +223,12 @@ test('routeNote for each commute mode', () => {
   assert.equal(calc.routeNote('car', { distance: 3306 }, '2027-01-01T08:00'), '3.3km · 1/1(금) 8시 출발 기준 (주차 제외)');
 });
 
+test('fareMissingText: which listings lack the car cost', () => {
+  assert.equal(calc.fareMissingText([]), '');
+  assert.equal(calc.fareMissingText(['B']), '매물 B는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
+  assert.equal(calc.fareMissingText(['A', 'B']), '매물 A·B는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
+});
+
 test('monthlyFare: one-way fare x 2 x days, in 10,000 won, 1 decimal', () => {
   assert.equal(calc.monthlyFare(1550, 22), 6.8);
   assert.equal(calc.monthlyFare(1500, 21), 6.3);
