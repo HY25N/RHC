@@ -130,6 +130,9 @@ def test_html_desktop_layout():
         assert side < html.index(f'id="{id_}"') < inputs, id_
     for id_ in ("inc", "work", "dA", "dB"):
         assert inputs < html.index(f'id="{id_}"'), id_
+    assert "grid-template: subgrid" in html and "'--row'" in html       # 매물 A·B 의 같은 칸은 같은 높이에
+    assert 'rel="icon" href="data:image/svg+xml,' in html                # 탭 아이콘 (따로 요청하지 않게 파일 안에)
+    assert "new ResizeObserver" in html                                 # 지도 칸 크기가 바뀌면 지도가 다시 잼
 
 
 def test_html_ids_used_by_script_exist():
@@ -166,13 +169,13 @@ def test_html_area_filled_like_area_select():
 
 
 def test_html_credits_kakao_search():
-    # 카카오 안내대로 화면에 출처 표시 (주소·장소 검색 + 대중교통 경로)
+    # 카카오 안내대로 화면에 출처 표시 (주소·장소 검색 + 대중교통·도보 경로는 카카오맵, 자가용 경로는 카카오모빌리티)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API" in html
+    assert "주소·장소 검색, 대중교통·도보 경로: 카카오맵 오픈 API · 자가용 경로: 카카오모빌리티" in html
 
 
 def test_html_calls_route_with_post():
-    # 대중교통이면 화면이 /route 로 경로를 받아 옴. 좌표는 주소창이 아니라 본문(POST)으로
+    # 화면이 /route 로 통근 경로를 받아 옴. 좌표는 주소창이 아니라 본문(POST)으로
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     assert "/route`" in html and "method: 'POST'" in html
     assert "/route?" not in html

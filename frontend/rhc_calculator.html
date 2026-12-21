@@ -18,6 +18,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>RHC · 실질 주거비 계산기</title>
+  <!-- 탭 아이콘(집 모양): 파일을 따로 두지 않고 여기에 넣음. %23 은 # -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4e89'/%3E%3Cpath d='M16 6 26 15h-3v10H9V15H6z' fill='%23fff'/%3E%3Cpath d='M14 18h4v7h-4z' fill='%231d4e89'/%3E%3C/svg%3E">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
   <!-- 카카오맵 SDK: 공식 가이드의 로드 방식 그대로 사용 (SDK 내부 파일·타일 주소를 직접 쓰지 말 것). appkey 는 JavaScript 키 -->
   <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=206d050fccf6464679c2d2bfec7fec03"></script>
@@ -33,12 +35,15 @@
       --line: #d8e0e6;    /* 테두리 */
       --ok: #1f7a5a;      /* 유리한 쪽 강조 */
       --warn: #9a5b00;    /* 주의 문구 (면적 차이) */
-      /* --c1·--c2: 결과 막대(실제 지출비·암묵적 비용), --c1·--c4: 지도 이름표 A·B, --c3·--c5: 지금은 안 씀 */
+      /* --c1·--c2: 결과 막대(실제 지출비·암묵적 비용), --c1·--c4: 매물 A·B 표시, --c3·--c5: 지금은 안 씀 */
       --c1: #1d4e89;
       --c2: #5b8fb9;
       --c3: #d9a441;
       --c5: #7a5aa6;
       --c4: #c8503c;
+      /* 지도 이름표·경로 선 A·B: 카카오 지도는 늘 밝아서 다크 모드에서도 진한 색 그대로 */
+      --mapA: #1d4e89;
+      --mapB: #c8503c;
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -90,6 +95,20 @@
     .inputs h2 { display: flex; align-items: center; gap: 8px; }
     .inputs h2::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c1); }   /* 지도 이름표 색 */
     .inputs section + section h2::before { background: var(--c4); }
+    /* 매물 A·B 의 같은 칸을 늘 같은 높이에: 한쪽만 거래 목록이나 경로 칸이 생겨도 두 매물이 줄을 맞춰 같이 내려감
+       (두 칸이 줄 높이를 나눠 씀. --row 는 4-11 에서 넣음. 줄끼리는 여백이 겹치지 않아 반씩 나눔) */
+    @media (min-width: 721px) {
+      @supports (grid-template-rows: subgrid) {
+        .inputs { gap: 0 14px; align-items: stretch; }
+        .inputs section { grid-row: 1 / span 30; display: grid; grid-template: subgrid / minmax(0, 1fr); align-content: start; }
+        .inputs section > * { grid-row: var(--row); grid-column: 1; }
+        .inputs section > label { margin: 4px 0; }
+        .inputs section > .status { margin: 4px 0; }
+        .inputs section > .est, .inputs section > .hint { margin: 0 0 4px; }
+        .inputs section > .deals { margin: -4px 0 4px; }
+        .inputs section > ul { left: 0; right: 0; }      /* 떠 있는 검색 목록 */
+      }
+    }
     /* 1440px보다 좁은 화면(작은 노트북·휴대폰)은 아직 다듬기 전: 한 줄로 쌓고 페이지 전체가 스크롤 (입력 → 지도 → 결과) */
     @media (max-width: 1439px) {
       main { height: auto; }
@@ -127,8 +146,8 @@
     #verdict   { flex-basis: 100%; font-size: 16px; line-height: 1.45; font-weight: 700; margin: 0; }
     #breakeven { color: var(--mute); font-size: 13px; line-height: 1.5; margin: 0; }
     #breakeven:empty { display: none; }
-    #areaWarn  { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 0; }
-    #areaWarn:empty { display: none; }
+    #areaWarn, #fareWarn { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 0; }
+    #areaWarn:empty, #fareWarn:empty { display: none; }
 
     .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .card .tbls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }   /* 실제 지출비 | 암묵적 비용 */
@@ -195,7 +214,7 @@
     .kind { width: 120px; padding: 7px 9px; border: 1px solid var(--c1); border-radius: 6px; background: var(--bg);
             color: var(--c1); font: inherit; font-weight: 700; cursor: pointer; }   /* 신규/갱신 바꾸기 버튼 */
     .kind:disabled { opacity: .5; cursor: default; }
-    .deals select[id^="area"] { width: 230px; min-width: 0; }   /* '85㎡ · 25.7평 (신규 8 · 갱신 4)' 가 잘리지 않게 */
+    .deals select[id^="area"] { flex: 1 1 auto; width: auto; min-width: 0; font-size: 13px; padding: 8px 4px; }   /* '135㎡ · 40.8평 (신규 123 · 갱신 123)' 까지 잘리지 않게 남은 너비를 다 씀 */
 
     /* ── 2-8 지도 ─────────────────────────────────────── */
     .mapbox { flex: 1; min-height: 300px; border: 1px solid var(--line); border-radius: 6px; }   /* 남은 높이를 다 씀 */
@@ -204,8 +223,8 @@
            white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
     .pin::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px;
                   border: 6px solid transparent; border-bottom: 0; }   /* 아래로 뾰족한 꼬리 */
-    .pin.A { background: var(--c1); }  .pin.A::after { border-top-color: var(--c1); }
-    .pin.B { background: var(--c4); }  .pin.B::after { border-top-color: var(--c4); }
+    .pin.A { background: var(--mapA); }  .pin.A::after { border-top-color: var(--mapA); }
+    .pin.B { background: var(--mapB); }  .pin.B::after { border-top-color: var(--mapB); }
     .pin.B.stack { transform: translateY(-36px); }    /* A와 같은 위치면 B 이름표를 A 위로 쌓음 */
 
     /* ── 2-9 직장 위치 ────────────────────────────────── */
@@ -258,6 +277,7 @@
         <section class="verdict">
           <p id="verdict"></p>
           <p id="breakeven"></p>
+          <p id="fareWarn"></p>
           <p id="areaWarn"></p>
         </section>
         <!-- 3-6 결과 카드 (매물마다 '실제 지출비'와 '암묵적 비용', 내용은 JS 가 채움) -->
@@ -431,7 +451,7 @@
       </div>
 
       <p class="note">시간 비용 = 시급 × 시간 가치 × 왕복 통근 × 근무일 · 대출 이자 = 대출 × 금리 ÷ 12 · 예치 이자 손실 = (보증금 − 대출) × 예금리 ÷ 12<br>
-        거래: 국토교통부 실거래가 (갱신은 5% 상한이라 시세보다 낮을 수 있음) · 통근은 대기시간·정기권 할인 제외 · 주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API</p>
+        거래: 국토교통부 실거래가 (갱신은 5% 상한이라 시세보다 낮을 수 있음) · 통근은 대기시간·주차·정기권 할인 제외 · 주소·장소 검색, 대중교통·도보 경로: 카카오맵 오픈 API · 자가용 경로: 카카오모빌리티</p>
     </div>
   </div>
 </main>
@@ -533,6 +553,8 @@ function renderResult(A, B, ready) {
   const cmp = compareListings(A, B), text = verdictText(A, B, cmp);
   $('verdict').textContent = both ? text.verdict : '두 매물의 보증금·월세를 넣으면 어느 쪽이 덜 드는지 알려 드려요.';
   $('breakeven').textContent = both ? text.breakeven : '';
+  const noFare = ['A', 'B'].filter(p => $('cm' + p).value === 'car' && $('f' + p).value === '');   // 자가용인데 교통비가 빈칸 (0을 넣으면 넣은 것으로 봄)
+  $('fareWarn').textContent = both ? fareMissingText(noFare) : '';
   $('areaWarn').textContent = both ? text.areaWarning : '';
   const max = Math.max(ready.A ? A.total : 0, ready.B ? B.total : 0);
   [['A', A], ['B', B]].forEach(([p, r]) =>
@@ -797,6 +819,7 @@ function setupDeals(p) {
 // 지도는 이 구역 안에서만 다룸. 다른 코드는 여기 함수만 부릅니다. (나중에 지도를 바꿔도 이 구역만 고치면 됨)
 const MAP_CENTER = { lat: 37.5666, lng: 126.9784 };   // 처음 보여 줄 위치: 서울시청 근처
 let map = null;                                       // 카카오 지도 객체 (SDK 를 못 불러오면 null 로 남음)
+let mapMoved = false;                                 // 마지막으로 맞춘 뒤 사용자가 지도를 끌거나 확대했는지
 
 function initMap() {
   if (!window.kakao || !kakao.maps) {                 // 키·도메인 문제로 SDK 를 못 불러와도 계산기는 그대로 동작
@@ -807,7 +830,12 @@ function initMap() {
     center: new kakao.maps.LatLng(MAP_CENTER.lat, MAP_CENTER.lng),
     level: 8,                                         // 카카오는 숫자가 작을수록 가까이 보임
   });
-  window.addEventListener('resize', () => map.relayout());   // 지도 칸 크기가 창 크기를 따라 바뀌면 다시 그림 (카카오 안내)
+  const box = $('map');
+  ['mousedown', 'touchstart', 'wheel'].forEach(type => box.addEventListener(type, () => { mapMoved = true; }, { passive: true }));
+  new ResizeObserver(() => {                          // 지도 칸 크기가 바뀌면(창 크기, 아래 결과 칸이 커질 때) 지도가 크기를 다시 재게 함 (카카오 안내)
+    map.relayout();
+    if (!mapMoved) fitMarkers();                      // 사용자가 지도를 움직인 뒤면 보던 곳 그대로
+  }).observe(box);
 }
 
 // 매물 A/B 위치에 이름표 마커를 놓음. b는 고른 건물, 좌표(latitude, longitude)는 /location 에서 받아 채움 (없으면 이름표 없음)
@@ -832,20 +860,71 @@ function setMarker(p, b) {
   fitMarkers();
 }
 
-// 표시된 이름표가 모두 보이게 지도를 맞춤 (매물 A·B와 직장)
+// 매물 p 의 통근 경로를 지도에 그림: 타는 구간은 실선, 걷는 구간은 점선(. . . .). 색은 이름표와 같고, 지도 글자가 보이게 반투명
+// 지금 쓰는 경로(pickedRoute)가 이미 그린 것과 같으면 아무것도 안 함: 금액만 고쳐도 지도가 움직이지 않게
+const drawn = { A: null, B: null };                   // 그려 둔 경로 { r: 경로, lines: 카카오 선 객체들 }
+const LINE_STYLE = {                                  // 길이 겹치면 가는 B 가 굵은 A 위에 보임
+  A: { color: '--mapA', weight: 5, dot: 4, z: 1 },
+  B: { color: '--mapB', weight: 3, dot: 4, z: 2 },
+};
+function drawRoute(p) {
+  if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
+  const r = pickedRoute(p);
+  if (drawn[p] && drawn[p].r === r) return;
+  if (drawn[p]) drawn[p].lines.forEach(line => line.setMap(null));   // 예전 경로는 지움
+  drawn[p] = null;
+  if (!r) return;                                     // 찾는 중이거나 경로를 못 받음
+  drawn[p] = { r, lines: [] };
+  addLines(p, [...r.lines, ...(r.walks || [])]);
+  fitMarkers();
+  if ($('cm' + p).value === 'transit' && !r.walks) loadWalks(p, r);
+}
+
+// 선들을 매물 p 의 모양으로 지도에 더함. lines 는 [{ walk, points: [[위도, 경도], …] }]
+function addLines(p, lines) {
+  const style = LINE_STYLE[p], color = getComputedStyle(document.documentElement).getPropertyValue(style.color).trim();
+  drawn[p].lines.push(...lines.map(l => new kakao.maps.Polyline({
+    map, path: l.points.map(([lat, lng]) => new kakao.maps.LatLng(lat, lng)), zIndex: style.z,
+    strokeColor: color, strokeOpacity: 0.7, strokeWeight: l.walk ? style.dot : style.weight, strokeStyle: l.walk ? 'shortdot' : 'solid',
+  })));
+}
+
+// 대중교통 경로 r 의 '집 → 첫 정류장', '마지막 정류장 → 직장' 길을 도보 경로로 받아 이어 그림 (고른 경로만, 경로마다 한 번)
+// 그림에만 씀: 시간·요금은 대중교통 결과 그대로. 못 받으면 그 구간은 그리지 않음 (건물을 뚫는 곧은 선을 긋지 않게)
+async function loadWalks(p, r) {
+  r.walks = [];                                       // 경로와 함께 화면 메모리에만 둠
+  const found = await Promise.all(walkGaps(r, picked[p], workplace).map(async ([from, to]) => {
+    try {
+      const res = await requestRoute(from, to, 'walk');
+      return res.ok ? (await res.json()).routes[0].lines : [];
+    } catch (err) {
+      return [];
+    }
+  }));
+  r.walks = found.flat();
+  if (drawn[p] && drawn[p].r === r) addLines(p, r.walks);   // 그 사이 다른 경로로 바꿨으면 받아만 둠
+}
+
+// 표시된 이름표와 경로 선이 모두 보이게 지도를 맞춤 (매물 A·B와 직장)
 function fitMarkers() {
   const same = coords.A !== null && coords.B !== null
     && coords.A.lat === coords.B.lat && coords.A.lng === coords.B.lng;   // A, B 가 같은 건물
   if (pins.B) pins.B.classList.toggle('stack', same);
   const shown = ['A', 'B', 'W'].filter(p => coords[p]);                  // 지도에 보일 곳
   if (shown.length === 0) return;
+  $('mapMsg').hidden = true;                          // '건물·직장을 고르면…' 안내는 하나라도 보이면 필요 없음
+  mapMoved = false;
   const c = coords[shown[0]];
   if (shown.every(p => coords[p].lat === c.lat && coords[p].lng === c.lng)) {   // 한 곳뿐이거나 모두 같은 곳이면 이동만
-    map.panTo(new kakao.maps.LatLng(c.lat, c.lng));
+    map.setCenter(new kakao.maps.LatLng(c.lat, c.lng));   // panTo(미끄러지는 이동)는 바로 뒤에 오는 맞춤과 부딪힐 수 있어 쓰지 않음
     return;
   }
   const bounds = new kakao.maps.LatLngBounds();       // 보일 곳을 모두 담는 사각형
   shown.forEach(p => bounds.extend(new kakao.maps.LatLng(coords[p].lat, coords[p].lng)));
+  ['A', 'B'].forEach(p => {                           // 그려 둔 경로도 담음 (건물·직장이 막 바뀌어 곧 지워질 옛 선은 뺌)
+    if (!drawn[p] || drawn[p].r !== pickedRoute(p)) return;
+    drawn[p].r.lines.forEach(l => l.points.forEach(([lat, lng]) => bounds.extend(new kakao.maps.LatLng(lat, lng))));
+  });
   map.setBounds(bounds, 60, 60, 60, 60);              // 네 방향 여백 60px: 이름표가 잘리지 않게
   if (map.getLevel() < 3) map.setLevel(3);            // 너무 가까우면 지나치게 확대되지 않게
 }
@@ -931,107 +1010,128 @@ function pickWorkplace(r) {
   updateCommutes();                                   // 새 직장 기준으로 A·B 통근 시간 다시 추정
 }
 
-/* ── 4-10 통근 시간 (대중교통 = 카카오 경로, 자가용·도보 = 직선 추정) ── */
-// 대중교통이면 서버(/route → 카카오)에서 경로를 받아, 고른 경로의 시간으로 편도 통근(분)을 채움. 못 받으면 직선거리로 추정
+/* ── 4-10 통근 시간 (대중교통·도보·자가용 = 카카오 경로, 못 받으면 직선 추정) ── */
+// 서버(/route → 카카오)에서 고른 수단의 경로를 받아 편도 통근(분)을 채움. 못 받으면 직선거리로 추정
 // 경로는 이 화면의 routeOf 에만 두고 저장하지 않음 (카카오 정책: 실시간 호출만). 건물이나 직장이 바뀌면 버리고 새로 받음
-const routeOf = { A: null, B: null };                 // { b: 건물, w: 직장, status: 'loading'|'ok'|'fail'|'quota', routes: [...] }
+// { b: 건물, w: 직장, jobs: { transit·walk·car: { status: 'loading'|'ok'|'fail'|'quota', routes: [...], departure } } }
+const routeOf = { A: null, B: null };
 const ROUTE_FAIL = { fail: '(경로 실패 → 직선 추정)', quota: '(오늘 경로 한도 끝 → 직선 추정)' };
 
-// 매물 p 의 편도 통근(분)과 월 교통비를 지금 건물·직장·통근 수단에 맞게 채움
+// 매물 p 의 편도 통근(분)·월 교통비·지도 선을 지금 건물·직장·통근 수단에 맞게 채움
 function updateCommute(p) {
   fillCommute(p);
   applyFare(p);
+  drawRoute(p);
 }
 
 // 직장과 매물 p 의 건물 위치가 모두 있으면 편도 통근(분)을 채우고 근거를 보여 줌. 하나라도 없으면 입력값 그대로 둠
 // 좌표는 지도(coords)가 아니라 picked·workplace 에서 가져옴: 지도를 못 불러와도 동작
 function fillCommute(p) {
   const b = picked[p], est = $('est' + p), auto = $('tm' + p).value === 'auto';
-  $('rtRow' + p).hidden = true;                       // 경로 고르기 칸은 경로를 받았을 때만 보임
+  $('rtRow' + p).hidden = true;                       // 경로 고르기 칸은 대중교통 경로를 받았을 때만 보임
   if (!workplace || !b || b.latitude == null || b.longitude == null) { est.textContent = ''; return; }
   const mode = $('cm' + p).value;                     // 매물마다 고른 통근 수단 (transit·car·walk)
-  const job = currentRoutes(p);
-  if (mode === 'transit') {
-    if (!job) { loadRoutes(p); return; }              // 이 건물·직장의 경로가 아직 없으면 받기
-    if (job.status === 'loading') { est.textContent = '대중교통 경로 찾는 중…'; return; }   // 숫자는 그대로 둠
-    if (job.status === 'ok') {
-      const r = job.routes[$('rt' + p).selectedIndex] || job.routes[0];
-      $('rtRow' + p).hidden = false;
-      if (!auto) { est.textContent = `직접 입력 중 · 고른 경로는 ${r.minutes}분`; return; }
-      $('t' + p).value = r.minutes;
-      est.textContent = `승차 ${r.ride_minutes}분 + 도보 ${r.walk_minutes}분 (대기 제외)`;
+  const label = COMMUTE_MODES[mode].label;
+  const job = currentJob(p);
+  if (!job) { loadRoutes(p); return; }                // 이 건물·직장·수단의 경로가 아직 없으면 받기
+  if (job.status === 'loading') { est.textContent = `${label} 경로 찾는 중…`; return; }   // 숫자는 그대로 둠
+  const r = pickedRoute(p);
+  if (r) {
+    $('rtRow' + p).hidden = mode !== 'transit';
+    if (!auto) {
+      est.textContent = `직접 입력 중 · ${mode === 'transit' ? '고른' : '카카오'} 경로는 ${r.minutes}분`;
       return;
     }
+    $('t' + p).value = r.minutes;
+    est.textContent = routeNote(mode, r, job.departure);
+    return;
   }
-  // 자가용·도보, 또는 대중교통 경로를 못 받음 → 직선거리로 추정
+  // 경로를 못 받음 → 직선거리로 추정
   const km = distanceKm(b.latitude, b.longitude, workplace.latitude, workplace.longitude);
   const min = estimateCommute(km, mode);
-  const why = mode === 'transit' ? ROUTE_FAIL[job.status] : '(추정)';
+  const why = ROUTE_FAIL[job.status];
   if (!auto) {                                        // 직접 입력이면 값은 그대로 두고 추정치만 알려 줌
-    est.textContent = `직접 입력 중 · ${COMMUTE_MODES[mode].label} 추정은 약 ${min}분` + (mode === 'transit' ? ` ${why}` : '');
+    est.textContent = `직접 입력 중 · ${label} 추정은 약 ${min}분 ${why}`;
     return;
   }
   $('t' + p).value = min;
-  est.textContent = `${COMMUTE_MODES[mode].label} · 직선 ${fmt(km)}km → 약 ${min}분 ${why}`;
+  est.textContent = `${label} · 직선 ${fmt(km)}km → 약 ${min}분 ${why}`;
 }
 
-// 지금 건물·직장의 대중교통 경로 결과 (다른 건물·직장 것이거나 아직 없으면 null)
-function currentRoutes(p) {
-  const job = routeOf[p];
-  return job && job.b === picked[p] && job.w === workplace ? job : null;
+// 지금 건물·직장·통근 수단의 경로 결과 (다른 건물·직장 것이거나 아직 없으면 null)
+function currentJob(p) {
+  const kept = routeOf[p];
+  if (!kept || kept.b !== picked[p] || kept.w !== workplace) return null;
+  return kept.jobs[$('cm' + p).value] || null;
+}
+
+// 지금 쓰는 경로 하나: 대중교통은 경로 칸에서 고른 것, 도보·자가용은 하나뿐. 아직 없거나 못 받았으면 null
+function pickedRoute(p) {
+  const job = currentJob(p);
+  if (!job || job.status !== 'ok') return null;
+  return $('cm' + p).value === 'transit' ? job.routes[$('rt' + p).selectedIndex] || job.routes[0] : job.routes[0];
 }
 
 // 매물 p 의 월 교통비: '자동'이면 고른 대중교통 경로의 요금 × 2 × 월 근무일로 채움
 // 요금을 못 얻으면(경로 실패·요금 없음·자가용·도보) 빈칸으로 두고 직접 넣게 함. '직접 입력'이면 언제나 그대로
 function applyFare(p) {
-  const b = picked[p], note = $('fe' + p);
-  note.textContent = '';
+  const b = picked[p], note = $('fe' + p), r = pickedRoute(p);
+  const toll = r && r.toll != null ? `통행료 편도 ${r.toll.toLocaleString('ko-KR')}원` : '';   // 자가용만 있음. 직접 넣을 때도 보고 넣게 계속 보여 줌
+  note.textContent = toll;
   if ($('fm' + p).value === 'manual') return;
   if (!workplace || !b || b.latitude == null || b.longitude == null) return;   // 위치가 아직 없으면 처음 값 그대로
-  const job = $('cm' + p).value === 'transit' ? currentRoutes(p) : null;
+  const job = currentJob(p);
   if (job && job.status === 'loading') return;        // 경로를 기다리는 중: 그대로 둠
-  const r = job && job.status === 'ok' ? job.routes[$('rt' + p).selectedIndex] || job.routes[0] : null;
   const days = num('days'), fare = r ? monthlyFare(r.fare, days) : null;
   if (fare === null) {
     $('f' + p).value = '';                            // 빈칸은 계산에서 0원
-    note.textContent = '교통비는 직접 넣어 주세요';
+    note.textContent = (toll ? toll + ' · ' : '') + '교통비는 직접 넣어 주세요';
     return;
   }
   $('f' + p).value = fare;
   note.textContent = `편도 ${r.fare.toLocaleString('ko-KR')}원${r.fare_max == null ? '' : '(최소 요금)'} × 2 × ${days}일`;
 }
 
-// 매물 p 의 건물 → 직장 대중교통 경로를 서버에서 받음. 좌표는 주소창이 아니라 본문(POST)으로 보냄 (서버 기록에 남지 않게)
+// 서버에 경로를 물어봄. 좌표는 주소창이 아니라 본문(POST)으로 보냄 (서버 기록에 남지 않게)
+function requestRoute(from, to, mode) {
+  return fetch(`${API_BASE}/route`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      start: { latitude: from.latitude, longitude: from.longitude },
+      end: { latitude: to.latitude, longitude: to.longitude },
+      mode,
+    }),
+  });
+}
+
+// 매물 p 의 건물 → 직장 경로를 지금 통근 수단으로 서버에서 받음
 async function loadRoutes(p) {
-  const b = picked[p], w = workplace;
-  const job = { b, w, status: 'loading', routes: [] };
-  routeOf[p] = job;
+  const b = picked[p], w = workplace, mode = $('cm' + p).value;
+  if (!routeOf[p] || routeOf[p].b !== b || routeOf[p].w !== w) routeOf[p] = { b, w, jobs: {} };   // 건물·직장이 바뀌었으면 옛 경로는 모두 버림
+  const kept = routeOf[p];
+  const job = kept.jobs[mode] = { status: 'loading', routes: [], departure: null };
   updateCommute(p);                                   // '경로 찾는 중…' 표시
   try {
-    const res = await fetch(`${API_BASE}/route`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        start: { latitude: b.latitude, longitude: b.longitude },
-        end: { latitude: w.latitude, longitude: w.longitude },
-      }),
-    });
+    const res = await requestRoute(b, w, mode);
     if (res.status === 429) job.status = 'quota';     // 카카오 하루 한도를 다 씀
     else if (!res.ok) throw new Error('HTTP ' + res.status);
     else {
-      job.routes = (await res.json()).routes;
+      const data = await res.json();
+      job.routes = data.routes;
+      job.departure = data.departure;                 // 자가용만 있음 (다음 평일 아침 8시)
       job.status = 'ok';
     }
   } catch (err) {
     console.error('[RHC] /route 요청 실패', err);
     job.status = 'fail';
   }
-  if (routeOf[p] !== job) return;                     // 그 사이 건물이나 직장이 바뀌었으면 옛 결과는 버림
-  if (job.status === 'ok') {                          // 경로 고르기 칸 채우기 (0번 = 가장 빠른 경로가 선택됨)
+  if (routeOf[p] !== kept) return;                    // 그 사이 건물이나 직장이 바뀌었으면 옛 결과는 버림
+  if (mode === 'transit' && job.status === 'ok') {    // 경로 고르기 칸 채우기 (0번 = 가장 빠른 경로가 선택됨)
     $('rt' + p).replaceChildren(...job.routes.map((r, i) => new Option(routeLabel(r), i)));
     $('rt' + p).selectedIndex = 0;
   }
-  updateCommute(p);
+  updateCommute(p);                                   // 그 사이 수단을 바꿨어도 지금 고른 수단으로 채워짐
   render();
 }
 
@@ -1053,6 +1153,8 @@ document.querySelectorAll('input, select').forEach(el => {
   if (el.classList.contains('search') || el.closest('.deals')) return;        // 검색칸, 거래 목록은 계산 입력이 아니므로 제외 (따로 처리)
   el.addEventListener('input', ev => { syncLoan(ev); render(); });
 });
+document.querySelectorAll('.inputs section').forEach(s =>                    // 매물 A·B 의 같은 칸을 같은 줄에 놓음 (CSS 2-3 의 --row)
+  [...s.children].forEach((el, i) => el.style.setProperty('--row', i + 1)));
 loadRegions();
 loadDataInfo();
 setupSearch('A');

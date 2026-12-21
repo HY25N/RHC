@@ -216,6 +216,34 @@ test('routeLabel with and without fare', () => {
   assert.equal(calc.routeLabel({ minutes: 5, summary: '걷기', fare: null, fare_max: null }), '5분 · 걷기');
 });
 
+test('routeNote for each commute mode', () => {
+  assert.equal(calc.routeNote('transit', { ride_minutes: 20, walk_minutes: 13, distance: 9000 }), '승차 20분 + 도보 13분 (대기 제외)');
+  assert.equal(calc.routeNote('walk', { distance: 1928 }), '카카오 도보 경로 1.9km');
+  assert.equal(calc.routeNote('car', { distance: 12345 }, '2026-12-22T08:00'), '12.3km · 12/22(화) 8시 출발 기준 (주차 제외)');
+  assert.equal(calc.routeNote('car', { distance: 3306 }, '2027-01-01T08:00'), '3.3km · 1/1(금) 8시 출발 기준 (주차 제외)');
+});
+
+test('walkGaps: home to first stop and last stop to work', () => {
+  const start = { latitude: 37.569, longitude: 126.966 }, end = { latitude: 37.566, longitude: 126.978 };
+  const ride = { walk: false, points: [[37.57, 126.966], [37.566, 126.977]] };          // 집에서 약 111m, 직장까지 약 88m 떨어짐
+  assert.deepEqual(calc.walkGaps({ lines: [ride] }, start, end), [
+    [start, { latitude: 37.57, longitude: 126.966 }],
+    [{ latitude: 37.566, longitude: 126.977 }, end],
+  ]);
+});
+
+test('walkGaps: nothing within 30m or without points', () => {
+  const start = { latitude: 37.569, longitude: 126.966 }, end = { latitude: 37.566, longitude: 126.978 };
+  assert.deepEqual(calc.walkGaps({ lines: [{ walk: false, points: [[37.5692, 126.966], [37.566, 126.978]] }] }, start, end), []);   // 약 22m
+  assert.deepEqual(calc.walkGaps({ lines: [] }, start, end), []);
+});
+
+test('fareMissingText: which listings lack the car cost', () => {
+  assert.equal(calc.fareMissingText([]), '');
+  assert.equal(calc.fareMissingText(['B']), '매물 B는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
+  assert.equal(calc.fareMissingText(['A', 'B']), '매물 A·B는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
+});
+
 test('monthlyFare: one-way fare x 2 x days, in 10,000 won, 1 decimal', () => {
   assert.equal(calc.monthlyFare(1550, 22), 6.8);
   assert.equal(calc.monthlyFare(1500, 21), 6.3);
