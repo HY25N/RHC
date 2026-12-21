@@ -13,15 +13,17 @@ class Resp:
         self.status_code, self._body, self.text = status, body or {}, text
 
     def json(self):
+        if isinstance(self._body, Exception):      # JSON 이 아닌 응답 흉내
+            raise self._body
         return self._body
 
 
-def step(kind, sec, name=None):
-    """경로 구간 하나 (kind: BUS / SUBWAY / WALKING)"""
+def step(kind, sec, name=None, points=None):
+    """경로 구간 하나 (kind: BUS / SUBWAY / WALKING). points 는 카카오 순서 그대로 [[경도, 위도], …]"""
     p = {"type": kind, "time": sec, "distance": 100}
     if name:
         p["vehicles"] = [{"type": "x", "name": name}]
-    return {"properties": p}
+    return {"properties": p} if points is None else {"properties": p, "path": {"points": points}}
 
 
 def route(total, steps=None, fare=None):
@@ -104,7 +106,8 @@ GANGNAM = route(2411, [step("BUS", 346, "171"), step("WALKING", 262), step("SUBW
 def test_summarize_subway_bus_walk():
     # 경희궁자이 → 강남역 실측 2번 경로: 승차 = 걷기를 뺀 346 + 1110 + 309 = 1765초 → 29분
     assert kr.summarize(GANGNAM) == {"minutes": 40, "ride_minutes": 29, "walk_minutes": 11,
-                                     "summary": "버스 171 → 3호선 → 신분당선", "fare": 2350, "fare_max": None}
+                                     "summary": "버스 171 → 3호선 → 신분당선", "fare": 2350, "fare_max": None,
+                                     "distance": 1000, "toll": None, "lines": []}
 
 
 def test_minutes_round_half_up():
@@ -146,6 +149,31 @@ def test_fare_missing():
     assert (s["fare"], s["fare_max"]) == (None, None)
 
 
+# ---------- 지도에 그릴 선 ----------
+
+def test_lines_are_lat_lng_and_split_by_step():
+    # 카카오는 [경도, 위도], 화면에는 [위도, 경도]. 걷는 구간(점선)과 타는 구간(실선)을 나눔
+    r = route(600, [step("WALKING", 60, points=[[126.966, 37.569], [126.967, 37.57]]),
+                    step("SUBWAY", 500, "3호선", points=[[126.967, 37.57], [126.98, 37.56], [127.028, 37.498]])])
+    assert kr.summarize(r)["lines"] == [
+        {"walk": True, "points": [[37.569, 126.966], [37.57, 126.967]]},
+        {"walk": False, "points": [[37.57, 126.967], [37.56, 126.98], [37.498, 127.028]]},
+    ]
+
+
+def test_lines_rounded_to_5_digits():
+    r = route(600, [step("BUS", 500, "470", points=[[126.9661234567, 37.5691234567], [126.97, 37.57]])])
+    assert kr.summarize(r)["lines"][0]["points"][0] == [37.56912, 126.96612]      # 소수 5자리 = 약 1m
+
+
+def test_lines_skip_steps_without_enough_points():
+    # 좌표가 없거나 점이 하나뿐인 구간은 선을 그릴 수 없으므로 뺌. 시간 계산은 그대로
+    r = route(600, [step("BUS", 100, "1"), step("BUS", 100, "2", points=[]), step("BUS", 100, "3", points=[[126.9, 37.5]]),
+                    {"properties": {"type": "BUS", "time": 60}, "path": None}])
+    s = kr.summarize(r)
+    assert s["lines"] == [] and s["ride_minutes"] == 6
+
+
 def test_find_transit_routes_end_to_end(fake):
     _, plan = fake
     plan += [ok(route(3265, [step("BUS", 2284, "470")], fare={"value": 1500}), GANGNAM)]
@@ -182,6 +210,23 @@ def test_429_raises_quota(fake):
     with pytest.raises(kr.KakaoQuotaError):
         kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
     assert issubclass(kr.KakaoQuotaError, kr.KakaoRequestError)        # api 에서 429 를 먼저 구별, 나머지는 502
+
+
+def test_400_code_minus_10_is_quota(fake):
+    # 카카오는 한도를 넘으면 429 말고 400 + 코드 -10 으로 알려 주기도 함
+    _, plan = fake
+    plan += [Resp(400, body={"code": -10, "msg": "API limit has been exceeded."})]
+    with pytest.raises(kr.KakaoQuotaError):
+        kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
+
+
+@pytest.mark.parametrize("body", [{"code": -2}, ValueError("JSON 아님")])
+def test_other_400_is_not_quota(fake, body):
+    _, plan = fake
+    plan += [Resp(400, body=body)]
+    with pytest.raises(kr.KakaoRequestError) as e:
+        kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
+    assert not isinstance(e.value, kr.KakaoQuotaError)
 
 
 def test_500_raises(fake):

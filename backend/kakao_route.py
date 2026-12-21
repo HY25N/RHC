@@ -15,35 +15,51 @@ class KakaoQuotaError(KakaoRequestError):
     """카카오 하루 무료 한도(대중교통 경로 1,000건)를 다 씀 (429) → 화면은 직선 추정으로 대신"""
 
 
-def fetch_transit_routes(start_lat, start_lng, end_lat, end_lng):
+def is_quota_error(response):
+    """한도 초과 응답인지: 429, 또는 400 + 코드 -10 (카카오가 두 가지로 알려 줌)"""
+    if response.status_code == 429:
+        return True
+    if response.status_code != 400:
+        return False
+    try:
+        return response.json().get("code") == -10
+    except ValueError:       # JSON 이 아닌 응답
+        return False
+
+
+def kakao_get(url, params):
     """
-    카카오 대중교통 경로 원본 목록 (카카오 추천 순서, 보통 15개). 경로가 없으면 []
-    키 없음·연결 실패(한 번 더 시도 후)·오류 응답·잘못된 요청이면 KakaoRequestError, 한도 초과면 KakaoQuotaError
+    카카오 경로 API 한 번 호출 → 응답 JSON (대중교통·도보·자가용이 같이 씀)
+    키 없음·연결 실패(한 번 더 시도 후)·오류 응답이면 KakaoRequestError, 한도 초과면 KakaoQuotaError
+    오류 메시지에는 응답 본문과 주소를 넣지 않음 (좌표가 있을 수 있음)
     """
     if not KAKAO_REST_API_KEY:
         raise KakaoRequestError("KAKAO_REST_API_KEY가 설정되지 않았습니다.")
 
     headers = {"Authorization": f"KakaoAK {KAKAO_REST_API_KEY}"}
-    params = {"start_x": start_lng, "start_y": start_lat, "end_x": end_lng, "end_y": end_lat}   # x = 경도, y = 위도
-
     for attempt in (1, 2):   # 연결이 끊기는 경우 한 번 더
         try:
-            response = requests.get(ROUTE_URL, headers=headers, params=params, timeout=10)
+            response = requests.get(url, headers=headers, params=params, timeout=10)
         except requests.RequestException as e:
             if attempt == 2:
                 raise KakaoRequestError(f"연결 실패: {type(e).__name__}") from e
             continue
-        if response.status_code == 429:
-            raise KakaoQuotaError("Status Code 429")
+        if is_quota_error(response):
+            raise KakaoQuotaError(f"한도 초과 (Status Code {response.status_code})")
         if response.status_code != 200:
-            raise KakaoRequestError(f"Status Code {response.status_code}")   # 응답 본문은 넣지 않음 (좌표가 있을 수 있음)
-        body = response.json()
-        status = body.get("status")
-        if status == "INVALID_REQUEST":
-            raise KakaoRequestError("INVALID_REQUEST")
-        if status != "OK":       # NO_RESULTS, EQUAL_POINTS, STARTNODES_NULL, ENDNODES_NULL = 경로 없음
-            return []
-        return body.get("routes") or []
+            raise KakaoRequestError(f"Status Code {response.status_code}")
+        return response.json()
+
+
+def fetch_transit_routes(start_lat, start_lng, end_lat, end_lng):
+    """카카오 대중교통 경로 원본 목록 (카카오 추천 순서, 보통 15개). 경로가 없으면 [], 오류는 kakao_get 과 같음"""
+    body = kakao_get(ROUTE_URL, {"start_x": start_lng, "start_y": start_lat, "end_x": end_lng, "end_y": end_lat})   # x = 경도, y = 위도
+    status = body.get("status")
+    if status == "INVALID_REQUEST":
+        raise KakaoRequestError("INVALID_REQUEST")
+    if status != "OK":       # NO_RESULTS, EQUAL_POINTS, STARTNODES_NULL, ENDNODES_NULL = 경로 없음
+        return []
+    return body.get("routes") or []
 
 
 def pick_routes(routes, extra=EXTRA_ROUTES):
@@ -69,11 +85,30 @@ def ride_name(props):
     return name or "지하철"
 
 
+def make_line(points, walk):
+    """
+    지도에 그릴 선 하나. points 는 카카오 순서 [[경도, 위도], …] → 화면 순서 [[위도, 경도], …] 로 바꿈
+    walk 가 True 면 걷는 구간(점선). 소수 5자리(약 1m)로 줄여 응답을 작게 함
+    """
+    return {"walk": walk, "points": [[round(y, 5), round(x, 5)] for x, y in points]}
+
+
+def transit_lines(route):
+    """대중교통 경로의 구간별 선. 점이 2개보다 적은 구간은 그릴 수 없으므로 뺌 (집 ↔ 정류장은 카카오가 좌표를 안 줌)"""
+    lines = []
+    for s in route.get("steps") or []:
+        points = (s.get("path") or {}).get("points") or []
+        if len(points) >= 2:
+            lines.append(make_line(points, s.get("properties", {}).get("type") == "WALKING"))
+    return lines
+
+
 def summarize(route):
     """
     경로 하나 → 화면에 보낼 값
     minutes = 전체 시간(카카오 totalTime: 승차 + 도보, 대기시간 제외), ride_minutes = 걷기를 뺀 구간 시간 합, walk_minutes = 나머지
     fare = 요금 value, 없으면 min(최소 요금), 둘 다 없으면 None. fare_max = max 가 있고 fare 와 다를 때만
+    distance = 전체 거리(m), toll = 통행료(자가용만 씀), lines = 지도에 그릴 선
     """
     props = route.get("properties", {})
     rides = [s.get("properties", {}) for s in route.get("steps") or []]
@@ -95,6 +130,9 @@ def summarize(route):
         "summary": " → ".join(ride_name(p) for p in rides) or "걷기",
         "fare": fare,
         "fare_max": fare_max,
+        "distance": props.get("totalDistance"),
+        "toll": None,
+        "lines": transit_lines(route),
     }
 
 
