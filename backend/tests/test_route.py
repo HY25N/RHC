@@ -182,6 +182,42 @@ def test_find_transit_routes_end_to_end(fake):
     assert [r["summary"] for r in found] == ["버스 171 → 3호선 → 신분당선", "버스 470"]
 
 
+# ---------- 도보 ----------
+
+def walk_ok(total, *steps, distance=1800):
+    """도보 응답. steps 는 구간마다 좌표 목록 [[경도, 위도], …]"""
+    return Resp(body={"status": "OK", "route": {
+        "properties": {"totalTime": total, "totalDistance": distance},
+        "legs": [{"steps": [{"properties": {"time": 1}, "path": {"points": p}} for p in steps]}]}})
+
+
+def test_walk_request_and_result(fake):
+    log, plan = fake
+    plan += [walk_ok(1590, [[126.966, 37.569], [126.967, 37.57]], [[126.967, 37.57], [126.977, 37.566]])]
+    found = kr.find_walk_routes(37.569, 126.966, 37.566, 126.977)
+    url, _, params = log[0]
+    assert url == "https://dapi.kakao.com/v2/routing/walk"
+    assert params == {"start_x": 126.966, "start_y": 37.569, "end_x": 126.977, "end_y": 37.566}
+    assert found == [{"minutes": 27, "ride_minutes": 0, "walk_minutes": 27, "summary": "도보", "fare": None, "fare_max": None,
+                      "distance": 1800, "toll": None,          # 1590초 = 26.5분 → 27분. 구간이 만나는 점은 한 번만
+                      "lines": [{"walk": True, "points": [[37.569, 126.966], [37.57, 126.967], [37.566, 126.977]]}]}]
+
+
+def test_walk_without_points_keeps_time(fake):
+    _, plan = fake
+    plan += [walk_ok(600)]
+    found = kr.find_walk_routes(37.5, 126.9, 37.56, 126.97)
+    assert found[0]["minutes"] == 10 and found[0]["lines"] == []
+
+
+@pytest.mark.parametrize("status", ["TOO_FAR_AWAY", "SAME_POINT", "START_LINK_NOT_FOUND", "END_LINK_NOT_FOUND",
+                                    "TOO_MANY_SEARCH_LINK", "ROUTE_RESULT_NOT_FOUND"])
+def test_walk_not_found_returns_empty(fake, status):
+    _, plan = fake
+    plan += [Resp(body={"status": status})]
+    assert kr.find_walk_routes(37.5, 126.9, 37.56, 126.97) == []
+
+
 # ---------- 오류 구별 ----------
 
 @pytest.mark.parametrize("status", ["NO_RESULTS", "EQUAL_POINTS", "STARTNODES_NULL", "ENDNODES_NULL"])

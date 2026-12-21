@@ -2,17 +2,18 @@ import requests
 
 from kakao_geocoder import KAKAO_REST_API_KEY, KakaoRequestError
 
-# 카카오 대중교통 경로 조회 (v1.3.0)
+# 카카오 경로 조회: 대중교통(v1.3.0), 도보(v1.6.0)
 # - 화면이 POST /route 로 건물·직장 좌표를 보내면, 여기서 카카오를 한 번 불러 경로를 골라 돌려줌
 # - 카카오 정책: 결과(시간·요금·좌표)는 저장·캐시하지 않고 실시간으로만 씀
 # - 서버 로그에 좌표가 남지 않게, 오류 메시지에 카카오 응답 본문을 넣지 않음
 
 ROUTE_URL = "https://dapi.kakao.com/v2/routing/publictraffic"
+WALK_URL = "https://dapi.kakao.com/v2/routing/walk"
 EXTRA_ROUTES = 3           # 가장 빠른 경로 말고 더 보여 줄 경로 수 (카카오 추천 순서)
 
 
 class KakaoQuotaError(KakaoRequestError):
-    """카카오 하루 무료 한도(대중교통 경로 1,000건)를 다 씀 (429) → 화면은 직선 추정으로 대신"""
+    """카카오 하루 무료 한도(대중교통·도보 각 1,000건)를 다 씀 (429) → 화면은 직선 추정으로 대신"""
 
 
 def is_quota_error(response):
@@ -140,3 +141,30 @@ def find_transit_routes(start_lat, start_lng, end_lat, end_lng):
     """/route 에서 부름: 카카오 한 번 → 가장 빠른 경로 + 추천 3개를 요약해서 돌려줌 (저장하지 않음)"""
     routes = fetch_transit_routes(start_lat, start_lng, end_lat, end_lng)
     return [summarize(r) for r in pick_routes(routes)]
+
+
+def find_walk_routes(start_lat, start_lng, end_lat, end_lng):
+    """/route 에서 부름(도보): 경로 1개를 대중교통과 같은 모양으로. 너무 멀거나 길을 못 찾으면 []"""
+    body = kakao_get(WALK_URL, {"start_x": start_lng, "start_y": start_lat, "end_x": end_lng, "end_y": end_lat})
+    route = body.get("route")
+    if body.get("status") != "OK" or not route:      # TOO_FAR_AWAY, SAME_POINT 등 = 경로 없음
+        return []
+    points = []                                      # 구간별 좌표를 한 줄로 이음 (구간이 만나는 점은 한 번만)
+    for leg in route.get("legs") or []:
+        for s in leg.get("steps") or []:
+            for p in (s.get("path") or {}).get("points") or []:
+                if not points or points[-1] != p:
+                    points.append(p)
+    props = route.get("properties", {})
+    minutes = to_minutes(props.get("totalTime", 0))
+    return [{
+        "minutes": minutes,
+        "ride_minutes": 0,
+        "walk_minutes": minutes,
+        "summary": "도보",
+        "fare": None,
+        "fare_max": None,
+        "distance": props.get("totalDistance"),
+        "toll": None,
+        "lines": [make_line(points, True)] if len(points) >= 2 else [],
+    }]

@@ -1,6 +1,7 @@
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from database import DB_PATH
 from kakao_geocoder import KakaoRequestError, find_building_location, find_workplace
-from kakao_route import KakaoQuotaError, find_transit_routes
+from kakao_route import KakaoQuotaError, find_transit_routes, find_walk_routes
 from regions import SEOUL_GU, gu_name
 
 app = FastAPI(title="RHC API")
@@ -187,21 +188,23 @@ class Point(BaseModel):
 class RouteRequest(BaseModel):
     start: Point   # 건물
     end: Point     # 직장
+    mode: Literal["transit", "walk"] = "transit"   # 통근 수단: 대중교통, 도보
 
 
 @app.post("/route")
-def transit_route(body: RouteRequest):
+def commute_route(body: RouteRequest):
     """
-    대중교통 경로 (가장 빠른 경로 + 카카오 추천 3개). 카카오에서 바로 받아 돌려주고 저장하지 않음 (카카오 정책: 실시간 호출만)
+    통근 경로: 대중교통은 가장 빠른 경로 + 카카오 추천 3개, 도보는 1개. 카카오에서 바로 받아 돌려주고 저장하지 않음 (카카오 정책: 실시간 호출만)
     좌표는 주소창(GET)이 아니라 본문(POST)으로 받음: 서버 접속 기록에 좌표가 남지 않게
     """
     try:
-        routes = find_transit_routes(body.start.latitude, body.start.longitude, body.end.latitude, body.end.longitude)
+        find_routes = find_walk_routes if body.mode == "walk" else find_transit_routes
+        routes = find_routes(body.start.latitude, body.start.longitude, body.end.latitude, body.end.longitude)
     except KakaoQuotaError:
-        raise HTTPException(status_code=429, detail="오늘 대중교통 경로 조회 한도를 다 썼습니다. 직선거리로 추정합니다.")
+        raise HTTPException(status_code=429, detail="오늘 경로 조회 한도를 다 썼습니다. 직선거리로 추정합니다.")
     except KakaoRequestError as e:
         print(f"/route 카카오 오류: {e}")   # e 에는 상태 코드만 있음 (좌표 없음)
         raise HTTPException(status_code=502, detail="경로 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
     if not routes:
-        raise HTTPException(status_code=404, detail="대중교통 경로를 찾지 못했습니다.")
+        raise HTTPException(status_code=404, detail="경로를 찾지 못했습니다.")
     return {"routes": routes}

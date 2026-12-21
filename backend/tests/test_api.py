@@ -349,7 +349,7 @@ def test_location_does_not_touch_db(client, monkeypatch):
     assert client.get("/location", params={**LOC, "jibun": ""}).status_code == 200   # 지번이 빈 건물도 받음
 
 
-# ---------- 대중교통 경로 (POST /route): 카카오 대신 가짜 find_transit_routes, DB는 안 씀 ----------
+# ---------- 통근 경로 (POST /route): 카카오 대신 가짜 find_transit_routes·find_walk_routes, DB는 안 씀 ----------
 
 ROUTE_BODY = {"start": {"latitude": 37.5, "longitude": 126.9}, "end": {"latitude": 37.56, "longitude": 126.97}}
 ONE_ROUTE = {"minutes": 33, "ride_minutes": 20, "walk_minutes": 13, "summary": "1호선", "fare": 1550, "fare_max": None}
@@ -364,11 +364,20 @@ def test_route_ok(client, monkeypatch):
     assert got == [(37.5, 126.9, 37.56, 126.97)]                       # 출발(건물) 위도·경도, 도착(직장) 위도·경도 순서
 
 
+def test_route_walk_mode(client, monkeypatch):
+    got = []
+    monkeypatch.setattr(api, "find_transit_routes", lambda *a: pytest.fail("도보인데 대중교통을 물어봄"))
+    monkeypatch.setattr(api, "find_walk_routes", lambda *a: got.append(a) or [ONE_ROUTE])
+    r = client.post("/route", json={**ROUTE_BODY, "mode": "walk"})
+    assert r.status_code == 200 and r.json() == {"routes": [ONE_ROUTE]}
+    assert got == [(37.5, 126.9, 37.56, 126.97)]
+
+
 def test_route_404_when_empty(client, monkeypatch):
     monkeypatch.setattr(api, "find_transit_routes", lambda *a: [])
     r = client.post("/route", json=ROUTE_BODY)
     assert r.status_code == 404
-    assert r.json()["detail"] == "대중교통 경로를 찾지 못했습니다."
+    assert r.json()["detail"] == "경로를 찾지 못했습니다."
 
 
 def test_route_429(client, monkeypatch):
@@ -377,7 +386,7 @@ def test_route_429(client, monkeypatch):
     monkeypatch.setattr(api, "find_transit_routes", quota)
     r = client.post("/route", json=ROUTE_BODY)
     assert r.status_code == 429
-    assert r.json()["detail"] == "오늘 대중교통 경로 조회 한도를 다 썼습니다. 직선거리로 추정합니다."
+    assert r.json()["detail"] == "오늘 경로 조회 한도를 다 썼습니다. 직선거리로 추정합니다."
 
 
 def test_route_502_and_no_coordinates_in_log(client, monkeypatch, capsys):
@@ -397,6 +406,7 @@ def test_route_502_and_no_coordinates_in_log(client, monkeypatch, capsys):
     {"start": {"latitude": 37.5, "longitude": 140.0}, "end": ROUTE_BODY["end"]},     # 경도 범위 밖 (124~132)
     {"start": {"latitude": 37.5}, "end": ROUTE_BODY["end"]},                          # 칸 빠짐
     {"start": ROUTE_BODY["start"]},
+    {**ROUTE_BODY, "mode": "bicycle"},                                                # 모르는 통근 수단
 ])
 def test_route_422_bad_body(client, monkeypatch, body):
     monkeypatch.setattr(api, "find_transit_routes", lambda *a: pytest.fail("잘못된 요청인데 카카오에 물어봄"))
