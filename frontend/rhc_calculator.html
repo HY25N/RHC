@@ -78,9 +78,10 @@
     .side { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
     .side > *, .inputs-col > * { flex-shrink: 0; }    /* 줄이 눌려 사라지지 않게 (지도만 늘었다 줄었다) */
     .mapsec { flex: 1 1 auto !important; min-height: 0; display: flex; flex-direction: column; padding: 10px; }
-    .result { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }   /* 판정 | 결과 A | 결과 B */
+    .result { display: flex; flex-direction: column; gap: 10px; }        /* 위 = 판정 띠, 아래 = 결과 A | B */
     .result section { padding: 14px 16px; }
-    .verdict { border-left: 4px solid var(--ok); }
+    .verdict { border-left: 4px solid var(--ok); padding: 10px 16px !important;
+               display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }   /* 1줄 = 판정, 2줄 = 손익분기 · 면적 경고 */
     .inputs-col { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 6px; }
     .cond { padding: 14px 18px; }
     .cond h2 { margin-bottom: 4px; }
@@ -98,7 +99,7 @@
       .top { flex-wrap: wrap; }
     }
     @media (max-width: 720px) {
-      .cols, .inputs, .result { grid-template-columns: 1fr; }
+      .cols, .inputs, .cards, .card .tbls { grid-template-columns: 1fr; }
       .top .title { flex-wrap: wrap; }
       .datainfo { white-space: normal; }
     }
@@ -123,13 +124,15 @@
     .hint:empty { display: none; }
 
     /* ── 2-5 판정 · 결과 카드 · 표 ───────────────────── */
-    #verdict   { font-size: 16px; line-height: 1.45; font-weight: 700; margin: 0 0 8px; }
+    #verdict   { flex-basis: 100%; font-size: 16px; line-height: 1.45; font-weight: 700; margin: 0; }
     #breakeven { color: var(--mute); font-size: 13px; line-height: 1.5; margin: 0; }
     #breakeven:empty { display: none; }
-    #areaWarn  { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 6px 0 0; }
+    #areaWarn  { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 0; }
     #areaWarn:empty { display: none; }
 
-    .cards { display: contents; }                       /* 결과 카드 2개는 .result 칸에 바로 놓임 (2-3) */
+    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .card .tbls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }   /* 실제 지출비 | 암묵적 비용 */
+    .card .empty { color: var(--mute); font-size: 14px; margin: 14px 0 0; }
     .card .cname { color: var(--mute); font-size: 13px; }
     .card b { display: block; font-size: 26px; line-height: 1.2; margin-top: 2px; }
     .card b small { color: var(--mute); font-size: 13px; font-weight: 400; }
@@ -164,13 +167,17 @@
       border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink);
     }
     select.gu option:hover { background: var(--bg); }
-    .results { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow-y: auto;
-               border: 1px solid var(--line); border-radius: 6px; }
+    .results { list-style: none; margin: 2px 0 0; padding: 0; max-height: 220px; overflow-y: auto;
+               border: 1px solid var(--line); border-radius: 6px;
+               position: absolute; left: 18px; right: 18px; z-index: 20;          /* 아래 칸을 밀어내지 않고 위에 떠서 펼쳐짐 */
+               background: var(--panel); box-shadow: 0 8px 20px rgba(20, 33, 43, .14); }
+    .inputs section, .cols > div { position: relative; }   /* 떠 있는 목록의 기준 (매물 칸 / 내 조건 오른쪽 칸) */
+    .cols .results { left: 0; right: 0; }
     .results li { padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px; }
     .results li:last-child { border-bottom: 0; }
     .results li:hover, .results li:focus-visible { background: var(--bg); outline: none; }
     .results small { color: var(--mute); margin-left: 6px; }
-    .status { color: var(--mute); font-size: 13px; margin: 0 0 8px; min-height: 1em; }
+    .status { color: var(--mute); font-size: 13px; margin: 0 0 8px; min-height: 1.6em; }   /* 글자가 생겨도 높이가 바뀌지 않게 (한 줄) */
     #workMsg { margin: 0; text-align: right; }          /* 직장 주소 칸 아래 한 줄 */
     
     /* ── 2-7 거래 목록 ────────────────────────────────── */
@@ -332,16 +339,16 @@
               </table>
             </div>
           </div>
-          <label>이름<input class="name" id="nA" value="직장 근처 역세권"></label>
+          <label>이름<input class="name" id="nA" placeholder="예: 역세권 오피스텔"></label>
           <label>전용 면적 (㎡)<input id="qmA" type="number" min="0" step="0.01" placeholder="모르면 비움"></label>
-          <label>보증금 (만원)<input id="dA" type="number" value="5000"></label>
+          <label>보증금 (만원)<input id="dA" type="number" placeholder="예: 5000"></label>
           <label>보증금 대출 비율 (%)<input id="lA" type="number" value="50" min="0" max="100"></label>
-          <label>대출 금액 (만원)<input id="aA" type="number" value="2500" min="0"></label>
+          <label>대출 금액 (만원)<input id="aA" type="number" min="0" placeholder="자동 계산"></label>
           <label>대출 금리 (%)<input id="yA" type="number" value="3.5" step="0.1" min="0"></label>
           <p class="hint" id="dcA"></p>
-          <label>월세 (만원)<input id="rA" type="number" value="80"></label>
-          <label>관리비 (만원)<input id="mA" type="number" value="10"></label>
-          <label>공과금 (만원)<input id="uA" type="number" value="12" step="0.5"></label>
+          <label>월세 (만원)<input id="rA" type="number" placeholder="예: 80"></label>
+          <label>관리비 (만원)<input id="mA" type="number" placeholder="예: 10"></label>
+          <label>공과금 (만원)<input id="uA" type="number" step="0.5" placeholder="예: 12"></label>
           <label>통근 수단<select id="cmA">
             <option value="transit">대중교통</option>
             <option value="car">자가용</option>
@@ -350,7 +357,7 @@
           <label class="cm" for="tA">편도 통근 (분)
             <span class="cmrow">
               <select id="tmA"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
-              <input id="tA" type="number" value="15">
+              <input id="tA" type="number" placeholder="예: 30">
             </span>
           </label>
           <label class="rt" id="rtRowA" hidden>경로<select id="rtA"></select></label>
@@ -358,7 +365,7 @@
           <label class="cm" for="fA">월 교통비 (만원)
             <span class="cmrow">
               <select id="fmA"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
-              <input id="fA" type="number" value="0" step="0.1">
+              <input id="fA" type="number" step="0.1" placeholder="예: 6.5">
             </span>
           </label>
           <p class="est" id="feA"></p>
@@ -390,16 +397,16 @@
               </table>
             </div>
           </div>
-          <label>이름<input class="name" id="nB" value="외곽 지역"></label>
+          <label>이름<input class="name" id="nB" placeholder="예: 역세권 오피스텔"></label>
           <label>전용 면적 (㎡)<input id="qmB" type="number" min="0" step="0.01" placeholder="모르면 비움"></label>
-          <label>보증금 (만원)<input id="dB" type="number" value="3000"></label>
+          <label>보증금 (만원)<input id="dB" type="number" placeholder="예: 5000"></label>
           <label>보증금 대출 비율 (%)<input id="lB" type="number" value="50" min="0" max="100"></label>
-          <label>대출 금액 (만원)<input id="aB" type="number" value="1500" min="0"></label>
+          <label>대출 금액 (만원)<input id="aB" type="number" min="0" placeholder="자동 계산"></label>
           <label>대출 금리 (%)<input id="yB" type="number" value="3.5" step="0.1" min="0"></label>
           <p class="hint" id="dcB"></p>
-          <label>월세 (만원)<input id="rB" type="number" value="50"></label>
-          <label>관리비 (만원)<input id="mB" type="number" value="7"></label>
-          <label>공과금 (만원)<input id="uB" type="number" value="10" step="0.5"></label>
+          <label>월세 (만원)<input id="rB" type="number" placeholder="예: 80"></label>
+          <label>관리비 (만원)<input id="mB" type="number" placeholder="예: 10"></label>
+          <label>공과금 (만원)<input id="uB" type="number" step="0.5" placeholder="예: 12"></label>
           <label>통근 수단<select id="cmB">
             <option value="transit">대중교통</option>
             <option value="car">자가용</option>
@@ -408,7 +415,7 @@
           <label class="cm" for="tB">편도 통근 (분)
             <span class="cmrow">
               <select id="tmB"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
-              <input id="tB" type="number" value="70">
+              <input id="tB" type="number" placeholder="예: 30">
             </span>
           </label>
           <label class="rt" id="rtRowB" hidden>경로<select id="rtB"></select></label>
@@ -416,7 +423,7 @@
           <label class="cm" for="fB">월 교통비 (만원)
             <span class="cmrow">
               <select id="fmB"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
-              <input id="fB" type="number" value="6.5" step="0.1">
+              <input id="fB" type="number" step="0.1" placeholder="예: 6.5">
             </span>
           </label>
           <p class="est" id="feB"></p>
@@ -474,7 +481,8 @@ function renderIncomeUI(mode, hourly, days, hrs, timeValue) {
 // 매물마다 보증금 칸 아래 내역 한 줄
 function renderDepositCost(A, B) {
   [['A', A], ['B', B]].forEach(([p, r]) => {
-    $('dc' + p).textContent = `보증금 비용 = 대출 이자 ${fmt(r.loanInterest)} + 예치 손실 ${fmt(r.depositLoss)} (만원)`;
+    $('dc' + p).textContent = r.loanInterest || r.depositLoss               // 보증금이 없으면 이 줄은 비움
+      ? `보증금 비용 = 대출 이자 ${fmt(r.loanInterest)} + 예치 손실 ${fmt(r.depositLoss)} (만원)` : '';
   });
 }
 
@@ -487,30 +495,48 @@ function renderCard(p, r, max, win) {
     <span class="cname"></span>
     <b>${fmt(r.total)}만원<small> / 월</small></b>
     <div class="bar"><i style="width:${w(r.cash)};background:var(--c1)"></i><i style="width:${w(r.hidden)};background:var(--c2)"></i></div>
-    <table><tbody>
-      <tr class="grp"><td>실제 지출비</td><td>${fmt(r.cash)}</td></tr>
-      <tr><td>월세·관리비·공과금</td><td>${fmt(r.fixed)}</td></tr>
-      <tr><td>대출 이자</td><td>${fmt(r.loanInterest)}</td></tr>
-      <tr><td>교통비</td><td>${fmt(r.fare)}</td></tr>
-      <tr class="grp"><td>암묵적 비용</td><td>${fmt(r.hidden)}</td></tr>
-      <tr><td>예치 이자 손실</td><td>${fmt(r.depositLoss)}</td></tr>
-      <tr><td>통근 (월 ${fmt(r.commuteHours)}시간)</td><td>${fmt(r.timeCost)}</td></tr>
-    </tbody></table>
+    <div class="tbls">
+      <table><tbody>
+        <tr class="grp"><td>실제 지출비</td><td>${fmt(r.cash)}</td></tr>
+        <tr><td>고정 주거비</td><td>${fmt(r.fixed)}</td></tr>
+        <tr><td>대출 이자</td><td>${fmt(r.loanInterest)}</td></tr>
+        <tr><td>교통비</td><td>${fmt(r.fare)}</td></tr>
+      </tbody></table>
+      <table><tbody>
+        <tr class="grp"><td>암묵적 비용</td><td>${fmt(r.hidden)}</td></tr>
+        <tr><td>예치 이자 손실</td><td>${fmt(r.depositLoss)}</td></tr>
+        <tr><td>통근 ${fmt(r.commuteHours)}시간</td><td>${fmt(r.timeCost)}</td></tr>
+      </tbody></table>
+    </div>
     <p class="per"></p>`;
-  card.querySelector('.cname').textContent = r.name === `매물 ${p}` ? r.name : `매물 ${p} · ${r.name}`;   // textContent: 건물명에 특수문자가 있어도 안전
+  setCardName(card, p, r);
   if (r.area) card.querySelector('.per').textContent =                // 면적을 모르면 이 줄은 비워서 숨김
     `${fmt(r.pyeong)}평 · 평당 월 ${fmt(r.perPyeong)}만원`;
 }
 
-// 판정 문구 + 결과 카드 2개
-function renderResult(A, B) {
+// 카드 제목 (textContent: 건물명에 특수문자가 있어도 안전)
+function setCardName(card, p, r) {
+  card.querySelector('.cname').textContent = r.name === `매물 ${p}` ? r.name : `매물 ${p} · ${r.name}`;
+}
+
+// 아직 비어 있는 매물: 숫자 대신 안내 (빈칸을 0으로 계산한 엉뚱한 값을 보이지 않게)
+function renderEmptyCard(p, r) {
+  const card = $('card' + p);
+  card.classList.remove('win');
+  card.innerHTML = `<span class="cname"></span><p class="empty">건물을 고르거나 보증금·월세를 넣으세요</p>`;
+  setCardName(card, p, r);
+}
+
+// 판정 문구 + 결과 카드 2개. ready = { A, B }: 매물마다 보증금이나 월세가 들어 있는지 (listingReady)
+function renderResult(A, B, ready) {
+  const both = ready.A && ready.B;
   const cmp = compareListings(A, B), text = verdictText(A, B, cmp);
-  $('verdict').textContent = text.verdict;
-  $('breakeven').textContent = text.breakeven;
-  $('areaWarn').textContent = text.areaWarning;
-  const max = Math.max(A.total, B.total);
-  renderCard('A', A, max, cmp.winner === 'A');
-  renderCard('B', B, max, cmp.winner === 'B');
+  $('verdict').textContent = both ? text.verdict : '두 매물의 보증금·월세를 넣으면 어느 쪽이 덜 드는지 알려 드려요.';
+  $('breakeven').textContent = both ? text.breakeven : '';
+  $('areaWarn').textContent = both ? text.areaWarning : '';
+  const max = Math.max(ready.A ? A.total : 0, ready.B ? B.total : 0);
+  [['A', A], ['B', B]].forEach(([p, r]) =>
+    ready[p] ? renderCard(p, r, max, both && cmp.winner === p) : renderEmptyCard(p, r));
 }
 
 // 전체 다시 그리기
@@ -518,10 +544,11 @@ function render() {
   const days = num('days'), hrs = num('hrs'), mode = $('mode').value, timeValue = num('tv');
   const hourly = hourlyWage({ mode, income: num('inc'), wage: num('wage'), hours: hrs, days });
   const ctx = { days, hourly, timeValue, savingRate: num('sv') };
-  const A = calcListing(readListing('A'), ctx), B = calcListing(readListing('B'), ctx);
+  const rawA = readListing('A'), rawB = readListing('B');
+  const A = calcListing(rawA, ctx), B = calcListing(rawB, ctx);
   renderIncomeUI(mode, hourly, days, hrs, timeValue);
   renderDepositCost(A, B);
-  renderResult(A, B);
+  renderResult(A, B, { A: listingReady(rawA), B: listingReady(rawB) });
 }
 
 /* ── 4-5 입력 동기화: 대출 비율 ↔ 대출 금액 ─────────── */
@@ -743,7 +770,7 @@ function showDeals(p, fillLatest, note = '') {
 function applyDeal(p, d, note = '') {
   usedDeal[p] = d;
   $('d' + p).value = d.deposit;
-  $('qm' + p).value = d.exclusive_area;               // 전용 면적도 그 거래 값으로 (평당 비용·면적 경고에 씀)
+  $('qm' + p).value = areaKey(d);                     // 전용 면적도 그 거래 값으로, 면적 선택칸과 같게 1㎡ 단위 반올림 (평당 비용·면적 경고에 씀)
   $('r' + p).value = d.monthly_rent;
   syncLoan({ target: $('d' + p) });                   // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
   render();
@@ -1032,6 +1059,16 @@ setupSearch('A');
 setupSearch('B');
 setupDeals('A');
 setupDeals('B');
+// 검색 목록은 칸 위에 떠 있으므로 목록·검색칸 바깥을 누르거나 Esc 를 누르면 닫음
+const SEARCH_LISTS = [['resA', 'qA'], ['resB', 'qB'], ['workRes', 'work']];   // [목록, 검색칸]
+document.addEventListener('click', e => {
+  SEARCH_LISTS.forEach(([list, input]) => {
+    if (!$(list).contains(e.target) && !$(input).closest('label').contains(e.target)) $(list).hidden = true;
+  });
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') SEARCH_LISTS.forEach(([list]) => { $(list).hidden = true; });
+});
 ['A', 'B'].forEach(p => {
   $('cm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 통근 수단을 바꾸면 다시 추정
   $('tm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 자동 추정으로 돌리면 바로 다시 채움

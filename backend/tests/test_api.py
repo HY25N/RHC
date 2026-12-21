@@ -140,6 +140,30 @@ def test_html_ids_used_by_script_exist():
     assert used and not (used - ids), sorted(used - ids)
 
 
+def test_html_listing_inputs_start_empty():
+    # 매물 칸은 예시 값 없이 빈칸 + 회색 예시 글자(placeholder)로 시작 (대출 비율·금리는 보통 값 그대로)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for p in "AB":
+        for k in "ndarmutf":
+            tag = re.search(rf'<input[^>]*\bid="{k}{p}"[^>]*>', html).group(0)
+            assert "value=" not in tag and "placeholder=" in tag, tag
+        for k in "ly":
+            assert re.search(rf'<input[^>]*\bid="{k}{p}"[^>]*value="', html), k + p
+
+
+def test_html_search_lists_float():
+    # 검색 목록은 아래 칸을 밀어내지 않고 검색칸 위에 떠서 펼쳐짐
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    rule = re.search(r"\.results \{[^}]*\}", html).group(0)
+    assert "position: absolute" in rule
+
+
+def test_html_area_filled_like_area_select():
+    # 거래로 채우는 전용 면적은 면적 선택칸과 같은 규칙(areaKey, 1㎡ 단위 반올림): 85㎡ 를 골랐는데 84.97 이 보이지 않게
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "$('qm' + p).value = areaKey(d);" in html
+
+
 def test_html_credits_kakao_search():
     # 카카오 안내대로 화면에 출처 표시 (주소·장소 검색 + 대중교통 경로)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")

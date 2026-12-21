@@ -223,3 +223,9 @@ test('monthlyFare: one-way fare x 2 x days, in 10,000 won, 1 decimal', () => {
   assert.equal(calc.monthlyFare(1550, 0), 0);
   assert.equal(calc.monthlyFare(null, 22), null);
 });
+
+test('listingReady: 보증금이나 월세가 있어야 계산할 매물로 봄 (빈 매물은 결과·판정을 숨김)', () => {
+  assert.equal(calc.listingReady({ deposit: 0, rent: 0 }), false);
+  assert.equal(calc.listingReady({ deposit: 5000, rent: 0 }), true);    // 전세
+  assert.equal(calc.listingReady({ deposit: 0, rent: 50 }), true);      // 보증금 없는 월세
+});

@@ -103,6 +103,11 @@ function calcListing(x, ctx) {
   };
 }
 
+// 계산할 매물인지: 보증금이나 월세가 있어야 함 (빈 매물은 결과 카드·판정 대신 안내를 보임)
+function listingReady(l) {
+  return l.deposit > 0 || l.rent > 0;
+}
+
 // 두 매물 비교: 어느 쪽이 덜 드는지 + 손익분기
 // A, B 는 calcListing 결과. 차이가 0.05만원 미만이면 winner 는 null (거의 같음)
 // 손익분기: 통근이 짧은 쪽(fast)이 시간 말고 더 내는 돈(extra) ÷ 아끼는 시간 = 시간 1시간의 값(원)
@@ -197,6 +202,6 @@ function kindForArea(deals, area, kind) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, compareListings, verdictText, toPyeong, fareText, routeLabel, monthlyFare,
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea };
 }
