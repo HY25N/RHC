@@ -1,6 +1,8 @@
 # kakao_route.py 테스트: 카카오 대중교통 경로 요청 값, 경로 고르기(가장 빠른 것 + 추천 순서 3개), 시간 나누기·요약·요금, 오류 구별
 # 카카오 요청(requests.get)은 미리 정한 응답을 돌려주는 가짜로 바꿈. 가짜 경로 모양은 12-18 사용자 PC 실측 응답을 줄인 것
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 import requests
 
@@ -216,6 +218,65 @@ def test_walk_not_found_returns_empty(fake, status):
     _, plan = fake
     plan += [Resp(body={"status": status})]
     assert kr.find_walk_routes(37.5, 126.9, 37.56, 126.97) == []
+
+
+# ---------- 자가용 (다음 평일 아침 8시 출발) ----------
+
+KST = timezone(timedelta(hours=9))
+
+
+@pytest.mark.parametrize("now, expected", [
+    (datetime(2026, 12, 21, 22, 0, tzinfo=KST), "2026-12-22"),             # 월 → 화
+    (datetime(2026, 12, 22, 7, 0, tzinfo=KST), "2026-12-23"),              # 화 아침 7시여도 내일(수)
+    (datetime(2026, 12, 18, 9, 0, tzinfo=KST), "2026-12-21"),              # 금 → 월
+    (datetime(2026, 12, 19, 9, 0, tzinfo=KST), "2026-12-21"),              # 토 → 월
+    (datetime(2026, 12, 20, 9, 0, tzinfo=KST), "2026-12-21"),              # 일 → 월
+    (datetime(2026, 12, 20, 16, 0, tzinfo=timezone.utc), "2026-12-22"),    # 배포 서버(UTC)는 일요일이지만 한국은 월요일 새벽 1시 → 화
+    (datetime(2026, 12, 31, 9, 0, tzinfo=KST), "2027-01-01"),              # 해가 바뀜 (공휴일은 거르지 않음)
+])
+def test_next_workday_8am(now, expected):
+    d = kr.next_workday_8am(now)
+    assert d.strftime("%Y-%m-%d %H:%M:%S") == f"{expected} 08:00:00" and d.utcoffset() == timedelta(hours=9)
+
+
+DEPARTURE = datetime(2026, 12, 22, 8, 0, tzinfo=KST)
+
+
+def car_ok(*sections, seconds=1830, distance=12345, toll=0):
+    """자가용 응답. sections 는 구간마다 도로 목록, 도로 하나는 [경도, 위도, 경도, 위도, …] 한 줄"""
+    return Resp(body={"routes": [{
+        "result_code": 0, "result_msg": "길찾기 성공",
+        "summary": {"duration": seconds, "distance": distance, "fare": {"taxi": 9000, "toll": toll}},
+        "sections": [{"roads": [{"vertexes": v} for v in roads]} for roads in sections]}]})
+
+
+def test_car_request_and_result(fake):
+    log, plan = fake
+    plan += [car_ok([[126.966, 37.569, 126.967, 37.57], [126.967, 37.57, 126.98, 37.56]], [[126.98, 37.56, 127.028, 37.498]], toll=1500)]
+    found = kr.find_car_routes(37.569, 126.966, 37.498, 127.028, DEPARTURE)
+    url, headers, params = log[0]
+    assert url == "https://apis-navi.kakaomobility.com/v1/future/directions"
+    assert headers == {"Authorization": "KakaoAK x"}
+    assert params == {"origin": "126.966,37.569", "destination": "127.028,37.498", "departure_time": "202612220800"}   # 경도,위도 순서
+    assert found == [{"minutes": 31, "ride_minutes": 31, "walk_minutes": 0, "summary": "자가용", "fare": None, "fare_max": None,
+                      "distance": 12345, "toll": 1500,         # 택시 요금은 쓰지 않음
+                      "lines": [{"walk": False, "points": [[37.569, 126.966], [37.57, 126.967], [37.56, 126.98], [37.498, 127.028]]}]}]
+
+
+@pytest.mark.parametrize("body", [{"routes": [{"result_code": 104, "result_msg": "가까움"}]}, {"routes": []}, {}])
+def test_car_not_found_returns_empty(fake, body):
+    _, plan = fake
+    plan += [Resp(body=body)]
+    assert kr.find_car_routes(37.5, 126.9, 37.56, 126.97, DEPARTURE) == []
+
+
+def test_car_error_message_has_no_coordinates(fake):
+    # 자가용은 좌표가 요청 주소에 들어가므로 연결 오류 메시지에도 주소가 섞이지 않는지 확인
+    _, plan = fake
+    plan += [requests.ConnectionError("/v1/future/directions?origin=126.9123,37.5123")] * 2
+    with pytest.raises(kr.KakaoRequestError) as e:
+        kr.find_car_routes(37.5123, 126.9123, 37.56, 126.97, DEPARTURE)
+    assert "126.9123" not in str(e.value) and "37.5123" not in str(e.value)
 
 
 # ---------- 오류 구별 ----------

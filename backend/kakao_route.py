@@ -1,19 +1,23 @@
+from datetime import timedelta, timezone
+
 import requests
 
 from kakao_geocoder import KAKAO_REST_API_KEY, KakaoRequestError
 
-# 카카오 경로 조회: 대중교통(v1.3.0), 도보(v1.6.0)
+# 카카오 경로 조회: 대중교통(v1.3.0), 도보·자가용(v1.6.0)
 # - 화면이 POST /route 로 건물·직장 좌표를 보내면, 여기서 카카오를 한 번 불러 경로를 골라 돌려줌
 # - 카카오 정책: 결과(시간·요금·좌표)는 저장·캐시하지 않고 실시간으로만 씀
 # - 서버 로그에 좌표가 남지 않게, 오류 메시지에 카카오 응답 본문을 넣지 않음
 
 ROUTE_URL = "https://dapi.kakao.com/v2/routing/publictraffic"
 WALK_URL = "https://dapi.kakao.com/v2/routing/walk"
+CAR_URL = "https://apis-navi.kakaomobility.com/v1/future/directions"   # 자가용은 카카오모빌리티, 출발 시각을 정할 수 있음
+KST = timezone(timedelta(hours=9))                    # 한국 시간 (배포 서버 시계는 UTC)
 EXTRA_ROUTES = 3           # 가장 빠른 경로 말고 더 보여 줄 경로 수 (카카오 추천 순서)
 
 
 class KakaoQuotaError(KakaoRequestError):
-    """카카오 하루 무료 한도(대중교통·도보 각 1,000건)를 다 씀 (429) → 화면은 직선 추정으로 대신"""
+    """카카오 하루 무료 한도(대중교통·도보 각 1,000건, 자가용 5,000건)를 다 씀 → 화면은 직선 추정으로 대신"""
 
 
 def is_quota_error(response):
@@ -143,28 +147,61 @@ def find_transit_routes(start_lat, start_lng, end_lat, end_lng):
     return [summarize(r) for r in pick_routes(routes)]
 
 
+def one_route(summary, seconds, distance, parts, walk, toll=None):
+    """도보·자가용 경로 1개를 대중교통(summarize)과 같은 모양으로. parts = 구간별 좌표 목록 → 선 하나로 이음 (구간이 만나는 점은 한 번만)"""
+    points = []
+    for part in parts:
+        for p in part:
+            if not points or points[-1] != p:
+                points.append(p)
+    minutes = to_minutes(seconds)
+    return {
+        "minutes": minutes,
+        "ride_minutes": 0 if walk else minutes,
+        "walk_minutes": minutes if walk else 0,
+        "summary": summary,
+        "fare": None,
+        "fare_max": None,
+        "distance": distance,
+        "toll": toll,
+        "lines": [make_line(points, walk)] if len(points) >= 2 else [],
+    }
+
+
 def find_walk_routes(start_lat, start_lng, end_lat, end_lng):
-    """/route 에서 부름(도보): 경로 1개를 대중교통과 같은 모양으로. 너무 멀거나 길을 못 찾으면 []"""
+    """/route 에서 부름(도보): 경로 1개. 너무 멀거나 길을 못 찾으면 []"""
     body = kakao_get(WALK_URL, {"start_x": start_lng, "start_y": start_lat, "end_x": end_lng, "end_y": end_lat})
     route = body.get("route")
     if body.get("status") != "OK" or not route:      # TOO_FAR_AWAY, SAME_POINT 등 = 경로 없음
         return []
-    points = []                                      # 구간별 좌표를 한 줄로 이음 (구간이 만나는 점은 한 번만)
-    for leg in route.get("legs") or []:
-        for s in leg.get("steps") or []:
-            for p in (s.get("path") or {}).get("points") or []:
-                if not points or points[-1] != p:
-                    points.append(p)
     props = route.get("properties", {})
-    minutes = to_minutes(props.get("totalTime", 0))
-    return [{
-        "minutes": minutes,
-        "ride_minutes": 0,
-        "walk_minutes": minutes,
-        "summary": "도보",
-        "fare": None,
-        "fare_max": None,
-        "distance": props.get("totalDistance"),
-        "toll": None,
-        "lines": [make_line(points, True)] if len(points) >= 2 else [],
-    }]
+    parts = [(s.get("path") or {}).get("points") or [] for leg in route.get("legs") or [] for s in leg.get("steps") or []]
+    return [one_route("도보", props.get("totalTime", 0), props.get("totalDistance"), parts, walk=True)]
+
+
+def next_workday_8am(now):
+    """자가용 출발 시각: 한국 시간으로 내일부터 첫 월~금요일 아침 8시 (언제 조회해도 출근 시간 기준. 공휴일은 거르지 않음)"""
+    day = now.astimezone(KST) + timedelta(days=1)
+    while day.weekday() >= 5:                        # 5 = 토, 6 = 일
+        day += timedelta(days=1)
+    return day.replace(hour=8, minute=0, second=0, microsecond=0)
+
+
+def find_car_routes(start_lat, start_lng, end_lat, end_lng, departure):
+    """/route 에서 부름(자가용): departure 에 출발하는 추천 경로 1개. 길을 못 찾으면 []. 주차 시간은 들어 있지 않음"""
+    body = kakao_get(CAR_URL, {
+        "origin": f"{start_lng},{start_lat}",        # 경도,위도
+        "destination": f"{end_lng},{end_lat}",
+        "departure_time": departure.strftime("%Y%m%d%H%M"),
+    })
+    routes = body.get("routes") or []
+    if not routes or routes[0].get("result_code") != 0:   # 0 = 성공
+        return []
+    summary = routes[0].get("summary", {})
+    parts = []
+    for section in routes[0].get("sections") or []:
+        for road in section.get("roads") or []:
+            v = road.get("vertexes") or []           # [경도, 위도, 경도, 위도, …] 한 줄 → 두 개씩 묶음
+            parts.append(list(zip(v[0::2], v[1::2])))
+    return [one_route("자가용", summary.get("duration", 0), summary.get("distance"), parts, walk=False,
+                      toll=(summary.get("fare") or {}).get("toll"))]
