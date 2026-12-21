@@ -76,6 +76,20 @@ function routeNote(mode, r, departure) {
   return `${km} · ${m}/${d}(${day}) ${h}시 출발 기준 (주차 제외)`;
 }
 
+// 지도에 그릴 선 목록 [{ walk, points: [[위도, 경도], …] }]. 집 ↔ 첫 점, 마지막 점 ↔ 직장이 20m 넘게 떨어져 있으면 곧은 걷기 선으로 이음
+// (카카오가 정류장까지 걷는 길의 좌표를 주지 않아서. 실제 길 모양은 아님)
+function routeLines(r, start, end) {
+  if (r.lines.length === 0) return [];
+  const first = r.lines[0].points[0], last = r.lines[r.lines.length - 1].points.slice(-1)[0];
+  const home = [start.latitude, start.longitude], work = [end.latitude, end.longitude];
+  const far = (a, b) => distanceKm(...a, ...b) > 0.02;
+  return [
+    ...(far(home, first) ? [{ walk: true, points: [home, first] }] : []),
+    ...r.lines,
+    ...(far(last, work) ? [{ walk: true, points: [last, work] }] : []),
+  ];
+}
+
 // 자가용인데 교통비가 빈칸인 매물 안내: 0원으로 계산돼 실제보다 싸게 보이는 것을 알려 줌. list 는 ['A'], ['A', 'B'] 처럼
 function fareMissingText(list) {
   return list.length ? `매물 ${list.join('·')}는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)` : '';
@@ -217,6 +231,6 @@ function kindForArea(deals, area, kind) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, fareMissingText, monthlyFare,
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, routeLines, fareMissingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea };
 }

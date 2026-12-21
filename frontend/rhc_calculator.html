@@ -33,12 +33,15 @@
       --line: #d8e0e6;    /* 테두리 */
       --ok: #1f7a5a;      /* 유리한 쪽 강조 */
       --warn: #9a5b00;    /* 주의 문구 (면적 차이) */
-      /* --c1·--c2: 결과 막대(실제 지출비·암묵적 비용), --c1·--c4: 지도 이름표 A·B, --c3·--c5: 지금은 안 씀 */
+      /* --c1·--c2: 결과 막대(실제 지출비·암묵적 비용), --c1·--c4: 매물 A·B 표시, --c3·--c5: 지금은 안 씀 */
       --c1: #1d4e89;
       --c2: #5b8fb9;
       --c3: #d9a441;
       --c5: #7a5aa6;
       --c4: #c8503c;
+      /* 지도 이름표·경로 선 A·B: 카카오 지도는 늘 밝아서 다크 모드에서도 진한 색 그대로 */
+      --mapA: #1d4e89;
+      --mapB: #c8503c;
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -204,8 +207,8 @@
            white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
     .pin::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px;
                   border: 6px solid transparent; border-bottom: 0; }   /* 아래로 뾰족한 꼬리 */
-    .pin.A { background: var(--c1); }  .pin.A::after { border-top-color: var(--c1); }
-    .pin.B { background: var(--c4); }  .pin.B::after { border-top-color: var(--c4); }
+    .pin.A { background: var(--mapA); }  .pin.A::after { border-top-color: var(--mapA); }
+    .pin.B { background: var(--mapB); }  .pin.B::after { border-top-color: var(--mapB); }
     .pin.B.stack { transform: translateY(-36px); }    /* A와 같은 위치면 B 이름표를 A 위로 쌓음 */
 
     /* ── 2-9 직장 위치 ────────────────────────────────── */
@@ -835,7 +838,29 @@ function setMarker(p, b) {
   fitMarkers();
 }
 
-// 표시된 이름표가 모두 보이게 지도를 맞춤 (매물 A·B와 직장)
+// 매물 p 의 통근 경로를 지도에 그림: 타는 구간은 실선, 걷는 구간은 점선. 색은 이름표와 같음
+// 지금 쓰는 경로(pickedRoute)가 이미 그린 것과 같으면 아무것도 안 함: 금액만 고쳐도 지도가 움직이지 않게
+const drawn = { A: null, B: null };                   // 그려 둔 경로 { r: 경로, lines: 카카오 선 객체들 }
+const LINE_STYLE = {                                  // 길이 겹치면 가는 B 가 굵은 A 위에 보임
+  A: { color: '--mapA', weight: 7, z: 1 },
+  B: { color: '--mapB', weight: 4, z: 2 },
+};
+function drawRoute(p) {
+  if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
+  const r = pickedRoute(p);
+  if (drawn[p] && drawn[p].r === r) return;
+  if (drawn[p]) drawn[p].lines.forEach(line => line.setMap(null));   // 예전 경로는 지움
+  drawn[p] = null;
+  if (!r) return;                                     // 찾는 중이거나 경로를 못 받음
+  const style = LINE_STYLE[p], color = getComputedStyle(document.documentElement).getPropertyValue(style.color).trim();
+  drawn[p] = { r, lines: routeLines(r, picked[p], workplace).map(l => new kakao.maps.Polyline({
+    map, path: l.points.map(([lat, lng]) => new kakao.maps.LatLng(lat, lng)),
+    strokeColor: color, strokeWeight: style.weight, strokeOpacity: 0.85, strokeStyle: l.walk ? 'shortdash' : 'solid', zIndex: style.z,
+  })) };
+  fitMarkers();
+}
+
+// 표시된 이름표와 경로 선이 모두 보이게 지도를 맞춤 (매물 A·B와 직장)
 function fitMarkers() {
   const same = coords.A !== null && coords.B !== null
     && coords.A.lat === coords.B.lat && coords.A.lng === coords.B.lng;   // A, B 가 같은 건물
@@ -849,6 +874,10 @@ function fitMarkers() {
   }
   const bounds = new kakao.maps.LatLngBounds();       // 보일 곳을 모두 담는 사각형
   shown.forEach(p => bounds.extend(new kakao.maps.LatLng(coords[p].lat, coords[p].lng)));
+  ['A', 'B'].forEach(p => {                           // 그려 둔 경로도 담음 (건물·직장이 막 바뀌어 곧 지워질 옛 선은 뺌)
+    if (!drawn[p] || drawn[p].r !== pickedRoute(p)) return;
+    drawn[p].r.lines.forEach(l => l.points.forEach(([lat, lng]) => bounds.extend(new kakao.maps.LatLng(lat, lng))));
+  });
   map.setBounds(bounds, 60, 60, 60, 60);              // 네 방향 여백 60px: 이름표가 잘리지 않게
   if (map.getLevel() < 3) map.setLevel(3);            // 너무 가까우면 지나치게 확대되지 않게
 }
@@ -941,10 +970,11 @@ function pickWorkplace(r) {
 const routeOf = { A: null, B: null };
 const ROUTE_FAIL = { fail: '(경로 실패 → 직선 추정)', quota: '(오늘 경로 한도 끝 → 직선 추정)' };
 
-// 매물 p 의 편도 통근(분)과 월 교통비를 지금 건물·직장·통근 수단에 맞게 채움
+// 매물 p 의 편도 통근(분)·월 교통비·지도 선을 지금 건물·직장·통근 수단에 맞게 채움
 function updateCommute(p) {
   fillCommute(p);
   applyFare(p);
+  drawRoute(p);
 }
 
 // 직장과 매물 p 의 건물 위치가 모두 있으면 편도 통근(분)을 채우고 근거를 보여 줌. 하나라도 없으면 입력값 그대로 둠

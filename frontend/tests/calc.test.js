@@ -223,6 +223,23 @@ test('routeNote for each commute mode', () => {
   assert.equal(calc.routeNote('car', { distance: 3306 }, '2027-01-01T08:00'), '3.3km · 1/1(금) 8시 출발 기준 (주차 제외)');
 });
 
+test('routeLines joins home and work with walking lines', () => {
+  const start = { latitude: 37.569, longitude: 126.966 }, end = { latitude: 37.566, longitude: 126.978 };
+  const ride = { walk: false, points: [[37.57, 126.966], [37.566, 126.977]] };          // 집에서 약 111m, 직장까지 약 88m 떨어짐
+  assert.deepEqual(calc.routeLines({ lines: [ride] }, start, end), [
+    { walk: true, points: [[37.569, 126.966], [37.57, 126.966]] },
+    ride,
+    { walk: true, points: [[37.566, 126.977], [37.566, 126.978]] },
+  ]);
+});
+
+test('routeLines: no extra line within 20m, nothing without points', () => {
+  const start = { latitude: 37.569, longitude: 126.966 }, end = { latitude: 37.566, longitude: 126.978 };
+  const near = { walk: true, points: [[37.5691, 126.966], [37.566, 126.978]] };         // 집에서 약 11m
+  assert.deepEqual(calc.routeLines({ lines: [near] }, start, end), [near]);
+  assert.deepEqual(calc.routeLines({ lines: [] }, start, end), []);
+});
+
 test('fareMissingText: which listings lack the car cost', () => {
   assert.equal(calc.fareMissingText([]), '');
   assert.equal(calc.fareMissingText(['B']), '매물 B는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
