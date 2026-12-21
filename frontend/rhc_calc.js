@@ -66,6 +66,16 @@ function routeLabel(r) {
   return [`${r.minutes}분`, r.summary, fareText(r)].filter(Boolean).join(' · ');
 }
 
+// 통근 칸 아래 근거 문구. r 은 서버 /route 의 경로 하나(distance 는 m), departure 는 자가용 출발 시각 '2026-12-22T08:00'
+function routeNote(mode, r, departure) {
+  if (mode === 'transit') return `승차 ${r.ride_minutes}분 + 도보 ${r.walk_minutes}분 (대기 제외)`;
+  const km = `${fmt(r.distance / 1000)}km`;
+  if (mode === 'walk') return `카카오 도보 경로 ${km}`;
+  const [y, m, d, h] = departure.split(/[-T:]/).map(Number);
+  const day = '일월화수목금토'[new Date(y, m - 1, d).getDay()];
+  return `${km} · ${m}/${d}(${day}) ${h}시 출발 기준 (주차 제외)`;
+}
+
 // 월 교통비(만원): 편도 요금(원) × 왕복 2 × 월 근무일, 소수 한 자리 반올림 (1,550원 × 2 × 22일 = 6.8). 요금이 없으면 null
 function monthlyFare(fareWon, days) {
   if (fareWon == null) return null;
@@ -202,6 +212,6 @@ function kindForArea(deals, area, kind) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, monthlyFare,
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea };
 }

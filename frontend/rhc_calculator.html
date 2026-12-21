@@ -431,7 +431,7 @@
       </div>
 
       <p class="note">시간 비용 = 시급 × 시간 가치 × 왕복 통근 × 근무일 · 대출 이자 = 대출 × 금리 ÷ 12 · 예치 이자 손실 = (보증금 − 대출) × 예금리 ÷ 12<br>
-        거래: 국토교통부 실거래가 (갱신은 5% 상한이라 시세보다 낮을 수 있음) · 통근은 대기시간·정기권 할인 제외 · 주소·장소 검색, 대중교통 경로: 카카오맵 오픈 API</p>
+        거래: 국토교통부 실거래가 (갱신은 5% 상한이라 시세보다 낮을 수 있음) · 통근은 대기시간·주차·정기권 할인 제외 · 주소·장소 검색, 대중교통·도보 경로: 카카오맵 오픈 API · 자가용 경로: 카카오모빌리티</p>
     </div>
   </div>
 </main>
@@ -931,10 +931,11 @@ function pickWorkplace(r) {
   updateCommutes();                                   // 새 직장 기준으로 A·B 통근 시간 다시 추정
 }
 
-/* ── 4-10 통근 시간 (대중교통 = 카카오 경로, 자가용·도보 = 직선 추정) ── */
-// 대중교통이면 서버(/route → 카카오)에서 경로를 받아, 고른 경로의 시간으로 편도 통근(분)을 채움. 못 받으면 직선거리로 추정
+/* ── 4-10 통근 시간 (대중교통·도보·자가용 = 카카오 경로, 못 받으면 직선 추정) ── */
+// 서버(/route → 카카오)에서 고른 수단의 경로를 받아 편도 통근(분)을 채움. 못 받으면 직선거리로 추정
 // 경로는 이 화면의 routeOf 에만 두고 저장하지 않음 (카카오 정책: 실시간 호출만). 건물이나 직장이 바뀌면 버리고 새로 받음
-const routeOf = { A: null, B: null };                 // { b: 건물, w: 직장, status: 'loading'|'ok'|'fail'|'quota', routes: [...] }
+// { b: 건물, w: 직장, jobs: { transit·walk·car: { status: 'loading'|'ok'|'fail'|'quota', routes: [...], departure } } }
+const routeOf = { A: null, B: null };
 const ROUTE_FAIL = { fail: '(경로 실패 → 직선 추정)', quota: '(오늘 경로 한도 끝 → 직선 추정)' };
 
 // 매물 p 의 편도 통근(분)과 월 교통비를 지금 건물·직장·통근 수단에 맞게 채움
@@ -947,65 +948,76 @@ function updateCommute(p) {
 // 좌표는 지도(coords)가 아니라 picked·workplace 에서 가져옴: 지도를 못 불러와도 동작
 function fillCommute(p) {
   const b = picked[p], est = $('est' + p), auto = $('tm' + p).value === 'auto';
-  $('rtRow' + p).hidden = true;                       // 경로 고르기 칸은 경로를 받았을 때만 보임
+  $('rtRow' + p).hidden = true;                       // 경로 고르기 칸은 대중교통 경로를 받았을 때만 보임
   if (!workplace || !b || b.latitude == null || b.longitude == null) { est.textContent = ''; return; }
   const mode = $('cm' + p).value;                     // 매물마다 고른 통근 수단 (transit·car·walk)
-  const job = currentRoutes(p);
-  if (mode === 'transit') {
-    if (!job) { loadRoutes(p); return; }              // 이 건물·직장의 경로가 아직 없으면 받기
-    if (job.status === 'loading') { est.textContent = '대중교통 경로 찾는 중…'; return; }   // 숫자는 그대로 둠
-    if (job.status === 'ok') {
-      const r = job.routes[$('rt' + p).selectedIndex] || job.routes[0];
-      $('rtRow' + p).hidden = false;
-      if (!auto) { est.textContent = `직접 입력 중 · 고른 경로는 ${r.minutes}분`; return; }
-      $('t' + p).value = r.minutes;
-      est.textContent = `승차 ${r.ride_minutes}분 + 도보 ${r.walk_minutes}분 (대기 제외)`;
+  const label = COMMUTE_MODES[mode].label;
+  const job = currentJob(p);
+  if (!job) { loadRoutes(p); return; }                // 이 건물·직장·수단의 경로가 아직 없으면 받기
+  if (job.status === 'loading') { est.textContent = `${label} 경로 찾는 중…`; return; }   // 숫자는 그대로 둠
+  const r = pickedRoute(p);
+  if (r) {
+    $('rtRow' + p).hidden = mode !== 'transit';
+    if (!auto) {
+      est.textContent = `직접 입력 중 · ${mode === 'transit' ? '고른' : '카카오'} 경로는 ${r.minutes}분`;
       return;
     }
+    $('t' + p).value = r.minutes;
+    est.textContent = routeNote(mode, r, job.departure);
+    return;
   }
-  // 자가용·도보, 또는 대중교통 경로를 못 받음 → 직선거리로 추정
+  // 경로를 못 받음 → 직선거리로 추정
   const km = distanceKm(b.latitude, b.longitude, workplace.latitude, workplace.longitude);
   const min = estimateCommute(km, mode);
-  const why = mode === 'transit' ? ROUTE_FAIL[job.status] : '(추정)';
+  const why = ROUTE_FAIL[job.status];
   if (!auto) {                                        // 직접 입력이면 값은 그대로 두고 추정치만 알려 줌
-    est.textContent = `직접 입력 중 · ${COMMUTE_MODES[mode].label} 추정은 약 ${min}분` + (mode === 'transit' ? ` ${why}` : '');
+    est.textContent = `직접 입력 중 · ${label} 추정은 약 ${min}분 ${why}`;
     return;
   }
   $('t' + p).value = min;
-  est.textContent = `${COMMUTE_MODES[mode].label} · 직선 ${fmt(km)}km → 약 ${min}분 ${why}`;
+  est.textContent = `${label} · 직선 ${fmt(km)}km → 약 ${min}분 ${why}`;
 }
 
-// 지금 건물·직장의 대중교통 경로 결과 (다른 건물·직장 것이거나 아직 없으면 null)
-function currentRoutes(p) {
-  const job = routeOf[p];
-  return job && job.b === picked[p] && job.w === workplace ? job : null;
+// 지금 건물·직장·통근 수단의 경로 결과 (다른 건물·직장 것이거나 아직 없으면 null)
+function currentJob(p) {
+  const kept = routeOf[p];
+  if (!kept || kept.b !== picked[p] || kept.w !== workplace) return null;
+  return kept.jobs[$('cm' + p).value] || null;
+}
+
+// 지금 쓰는 경로 하나: 대중교통은 경로 칸에서 고른 것, 도보·자가용은 하나뿐. 아직 없거나 못 받았으면 null
+function pickedRoute(p) {
+  const job = currentJob(p);
+  if (!job || job.status !== 'ok') return null;
+  return $('cm' + p).value === 'transit' ? job.routes[$('rt' + p).selectedIndex] || job.routes[0] : job.routes[0];
 }
 
 // 매물 p 의 월 교통비: '자동'이면 고른 대중교통 경로의 요금 × 2 × 월 근무일로 채움
 // 요금을 못 얻으면(경로 실패·요금 없음·자가용·도보) 빈칸으로 두고 직접 넣게 함. '직접 입력'이면 언제나 그대로
 function applyFare(p) {
-  const b = picked[p], note = $('fe' + p);
-  note.textContent = '';
+  const b = picked[p], note = $('fe' + p), r = pickedRoute(p);
+  const toll = r && r.toll != null ? `통행료 편도 ${r.toll.toLocaleString('ko-KR')}원` : '';   // 자가용만 있음. 직접 넣을 때도 보고 넣게 계속 보여 줌
+  note.textContent = toll;
   if ($('fm' + p).value === 'manual') return;
   if (!workplace || !b || b.latitude == null || b.longitude == null) return;   // 위치가 아직 없으면 처음 값 그대로
-  const job = $('cm' + p).value === 'transit' ? currentRoutes(p) : null;
+  const job = currentJob(p);
   if (job && job.status === 'loading') return;        // 경로를 기다리는 중: 그대로 둠
-  const r = job && job.status === 'ok' ? job.routes[$('rt' + p).selectedIndex] || job.routes[0] : null;
   const days = num('days'), fare = r ? monthlyFare(r.fare, days) : null;
   if (fare === null) {
     $('f' + p).value = '';                            // 빈칸은 계산에서 0원
-    note.textContent = '교통비는 직접 넣어 주세요';
+    note.textContent = (toll ? toll + ' · ' : '') + '교통비는 직접 넣어 주세요';
     return;
   }
   $('f' + p).value = fare;
   note.textContent = `편도 ${r.fare.toLocaleString('ko-KR')}원${r.fare_max == null ? '' : '(최소 요금)'} × 2 × ${days}일`;
 }
 
-// 매물 p 의 건물 → 직장 대중교통 경로를 서버에서 받음. 좌표는 주소창이 아니라 본문(POST)으로 보냄 (서버 기록에 남지 않게)
+// 매물 p 의 건물 → 직장 경로를 지금 통근 수단으로 서버에서 받음. 좌표는 주소창이 아니라 본문(POST)으로 보냄 (서버 기록에 남지 않게)
 async function loadRoutes(p) {
-  const b = picked[p], w = workplace;
-  const job = { b, w, status: 'loading', routes: [] };
-  routeOf[p] = job;
+  const b = picked[p], w = workplace, mode = $('cm' + p).value;
+  if (!routeOf[p] || routeOf[p].b !== b || routeOf[p].w !== w) routeOf[p] = { b, w, jobs: {} };   // 건물·직장이 바뀌었으면 옛 경로는 모두 버림
+  const kept = routeOf[p];
+  const job = kept.jobs[mode] = { status: 'loading', routes: [], departure: null };
   updateCommute(p);                                   // '경로 찾는 중…' 표시
   try {
     const res = await fetch(`${API_BASE}/route`, {
@@ -1014,24 +1026,27 @@ async function loadRoutes(p) {
       body: JSON.stringify({
         start: { latitude: b.latitude, longitude: b.longitude },
         end: { latitude: w.latitude, longitude: w.longitude },
+        mode,
       }),
     });
     if (res.status === 429) job.status = 'quota';     // 카카오 하루 한도를 다 씀
     else if (!res.ok) throw new Error('HTTP ' + res.status);
     else {
-      job.routes = (await res.json()).routes;
+      const data = await res.json();
+      job.routes = data.routes;
+      job.departure = data.departure;                 // 자가용만 있음 (다음 평일 아침 8시)
       job.status = 'ok';
     }
   } catch (err) {
     console.error('[RHC] /route 요청 실패', err);
     job.status = 'fail';
   }
-  if (routeOf[p] !== job) return;                     // 그 사이 건물이나 직장이 바뀌었으면 옛 결과는 버림
-  if (job.status === 'ok') {                          // 경로 고르기 칸 채우기 (0번 = 가장 빠른 경로가 선택됨)
+  if (routeOf[p] !== kept) return;                    // 그 사이 건물이나 직장이 바뀌었으면 옛 결과는 버림
+  if (mode === 'transit' && job.status === 'ok') {    // 경로 고르기 칸 채우기 (0번 = 가장 빠른 경로가 선택됨)
     $('rt' + p).replaceChildren(...job.routes.map((r, i) => new Option(routeLabel(r), i)));
     $('rt' + p).selectedIndex = 0;
   }
-  updateCommute(p);
+  updateCommute(p);                                   // 그 사이 수단을 바꿨어도 지금 고른 수단으로 채워짐
   render();
 }
 

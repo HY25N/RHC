@@ -216,6 +216,13 @@ test('routeLabel with and without fare', () => {
   assert.equal(calc.routeLabel({ minutes: 5, summary: '걷기', fare: null, fare_max: null }), '5분 · 걷기');
 });
 
+test('routeNote for each commute mode', () => {
+  assert.equal(calc.routeNote('transit', { ride_minutes: 20, walk_minutes: 13, distance: 9000 }), '승차 20분 + 도보 13분 (대기 제외)');
+  assert.equal(calc.routeNote('walk', { distance: 1928 }), '카카오 도보 경로 1.9km');
+  assert.equal(calc.routeNote('car', { distance: 12345 }, '2026-12-22T08:00'), '12.3km · 12/22(화) 8시 출발 기준 (주차 제외)');
+  assert.equal(calc.routeNote('car', { distance: 3306 }, '2027-01-01T08:00'), '3.3km · 1/1(금) 8시 출발 기준 (주차 제외)');
+});
+
 test('monthlyFare: one-way fare x 2 x days, in 10,000 won, 1 decimal', () => {
   assert.equal(calc.monthlyFare(1550, 22), 6.8);
   assert.equal(calc.monthlyFare(1500, 21), 6.3);
