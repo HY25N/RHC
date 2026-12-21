@@ -18,6 +18,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>RHC · 실질 주거비 계산기</title>
+  <!-- 탭 아이콘(집 모양): 파일을 따로 두지 않고 여기에 넣음. %23 은 # -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4e89'/%3E%3Cpath d='M16 6 26 15h-3v10H9V15H6z' fill='%23fff'/%3E%3Cpath d='M14 18h4v7h-4z' fill='%231d4e89'/%3E%3C/svg%3E">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
   <!-- 카카오맵 SDK: 공식 가이드의 로드 방식 그대로 사용 (SDK 내부 파일·타일 주소를 직접 쓰지 말 것). appkey 는 JavaScript 키 -->
   <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=206d050fccf6464679c2d2bfec7fec03"></script>
@@ -212,7 +214,7 @@
     .kind { width: 120px; padding: 7px 9px; border: 1px solid var(--c1); border-radius: 6px; background: var(--bg);
             color: var(--c1); font: inherit; font-weight: 700; cursor: pointer; }   /* 신규/갱신 바꾸기 버튼 */
     .kind:disabled { opacity: .5; cursor: default; }
-    .deals select[id^="area"] { width: 230px; min-width: 0; }   /* '85㎡ · 25.7평 (신규 8 · 갱신 4)' 가 잘리지 않게 */
+    .deals select[id^="area"] { flex: 1 1 auto; width: auto; min-width: 0; font-size: 13px; padding: 8px 4px; }   /* '135㎡ · 40.8평 (신규 123 · 갱신 123)' 까지 잘리지 않게 남은 너비를 다 씀 */
 
     /* ── 2-8 지도 ─────────────────────────────────────── */
     .mapbox { flex: 1; min-height: 300px; border: 1px solid var(--line); border-radius: 6px; }   /* 남은 높이를 다 씀 */
@@ -910,6 +912,7 @@ function fitMarkers() {
   if (pins.B) pins.B.classList.toggle('stack', same);
   const shown = ['A', 'B', 'W'].filter(p => coords[p]);                  // 지도에 보일 곳
   if (shown.length === 0) return;
+  $('mapMsg').hidden = true;                          // '건물·직장을 고르면…' 안내는 하나라도 보이면 필요 없음
   mapMoved = false;
   const c = coords[shown[0]];
   if (shown.every(p => coords[p].lat === c.lat && coords[p].lng === c.lng)) {   // 한 곳뿐이거나 모두 같은 곳이면 이동만

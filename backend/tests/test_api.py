@@ -131,6 +131,7 @@ def test_html_desktop_layout():
     for id_ in ("inc", "work", "dA", "dB"):
         assert inputs < html.index(f'id="{id_}"'), id_
     assert "grid-template: subgrid" in html and "'--row'" in html       # 매물 A·B 의 같은 칸은 같은 높이에
+    assert 'rel="icon" href="data:image/svg+xml,' in html                # 탭 아이콘 (따로 요청하지 않게 파일 안에)
     assert "new ResizeObserver" in html                                 # 지도 칸 크기가 바뀌면 지도가 다시 잼
 
 
