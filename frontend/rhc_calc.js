@@ -66,6 +66,31 @@ function routeLabel(r) {
   return [`${r.minutes}분`, r.summary, fareText(r)].filter(Boolean).join(' · ');
 }
 
+// 통근 칸 아래 근거 문구. r 은 서버 /route 의 경로 하나(distance 는 m), departure 는 자가용 출발 시각 '2026-12-22T08:00'
+function routeNote(mode, r, departure) {
+  if (mode === 'transit') return `승차 ${r.ride_minutes}분 + 도보 ${r.walk_minutes}분 (대기 제외)`;
+  const km = `${fmt(r.distance / 1000)}km`;
+  if (mode === 'walk') return `카카오 도보 경로 ${km}`;
+  const [y, m, d, h] = departure.split(/[-T:]/).map(Number);
+  const day = '일월화수목금토'[new Date(y, m - 1, d).getDay()];
+  return `${km} · ${m}/${d}(${day}) ${h}시 출발 기준 (주차 제외)`;
+}
+
+// 대중교통 경로에서 좌표가 빠진 걷는 구간 [[출발, 도착], …]: 집 → 첫 정류장, 마지막 정류장 → 직장 (30m 안이면 뺌)
+// 카카오 대중교통 응답에는 이 구간의 길이 없어서, 화면이 도보 경로로 따로 받아 그림. 좌표는 { latitude, longitude }
+function walkGaps(r, start, end) {
+  if (r.lines.length === 0) return [];
+  const spot = ([latitude, longitude]) => ({ latitude, longitude });
+  const first = spot(r.lines[0].points[0]), last = spot(r.lines[r.lines.length - 1].points.slice(-1)[0]);
+  const from = { latitude: start.latitude, longitude: start.longitude }, to = { latitude: end.latitude, longitude: end.longitude };
+  return [[from, first], [last, to]].filter(([a, b]) => distanceKm(a.latitude, a.longitude, b.latitude, b.longitude) > 0.03);
+}
+
+// 자가용인데 교통비가 빈칸인 매물 안내: 0원으로 계산돼 실제보다 싸게 보이는 것을 알려 줌. list 는 ['A'], ['A', 'B'] 처럼
+function fareMissingText(list) {
+  return list.length ? `매물 ${list.join('·')}는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)` : '';
+}
+
 // 월 교통비(만원): 편도 요금(원) × 왕복 2 × 월 근무일, 소수 한 자리 반올림 (1,550원 × 2 × 22일 = 6.8). 요금이 없으면 null
 function monthlyFare(fareWon, days) {
   if (fareWon == null) return null;
@@ -202,6 +227,6 @@ function kindForArea(deals, area, kind) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, monthlyFare,
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea };
 }
