@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 import api
 import database
+import kakao_geocoder
 import molit_parser
 from helpers import BACKEND, deal
 
@@ -120,6 +121,13 @@ def test_html_calls_location():
     # 건물을 고르면 화면이 /location 으로 위치를 받아 옴 (검색 결과의 좌표는 쓰지 않음)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     assert "/location?" in html
+
+
+def test_html_finds_address():
+    # 건물 검색칸에서 집 주소로 위치 찾기. 화면의 후보 최대 개수는 서버와 같아야 함
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "/address?" in html and "이 주소로 위치만 찾기" in html
+    assert f"const MAX_ADDRESSES = {kakao_geocoder.HOME_RESULTS};" in html
 
 
 def test_html_desktop_layout():
