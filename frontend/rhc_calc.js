@@ -225,8 +225,21 @@ function kindForArea(deals, area, kind) {
   return kind;
 }
 
+/* ── 건물 이름과 계약 시기 표시 ── */
+// 화면에 보일 건물 이름. 국토부 이름이 지번뿐이거나 '.' 이면 '화곡동 70-2' 처럼 동 + 지번 (빌라의 약 18%)
+function buildingLabel(b) {
+  const onlyJibun = /^[\s().\-\d]*$|^\(?산\s*\d+(-\d+)?\)?$/.test(b.building_name);
+  return onlyJibun ? `${b.dong} ${b.jibun}`.trim() : b.building_name;
+}
+
+// 계약한 달이 오늘부터 몇 개월 전인지 (날짜는 안 보고 달만 셈)
+function monthsAgoText(year, month, today = new Date()) {
+  const months = (today.getFullYear() - year) * 12 + today.getMonth() + 1 - month;
+  return months > 0 ? `${months}개월 전` : '이번 달';
+}
+
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
   module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
-    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea };
+    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea, buildingLabel, monthsAgoText };
 }

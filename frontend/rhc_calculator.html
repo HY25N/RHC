@@ -678,7 +678,7 @@ function setupSearch(p) {
     rows.forEach(b => {
       const li = document.createElement('li');
       li.tabIndex = 0;
-      li.textContent = b.building_name;               // textContent 사용: 건물명에 특수문자가 있어도 안전
+      li.textContent = buildingLabel(b);              // textContent 사용: 건물명에 특수문자가 있어도 안전
       const small = document.createElement('small');
       small.textContent = `${b.house_type} · ${placeOf(b)} · 거래 ${b.deal_count}건`;
       li.append(small);
@@ -692,11 +692,11 @@ function setupSearch(p) {
   function choose(b) {
     b.latitude = b.longitude = null;                  // 위치는 고를 때마다 /location 에서 새로 받음 (검색 결과에 실린 좌표는 쓰지 않음)
     picked[p] = b;
-    $('n' + p).value = b.building_name;
+    $('n' + p).value = buildingLabel(b);
     box.value = '';
     list.hidden = true;
     list.replaceChildren();
-    status.textContent = `${b.building_name} · 거래 불러오는 중…`;
+    status.textContent = `${buildingLabel(b)} · 거래 불러오는 중…`;
     setMarker(p, b);                                  // 예전 이름표를 지움 (새 이름표는 위치가 오면)
     updateCommute(p);                                 // 위치가 아직 없으니 예전 추정 문구도 지움
     render();
@@ -744,7 +744,7 @@ const SORTS = {                                         // 정렬 규칙 (값이
 // 건물을 고르면 거래를 불러와 면적 목록을 만들고, 최신 거래의 면적을 먼저 보여줌
 async function fillFromDeals(p, b) {
   const status = $('s' + p);
-  const where = `${b.building_name} (${placeOf(b)})`;
+  const where = `${buildingLabel(b)} (${placeOf(b)})`;
   $('deals' + p).hidden = true;
   const params = new URLSearchParams({
     region_code: b.region_code, house_type: b.house_type, dong: b.dong, jibun: b.jibun, building_name: b.building_name,
@@ -811,7 +811,7 @@ function applyDeal(p, d, note = '') {
   syncLoan({ target: $('d' + p) });                   // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
   render();
   $('s' + p).textContent =
-    `${placeOf(picked[p])} · ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.contract_type || d.deal_type} 계약으로 채움`
+    `${placeOf(picked[p])} · ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.contract_type || d.deal_type} 계약 (${monthsAgoText(d.deal_year, d.deal_month)})`
     + (note ? ` · ${note}` : '');                    // 건물명은 '이름' 칸에 있으므로 위치만
 }
 
@@ -863,7 +863,7 @@ function setMarker(p, b) {
   if (b.latitude != null && b.longitude != null) {    // 좌표가 없는 건물은 표시하지 않음
     const label = document.createElement('div');
     label.className = 'pin ' + p;
-    label.textContent = `${p} · ${b.building_name}`;  // textContent 사용: 건물명에 특수문자가 있어도 안전
+    label.textContent = `${p} · ${buildingLabel(b)}`; // textContent 사용: 건물명에 특수문자가 있어도 안전
     coords[p] = { lat: b.latitude, lng: b.longitude };
     pins[p] = label;
     markers[p] = new kakao.maps.CustomOverlay({

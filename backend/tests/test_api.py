@@ -312,6 +312,14 @@ def test_html_has_house_type_select():
     assert "`${b.house_type} · ${placeOf(b)}" in html    # 검색 결과에 집 종류를 보여 줌
 
 
+def test_html_uses_label_and_months_ago():
+    # 화면에 보이는 건물 이름은 모두 buildingLabel 을 거치고(이름이 지번뿐이면 '화곡동 70-2'), 채운 계약이 몇 개월 전인지 늘 보여 줌
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert html.count("buildingLabel(b)") == 5            # 검색 목록, 이름 칸, 불러오는 중, 선택 안내, 지도 이름표
+    assert html.count("b.building_name") == 2             # 서버로 보내는 값(/location, /deals)만 원래 이름
+    assert "monthsAgoText(d.deal_year, d.deal_month)" in html
+
+
 def test_html_sends_house_type_to_deals():
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     fill = html[html.index("async function fillFromDeals"):html.index("${API_BASE}/deals?")]
