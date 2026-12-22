@@ -1,4 +1,4 @@
-# main.py 시험: 명령어(구 이름, --full)에 따른 수집 범위, 오래된 거래 정리, 시험 DB만 쓰는지
+# main.py 시험: 명령어(구 이름, --full)에 따른 수집 범위, 세 집 종류 수집, 오래된 거래 정리, 시험 DB만 쓰는지
 # 국토부(fetch_real_estate_data)는 가짜로 바꾸고, 카카오는 부르면 기록만 함 (수집은 카카오를 부르지 않아야 함)
 
 import runpy
@@ -15,13 +15,13 @@ from helpers import BACKEND, deal, q
 
 def run_main(monkeypatch, tmp_path, argv, deals=()):
     """main.py를 명령어로 실행한 것처럼 돌림. DB는 tmp_path/test.db
-    돌려주는 값: (국토부에 요청한 (달, 구) 목록, 카카오에 요청한 목록, 시험 DB 경로)"""
+    돌려주는 값: (국토부에 요청한 (달, 구, 집 종류) 목록, 카카오에 요청한 목록, 시험 DB 경로)"""
     db = tmp_path / "test.db"
     monkeypatch.setattr(database, "DB_PATH", db)            # main.py가 다시 실행되며 이 경로를 가져감
     monkeypatch.chdir(tmp_path)
     calls, kakao_calls = [], []
     monkeypatch.setattr(molit_parser, "fetch_real_estate_data",
-                        lambda ymd, code: calls.append((ymd, code)) or list(deals))
+                        lambda ymd, code, house_type: calls.append((ymd, code, house_type)) or list(deals))
     monkeypatch.setattr(kakao_geocoder, "_kakao_documents",
                         lambda kind, params: kakao_calls.append((kind, params)) or [])
     monkeypatch.setattr(sys, "argv", ["main.py", *argv])
@@ -31,31 +31,56 @@ def run_main(monkeypatch, tmp_path, argv, deals=()):
 
 def test_default_is_3_months_all_gu(monkeypatch, tmp_path, capsys):
     calls, _, _ = run_main(monkeypatch, tmp_path, [])
-    assert sorted({m for m, _ in calls}) == molit_parser.recent_months(3)
-    assert len({c for _, c in calls}) == 25
+    assert sorted({m for m, _, _ in calls}) == molit_parser.recent_months(3)
+    assert len({c for _, c, _ in calls}) == 25
     assert "(3개월)" in capsys.readouterr().out
 
 
 def test_full_is_12_months(monkeypatch, tmp_path, capsys):
     calls, _, _ = run_main(monkeypatch, tmp_path, ["--full"])
-    months = sorted({m for m, _ in calls})
+    months = sorted({m for m, _, _ in calls})
     assert months == molit_parser.recent_months(12)
     assert len(months) == 12
-    assert len({c for _, c in calls}) == 25
+    assert len({c for _, c, _ in calls}) == 25
     assert "(12개월)" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("argv", [["강남구", "--full"], ["--full", "강남구"]], ids=["gu_first", "full_first"])
 def test_gu_with_full_any_order(monkeypatch, tmp_path, argv):
     calls, _, _ = run_main(monkeypatch, tmp_path, argv)
-    assert {c for _, c in calls} == {"11680"}
-    assert len(calls) == 12
+    assert {c for _, c, _ in calls} == {"11680"}
+    assert len(calls) == 12 * 3                                         # 12개월 × 집 종류 3개
 
 
 def test_gu_only_is_3_months(monkeypatch, tmp_path):
     calls, _, _ = run_main(monkeypatch, tmp_path, ["강남구", "마포구"])
-    assert {c for _, c in calls} == {"11680", "11440"}
-    assert len(calls) == 6
+    assert {c for _, c, _ in calls} == {"11680", "11440"}
+    assert len(calls) == 2 * 3 * 3                                      # 구 2개 × 3개월 × 집 종류 3개
+
+
+def test_collects_every_house_type(monkeypatch, tmp_path, capsys):
+    calls, _, _ = run_main(monkeypatch, tmp_path, ["종로구"])
+    months = molit_parser.recent_months(3)
+    for house_type in ("아파트", "오피스텔", "연립다세대"):
+        assert [m for m, _, h in calls if h == house_type] == months
+    out = capsys.readouterr().out
+    assert f"  오피스텔 {months[0]}: 0건" in out                        # 어느 집 종류인지 화면에 보임
+
+
+def test_limit_stops_all_house_types(monkeypatch, tmp_path, capsys):
+    # 한도 초과면 다음 달·다음 집 종류·다음 구로 넘어가지 않음
+    db, calls = tmp_path / "test.db", []
+
+    def limited(ymd, code, house_type):
+        calls.append((ymd, code, house_type))
+        raise molit_parser.DailyLimitError("HTTP 429")
+
+    monkeypatch.setattr(database, "DB_PATH", db)
+    monkeypatch.setattr(molit_parser, "fetch_real_estate_data", limited)
+    monkeypatch.setattr(sys, "argv", ["main.py", "종로구", "중구"])
+    runpy.run_path(str(BACKEND / "main.py"), run_name="__main__")
+    assert len(calls) == 1
+    assert "=== 중단 (멈춘 구: 종로구)" in capsys.readouterr().out
 
 
 def test_typo_option_stops(monkeypatch, tmp_path, capsys):

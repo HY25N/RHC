@@ -1,6 +1,11 @@
-# molit_parser.py 시험: 국토부 응답(XML)에서 거래 칸 읽기 (인터넷 안 씀, 가짜 XML)
+# molit_parser.py 시험: 국토부 응답(XML)에서 거래 칸 읽기, 집 종류마다 다른 API, 429면 기다렸다 다시 (인터넷 안 씀, 가짜 XML)
 
-from molit_parser import parse_real_estate_xml
+from types import SimpleNamespace
+
+import pytest
+
+import molit_parser
+from molit_parser import DailyLimitError, fetch_real_estate_data, parse_real_estate_xml
 
 
 def xml(*items):
@@ -33,3 +38,55 @@ def test_parse_existing_fields_unchanged():
     assert d["monthly_rent"] == 120 and d["deal_type"] == "월세"
     assert parse_real_estate_xml(xml(item()))[0]["deal_type"] == "전세"
     assert (d["building_name"], d["dong"], d["jibun"], d["floor"]) == ("경희궁자이(2단지)", "홍파동", "199", "12")
+
+
+# ---------- 집 종류 (아파트·오피스텔·연립다세대) ----------
+
+@pytest.mark.parametrize("house_type, tag", [("아파트", "aptNm"), ("오피스텔", "offiNm"), ("연립다세대", "mhouseNm")])
+def test_parse_name_tag_by_house_type(house_type, tag):
+    # 건물 이름이 든 칸만 다르고 나머지 칸은 같음
+    [d] = parse_real_estate_xml(xml(item(**{"aptNm": None, tag: "현대빌라"})), house_type)
+    assert (d["building_name"], d["house_type"]) == ("현대빌라", house_type)
+    assert (d["dong"], d["jibun"], d["deposit"]) == ("홍파동", "199", 80000)
+
+
+class FakeResponse:
+    def __init__(self, status_code=200, text=""):
+        self.status_code, self.text = status_code, text
+
+
+@pytest.fixture
+def molit(monkeypatch):
+    """가짜 국토부. answers 에 넣은 응답을 차례로 돌려주고, 부른 주소(urls)와 기다린 시간(waits)을 적어 둠"""
+    fake = SimpleNamespace(answers=[], urls=[], waits=[])
+    monkeypatch.setenv("MOLIT_API_KEY", "TESTKEY")
+    monkeypatch.setattr(molit_parser.requests, "get", lambda url, timeout: fake.urls.append(url) or fake.answers.pop(0))
+    monkeypatch.setattr(molit_parser.time, "sleep", fake.waits.append)
+    return fake
+
+
+@pytest.mark.parametrize("house_type, api, tag", [
+    ("아파트", "RTMSDataSvcAptRent", "aptNm"),
+    ("오피스텔", "RTMSDataSvcOffiRent", "offiNm"),
+    ("연립다세대", "RTMSDataSvcRHRent", "mhouseNm"),
+])
+def test_fetch_calls_api_of_house_type(molit, house_type, api, tag):
+    molit.answers = [FakeResponse(text=xml(item(**{"aptNm": None, tag: "현대빌라"})))]
+    [d] = fetch_real_estate_data("202612", "11500", house_type)
+    assert f"/1613000/{api}/get{api}?" in molit.urls[0]
+    assert "LAWD_CD=11500" in molit.urls[0] and "DEAL_YMD=202612" in molit.urls[0]
+    assert (d["building_name"], d["house_type"]) == ("현대빌라", house_type)
+
+
+def test_429_waits_and_tries_again(molit, capsys):
+    molit.answers = [FakeResponse(429), FakeResponse(429), FakeResponse(text=xml(item()))]
+    assert len(fetch_real_estate_data("202612", "11110")) == 1              # 그 달을 건너뛰지 않음
+    assert molit.waits == [10, 30]
+    assert "TESTKEY" not in capsys.readouterr().out
+
+
+def test_429_again_and_again_stops_collection(molit):
+    molit.answers = [FakeResponse(429)] * 4
+    with pytest.raises(DailyLimitError):                                    # main.py가 받아서 수집을 멈춤
+        fetch_real_estate_data("202612", "11110")
+    assert molit.waits == [10, 30, 60]
