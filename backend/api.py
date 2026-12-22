@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from database import DB_PATH
 from kakao_geocoder import KakaoRequestError, find_building_location, find_workplace
 from kakao_route import KakaoQuotaError, find_car_routes, find_transit_routes, find_walk_routes, next_workday_8am
-from regions import SEOUL_GU, gu_name
+from regions import SEOUL_GU, gu_code, gu_name
 
 app = FastAPI(title="RHC API")
 
@@ -35,6 +35,9 @@ FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calcu
 CALC_FILE = FRONTEND_FILE.parent / "rhc_calc.js"     # 화면이 불러 쓰는 계산 함수 파일
 # 화면 파일은 브라우저가 저장해 둔 것을 쓰기 전에 매번 서버에 바뀌었는지 물어보게 함 (배포 직후 옛 화면이 보이지 않게)
 NO_CACHE = {"Cache-Control": "no-cache"}
+
+# 집 종류 (molit_parser.HOUSE_TYPES 와 같아야 함). 다른 글자가 오면 422
+HouseType = Literal["아파트", "오피스텔", "연립다세대"]
 
 
 def get_connection():
@@ -76,26 +79,50 @@ def regions():
     return [{"code": code, "name": name} for code, name in SEOUL_GU.items()]
 
 
+def word_condition(word):
+    """검색어 낱말 하나의 조건: 이름이나 동에 들어 있거나, 지번이 그 글자로 시작하거나, 구 이름과 같음. (SQL, 값 목록)"""
+    pattern = like_pattern(word)
+    sql = ("(building_name LIKE ? ESCAPE '!' OR dong LIKE ? ESCAPE '!' "
+           "OR jibun LIKE ? ESCAPE '!' OR region_code = ?)")
+    return sql, [pattern, pattern, pattern[1:], gu_code(word)]    # pattern[1:] = 앞의 % 를 뺀 것 → '글자로 시작'
+
+
 @app.get("/buildings")
 def search_buildings(
-    q: str = Query(..., min_length=1, description="건물명 검색어"),
+    q: str = Query(..., min_length=1, max_length=100, description="건물명·동·지번 (예: 현대빌라, 화곡동 70-2)"),
     region_code: str | None = Query(None, description="구 코드 (예: 11680). 비우면 서울 전체"),
+    house_type: HouseType | None = Query(None, description="집 종류. 비우면 전체"),
 ):
-    """건물명에 검색어가 포함된 건물 목록 (건물 단위로 묶어서 반환). region_code를 주면 그 구만"""
-    where = "building_name LIKE ? ESCAPE '!'"
-    params = [like_pattern(q)]
+    """
+    건물 목록 (건물 단위로 묶어서 반환). 검색어를 띄어쓰기로 나눠 모든 낱말이 이름·동·지번 중 어딘가에 맞는 건물을 찾음
+    순서: 지번이 딱 맞는 건물 → 이름에 맞는 낱말이 많은 건물 → 이름순
+    """
+    words = q.split()
+    if not words:                  # 빈칸만 보낸 경우
+        return []
+    where, params = [], []
+    for word in words:
+        sql, values = word_condition(word)
+        where.append(sql)
+        params += values
     if region_code:
-        where += " AND region_code = ?"
+        where.append("region_code = ?")
         params.append(region_code)
+    if house_type:
+        where.append("house_type = ?")
+        params.append(house_type)
+    marks = ", ".join("?" * len(words))
+    name_hits = " + ".join(["(building_name LIKE ? ESCAPE '!')"] * len(words))    # 맞으면 1, 아니면 0 을 더함
     sql = f"""
-        SELECT region_code, dong, jibun, building_name,
+        SELECT region_code, house_type, dong, jibun, building_name,
                COUNT(*)       AS deal_count
         FROM real_estate_deals
-        WHERE {where}
-        GROUP BY region_code, dong, jibun, building_name
-        ORDER BY building_name, dong
+        WHERE {" AND ".join(where)}
+        GROUP BY region_code, house_type, dong, jibun, building_name
+        ORDER BY jibun IN ({marks}) DESC, {name_hits} DESC, building_name, dong
         LIMIT 50
     """
+    params += words + [like_pattern(w) for w in words]
     conn = get_connection()
     try:
         rows = conn.execute(sql, params).fetchall()
@@ -107,6 +134,7 @@ def search_buildings(
 @app.get("/deals")
 def building_deals(
     region_code: str = Query(..., description="시군구 코드 (예: 11110)"),
+    house_type: HouseType = Query(..., description="집 종류 (지번과 이름이 같아도 종류가 다르면 다른 집)"),
     dong: str = Query(..., description="동 이름"),
     jibun: str = Query(..., description="지번"),
     building_name: str = Query(..., description="건물명"),
@@ -116,13 +144,13 @@ def building_deals(
         SELECT deal_type, deposit, monthly_rent, exclusive_area, floor,
                deal_year, deal_month, deal_day, contract_type
         FROM real_estate_deals
-        WHERE region_code = ? AND dong = ? AND jibun = ? AND building_name = ?
+        WHERE region_code = ? AND house_type = ? AND dong = ? AND jibun = ? AND building_name = ?
         ORDER BY deal_year DESC, deal_month DESC, deal_day DESC
         LIMIT 2000
     """
     conn = get_connection()
     try:
-        rows = conn.execute(sql, (region_code, dong, jibun, building_name)).fetchall()
+        rows = conn.execute(sql, (region_code, house_type, dong, jibun, building_name)).fetchall()
     finally:
         conn.close()
     return [dict(r) for r in rows]
