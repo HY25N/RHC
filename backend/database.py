@@ -32,6 +32,12 @@ CREATE TABLE {table} (
 )
 """
 
+# 건물 검색(/buildings)을 빠르게 하는 색인: 거래 전체 대신 건물을 가리는 칸만 훑게 함 (구조 버전은 그대로)
+CREATE_INDEX_SQL = """
+CREATE INDEX IF NOT EXISTS idx_buildings
+ON real_estate_deals(region_code, house_type, dong, jibun, building_name)
+"""
+
 # 버전 1 표 (좌표 칸 있음). 버전 0 → 1 변환에만 씀 — 고치지 말 것
 CREATE_DEALS_V1_SQL = """
 CREATE TABLE {table} (
@@ -105,6 +111,8 @@ def init_db(db_path=DB_PATH):
             migrate_to_v3(conn)
         elif version == 2:                      # 계약 구분 칸이 없는 DB → 3
             migrate_to_v3(conn)
+
+        conn.execute(CREATE_INDEX_SQL)          # 색인이 이미 있으면 아무 일도 안 함
     finally:
         conn.close()
 

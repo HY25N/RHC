@@ -1,4 +1,4 @@
-# database.py 시험: 새 DB 만들기, 거래 저장(다시 수집하면 계약 구분 채움), 옛 구조 → 새 구조(버전 0 → 1 → 2 → 3) 옮기기, 오래된 거래 정리, DB 경로
+# database.py 시험: 새 DB 만들기, 거래 저장(다시 수집하면 계약 구분 채움), 옛 구조 → 새 구조(버전 0 → 1 → 2 → 3) 옮기기, 오래된 거래 정리, DB 경로, 건물 검색용 색인
 
 import inspect
 import os
@@ -11,7 +11,7 @@ import pytest
 
 import api
 import database
-from helpers import BACKEND, V0_ROWS, V0_SEPT, V1_LAT, V1_LNG, cols, deal, make_v0_db, make_v1_db, make_v2_db, q
+from helpers import BACKEND, V0_ROWS, V0_SEPT, V1_LAT, V1_LNG, cols, deal, make_db, make_v0_db, make_v1_db, make_v2_db, q
 
 KEY_COLUMNS = ("SELECT id, region_code, dong, jibun, building_name, deal_type, deposit, monthly_rent,"
                " exclusive_area, deal_year, deal_month, deal_day, floor, created_at"
@@ -76,7 +76,6 @@ def test_blank_type_does_not_erase(tmp_path):
 def test_migrate_old_db(tmp_path):
     db = tmp_path / "rhc_database.db"
     make_v0_db(db)
-    old_size = db.stat().st_size
     before = q(db, KEY_COLUMNS)
     assert q(db, "PRAGMA user_version") == [(0,)]
 
@@ -100,8 +99,8 @@ def test_migrate_old_db(tmp_path):
     max_id = after[-1][0]
     database.save_deals([deal(building_name="새건물")], db)
     assert q(db, "SELECT MAX(id) FROM real_estate_deals") == [(max_id + 1,)]
-    # 파일 크기가 두 배로 남지 않음 (VACUUM)
-    assert db.stat().st_size < old_size * 1.2
+    # 지운 옛 표의 빈자리가 파일에 남지 않음 (VACUUM). 크기로 비교하면 색인이 더해져서 알 수 없음
+    assert q(db, "PRAGMA freelist_count") == [(0,)]
 
 
 def test_migrate_twice_is_safe(tmp_path):
@@ -136,7 +135,6 @@ def test_migrate_v1_to_v2_removes_coordinates(tmp_path):
     db = tmp_path / "rhc_database.db"
     make_v1_db(db, 300)          # 거래가 적으면 VACUUM 없이도 흔적이 안 남아 시험이 안 됨 (300건이면 VACUUM 없을 때 21곳 남음)
     before = q(db, KEY_COLUMNS)
-    old_size = db.stat().st_size
 
     database.init_db(db)
 
@@ -148,7 +146,7 @@ def test_migrate_v1_to_v2_removes_coordinates(tmp_path):
     for v in (V1_LAT, V1_LNG):
         assert struct.pack(">d", v) not in data and struct.pack("<d", v) not in data
     assert [p.name for p in tmp_path.iterdir()] == ["rhc_database.db"]   # 백업 파일을 만들지 않음 (백업에 좌표가 남으므로)
-    assert db.stat().st_size <= old_size
+    assert q(db, "PRAGMA freelist_count") == [(0,)]          # 빈자리도 남지 않음
 
 
 def test_migrate_v2_failure_rolls_back(tmp_path, monkeypatch):
@@ -240,3 +238,42 @@ def test_same_path_from_any_folder(where, tmp_path):
     out = subprocess.run([sys.executable, "-c", code], cwd=cwd, env={**os.environ, "PYTHONPATH": str(BACKEND)},
                          capture_output=True, text=True, check=True).stdout.splitlines()
     assert out == [str(database.DB_PATH)] * 2
+
+
+# ---------- 건물 검색용 색인 ----------
+
+INDEX_COLUMNS = ["region_code", "house_type", "dong", "jibun", "building_name"]
+
+
+def index_columns(db):
+    return [r[2] for r in q(db, "PRAGMA index_info(idx_buildings)")]
+
+
+def test_new_db_has_building_index(tmp_path):
+    db = tmp_path / "n.db"
+    database.init_db(db)
+    assert index_columns(db) == INDEX_COLUMNS
+    database.init_db(db)                                    # 두 번 불러도 오류 없음
+    assert q(db, "PRAGMA user_version") == [(3,)]           # 색인은 구조 버전을 올리지 않음
+
+
+@pytest.mark.parametrize("make", [make_v1_db, make_v2_db])
+def test_migrated_db_has_building_index(tmp_path, make):
+    db = tmp_path / "old.db"
+    make(db)
+    database.init_db(db)
+    assert index_columns(db) == INDEX_COLUMNS
+
+
+def test_existing_v3_db_gets_building_index(tmp_path):
+    # 지금 PC의 DB: 이미 버전 3인데 색인만 없음 → 거래는 그대로 두고 색인만 추가
+    db = tmp_path / "v3.db"
+    make_db(db)
+    conn = sqlite3.connect(db)
+    conn.execute("DROP INDEX IF EXISTS idx_buildings")
+    conn.commit()
+    conn.close()
+    before = q(db, "SELECT * FROM real_estate_deals")
+    database.init_db(db)
+    assert index_columns(db) == INDEX_COLUMNS
+    assert q(db, "SELECT * FROM real_estate_deals") == before
