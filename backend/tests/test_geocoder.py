@@ -212,17 +212,45 @@ def test_workplace_place_fallbacks(fake):
 
 # ---------- 집 주소 찾기 (find_home): 정확한 주소만, 장소 이름은 찾지 않음 ----------
 
-def addr(name, kind="REGION_ADDR"):
-    """가짜 카카오 주소 하나"""
-    return {"address_type": kind, "address_name": name, "y": "37.54", "x": "126.84"}
+def addr(name, kind="REGION_ADDR", lot=None):
+    """가짜 카카오 주소 하나. lot 은 카카오가 같이 주는 지번 주소 (없으면 None)"""
+    return {"address_type": kind, "address_name": name, "y": "37.54", "x": "126.84", "address": lot}
+
+
+def lot_of(sido, gu, dong, main, sub="", mountain="N"):
+    """가짜 카카오 지번 주소 (주소 검색 응답의 address 칸)"""
+    return {"region_1depth_name": sido, "region_2depth_name": gu, "region_3depth_name": dong,
+            "main_address_no": main, "sub_address_no": sub, "mountain_yn": mountain}
 
 
 def test_home_exact_address(fake):
     log, plan = fake
     plan += [Resp(docs=[addr("서울 강서구 화곡동 409-136")])]
     assert kg.find_home("화곡동 409-136") == [
-        {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-136", "latitude": 37.54, "longitude": 126.84}]
+        {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-136", "latitude": 37.54, "longitude": 126.84, "lot": None}]
     assert log == [("address.json", "화곡동 409-136")]
+
+
+@pytest.mark.parametrize("lot, expected", [
+    (lot_of("서울", "종로구", "홍파동", "199"), {"gu_name": "종로구", "dong": "홍파동", "jibun": "199"}),
+    (lot_of("서울", "강서구", "화곡동", "980", "16"), {"gu_name": "강서구", "dong": "화곡동", "jibun": "980-16"}),
+    (lot_of("서울", "강서구", "화곡동", "172", "4", "Y"), {"gu_name": "강서구", "dong": "화곡동", "jibun": "산172-4"}),
+    (lot_of("인천", "중구", "신흥동1가", "10"), None),       # 서울에도 중구가 있음 → 시 이름까지 봄
+    (lot_of("서울", "종로구", "홍파동", ""), None),          # 번지가 비어 있음
+    (None, None),                                            # 카카오가 지번 주소를 안 줌
+])
+def test_home_road_address_has_lot(fake, lot, expected):
+    # 도로명 주소면 그 집의 번지를 같이 줌 (화면이 그 번지의 실거래 건물을 찾음). 모양은 실거래 자료와 같게
+    _, plan = fake
+    plan += [Resp(docs=[addr("서울 종로구 송월길 99", "ROAD_ADDR", lot)])]
+    assert kg.find_home("송월길 99")[0]["lot"] == expected
+
+
+def test_home_jibun_address_has_no_lot(fake):
+    # 번지로 찾은 주소는 비움: 그 번지의 건물은 방금 검색 목록에서 이미 봤음
+    _, plan = fake
+    plan += [Resp(docs=[addr("서울 종로구 홍파동 199", "REGION_ADDR", lot_of("서울", "종로구", "홍파동", "199"))])]
+    assert kg.find_home("홍파동 199")[0]["lot"] is None
 
 
 def test_home_never_searches_places(fake):

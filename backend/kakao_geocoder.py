@@ -99,12 +99,24 @@ def short_address(address):
     count = 3 if parts[-2:-1] in (["산"], ["지하"]) else 2
     return " ".join(parts[-count:])
 
+def road_lot(document):
+    """도로명 주소로 찾은 집의 번지 {gu_name, dong, jibun}. 화면이 그 번지의 실거래 건물을 찾을 때 씀. 서울이 아니거나 번지를 모르면 None"""
+    lot = document.get("address")                              # 카카오가 같이 주는 지번 주소 (없으면 None)
+    if document.get("address_type") != "ROAD_ADDR" or not lot:
+        return None                                            # 번지로 찾은 주소는 뺌: 그 번지의 건물은 방금 검색 목록에서 이미 봤음
+    if lot["region_1depth_name"] != "서울" or not lot["main_address_no"]:
+        return None                                            # 인천에도 '중구'가 있으므로 시 이름까지 봄
+    mountain = "산" if lot["mountain_yn"] == "Y" else ""       # 실거래 자료와 같은 모양: 산172-4
+    sub = f"-{lot['sub_address_no']}" if lot["sub_address_no"] else ""
+    return {"gu_name": lot["region_2depth_name"], "dong": lot["region_3depth_name"],
+            "jibun": f"{mountain}{lot['main_address_no']}{sub}"}
+
 def find_home(query, gu=""):
     """
     집 주소 찾기 (/address 에서 사용). 실거래 검색에 없는 집(다가구 등)의 위치. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
     정확한 주소만, 수도권만, 최대 5개. 직장 찾기와 달리 장소 이름은 찾지 않음 (없는 주소를 치면 가게가 집으로 잡히므로)
     gu(구 이름)를 주면 그 구 안의 주소만. 검색어에 구 이름이 없으면 앞에 붙여서 찾음
-    결과: [{name, address, latitude, longitude}], 못 찾으면 []. 카카오 연결·키·오류 응답이면 KakaoRequestError
+    결과: [{name, address, latitude, longitude, lot}], 못 찾으면 []. lot 은 도로명 주소의 번지 (road_lot). 카카오 연결·키·오류 응답이면 KakaoRequestError
     """
     if gu and not any(name in query for name in SEOUL_GU.values()):
         rest = re.sub(r"^서울(특별시|시)?\s+", "", query)      # '서울 화곡동 …' → '서울 강서구 화곡동 …'
@@ -117,7 +129,7 @@ def find_home(query, gu=""):
         if gu and not address.startswith(f"서울 {gu} "):
             continue
         results.setdefault(address, {"name": short_address(address), "address": address,
-                                     "latitude": float(d["y"]), "longitude": float(d["x"])})
+                                     "latitude": float(d["y"]), "longitude": float(d["x"]), "lot": road_lot(d)})
     return list(results.values())[:HOME_RESULTS]
 
 def get_coordinates_by_keyword(gu, dong, building_name):
