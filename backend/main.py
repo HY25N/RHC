@@ -2,11 +2,12 @@
 # python main.py → 서울 25개 구 전체, 최근 3개월치
 # python main.py --full → 서울 25개 구 전체, 12개월
 # python main.py 강남구 마포구 → 강남구 마포구 (입력 구만)
+# 언제나 아파트·오피스텔·연립다세대 세 종류를 모두 받음
 
 import sys
 import time
 from database import DB_PATH, init_db, save_deals, delete_old_deals
-from molit_parser import fetch_real_estate_data, recent_months, DailyLimitError
+from molit_parser import HOUSE_TYPES, fetch_real_estate_data, recent_months, DailyLimitError
 from regions import SEOUL_GU, gu_name, gu_code
 
 MONTHS_TO_KEEP = 12     # 12개월치 DB
@@ -22,7 +23,7 @@ def parse_gu_args(args):
     return list(dict.fromkeys(gu_code(a) for a in args))   # 같은 구를 두 번 써도 한 번만
 
 def run_pipeline(codes, months_count=REFRESH_MONTHS, db_path=DB_PATH):
-    """구 하나씩: 최근 months_count개월 거래 수집 → DB 저장. 결과 요약을 돌려줌 (좌표는 저장하지 않음: 화면에서 고를 때 /location 으로)"""
+    """구 하나씩, 집 종류마다: 최근 months_count개월 거래 수집 → DB 저장. 결과 요약을 돌려줌 (좌표는 저장하지 않음: 화면에서 고를 때 /location 으로)"""
     init_db(db_path)
     months = recent_months(months_count)   # 이번 달 포함 최근 months_count개월
     print(f"수집 기간: {months[0]} ~ {months[-1]} ({len(months)}개월)")
@@ -33,11 +34,12 @@ def run_pipeline(codes, months_count=REFRESH_MONTHS, db_path=DB_PATH):
         gu_start = time.time()
         print(f"[{i}/{len(codes)}] {gu_name(code)}")
         try:
-            for deal_ymd in months:
-                deals = fetch_real_estate_data(deal_ymd, code)
-                inserted = save_deals(deals, db_path) if deals else 0
-                print(f"  {deal_ymd}: {len(deals)}건 → 신규 {inserted}건, 중복 스킵 {len(deals) - inserted}건")
-                summary["new_deals"] += inserted
+            for house_type in HOUSE_TYPES:
+                for deal_ymd in months:
+                    deals = fetch_real_estate_data(deal_ymd, code, house_type)
+                    inserted = save_deals(deals, db_path) if deals else 0
+                    print(f"  {house_type} {deal_ymd}: {len(deals)}건 → 신규 {inserted}건, 중복 스킵 {len(deals) - inserted}건")
+                    summary["new_deals"] += inserted
         except DailyLimitError as e:
             print(f"  국토부 일일 호출 한도 초과({e}) → 수집을 멈춥니다. 내일 다시 실행하세요.")
             summary["stopped_at"] = gu_name(code)

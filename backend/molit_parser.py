@@ -1,4 +1,5 @@
 import os
+import time
 import requests
 import xml.etree.ElementTree as ET
 from datetime import date
@@ -7,11 +8,20 @@ from dotenv import load_dotenv
 load_dotenv()
 
 REQUEST_TIMEOUT = 10    # 국토부 응답을 기다리는 최대 시간(초). 없으면 응답이 안 올 때 끝없이 기다림
+LIMIT_WAITS = (10, 30, 60)      # 국토부가 '요청이 너무 많음'(HTTP 429)이라고 하면 기다렸다 다시 부르는 시간(초)
+
+# 집 종류 → (국토부 API 이름, 응답에서 건물 이름이 든 칸). 나머지 칸은 세 API가 같음
+HOUSE_TYPES = {
+    "아파트": ("RTMSDataSvcAptRent", "aptNm"),
+    "오피스텔": ("RTMSDataSvcOffiRent", "offiNm"),
+    "연립다세대": ("RTMSDataSvcRHRent", "mhouseNm"),
+}
 
 class DailyLimitError(Exception):
-    """공공데이터포털 일일 호출 한도 초과"""
+    """공공데이터포털 호출 한도 초과 (하루 한도, 또는 기다려도 계속 HTTP 429)"""
 
-def parse_real_estate_xml(xml_data):
+def parse_real_estate_xml(xml_data, house_type="아파트"):
+    name_tag = HOUSE_TYPES[house_type][1]
     root = ET.fromstring(xml_data)
     items = root.findall(".//item")
     
@@ -23,8 +33,8 @@ def parse_real_estate_xml(xml_data):
         area_str = item.findtext("excluUseAr", "0").strip()
         
         deal_info = {
-            "building_name": item.findtext("aptNm", "").strip(),
-            "house_type": "아파트",     # 아파트 전월세
+            "building_name": item.findtext(name_tag, "").strip(),
+            "house_type": house_type,
             "region_code": item.findtext("sggCd", "").strip(),
             "dong": item.findtext("umdNm", "").strip(),
             "jibun": item.findtext("jibun", "").strip(),
@@ -62,11 +72,25 @@ def request_with_retry(url):
     except requests.RequestException as e:
         print(f"  요청 실패({type(e).__name__}), 한 번 더 시도합니다...")
         return requests.get(url, timeout=REQUEST_TIMEOUT)   # 두 번째도 실패하면 오류가 위로 올라감
-    
-def fetch_real_estate_data(deal_ymd, lawd_cd):
-    """구(lawd_cd) 하나의 한 달(deal_ymd) 거래를 모두 가져옴. 오류가 나면 그 전까지 가져온 것만 돌려줌"""
+
+def request_with_wait(url):
+    """국토부 요청. '요청이 너무 많음'(HTTP 429)이면 기다렸다 다시, 그래도 계속 429면 DailyLimitError"""
+    for wait in LIMIT_WAITS:
+        response = request_with_retry(url)
+        if response.status_code != 429:
+            return response
+        print(f"  요청이 너무 많다고 합니다(HTTP 429). {wait}초 기다렸다 다시 시도합니다...")
+        time.sleep(wait)
+    response = request_with_retry(url)      # 마지막 한 번
+    if response.status_code == 429:
+        raise DailyLimitError("기다려도 계속 HTTP 429")
+    return response
+
+def fetch_real_estate_data(deal_ymd, lawd_cd, house_type="아파트"):
+    """구(lawd_cd) 하나의 한 달(deal_ymd) 거래를 집 종류 하나만 모두 가져옴. 오류가 나면 그 전까지 가져온 것만 돌려줌"""
     api_key = os.getenv("MOLIT_API_KEY")
-    base_url = "http://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent"
+    api_name = HOUSE_TYPES[house_type][0]
+    base_url = f"http://apis.data.go.kr/1613000/{api_name}/get{api_name}"
     num_of_rows = 1000  # 한 페이지당 요청 건수 (미지정 시 API 기본값 10건)
 
     all_deals = []
@@ -78,7 +102,7 @@ def fetch_real_estate_data(deal_ymd, lawd_cd):
             url = (f"{base_url}?serviceKey={api_key}&LAWD_CD={lawd_cd}&DEAL_YMD={deal_ymd}"
             f"&pageNo={page}&numOfRows={num_of_rows}")
             try:
-                response = request_with_retry(url)
+                response = request_with_wait(url)
             except requests.RequestException as e:
                 print(f"  API 호출 실패: 두 번 모두 응답 없음 ({type(e).__name__})")
                 failed = True
@@ -108,7 +132,7 @@ def fetch_real_estate_data(deal_ymd, lawd_cd):
                 failed = True
                 break
 
-            all_deals.extend(parse_real_estate_xml(response.text))
+            all_deals.extend(parse_real_estate_xml(response.text, house_type))
 
             # 전체 건수(totalCount)만큼 가져왔으면 종료
             total_count = int(root.findtext(".//totalCount", "0"))
