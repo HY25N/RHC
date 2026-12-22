@@ -302,6 +302,16 @@ def test_too_long_query_rejected(client):
     assert client.get("/buildings", params={"q": "가 " * 60}).status_code == 422
 
 
+def test_html_has_house_type_select():
+    # 매물 A·B 마다 집 종류 선택칸이 있고, 값은 서버가 받는 집 종류와 같음 (전체는 빈 값)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for p in "AB":
+        select = re.search(rf'<select class="search gu" id="ht{p}".*?</select>', html, re.S).group()
+        assert re.findall(r'<option value="(.*?)">', select) == ["", *get_args(api.HouseType)]
+    assert "params.set('house_type', type)" in html      # 고른 종류를 /buildings 로 보냄
+    assert "`${b.house_type} · ${placeOf(b)}" in html    # 검색 결과에 집 종류를 보여 줌
+
+
 def test_html_sends_house_type_to_deals():
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     fill = html[html.index("async function fillFromDeals"):html.index("${API_BASE}/deals?")]

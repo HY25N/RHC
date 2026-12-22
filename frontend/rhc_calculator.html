@@ -174,10 +174,10 @@
     /* ── 2-6 건물 검색 ────────────────────────────────── */
     input.search { width: 150px; text-align: left; }
     label.q { white-space: nowrap; }                    /* '건물 검색' 글자가 줄바꿈되지 않게 */
-    .qrow { display: flex; gap: 6px; min-width: 0; }    /* 구 선택칸과 건물명 입력칸을 한 줄에 */
-    .qrow select { width: 105px; min-width: 0; }
-    .qrow input  { width: 150px; min-width: 0; }        /* 좁은 화면에서는 입력칸이 줄어듦 */
-    /* 구 선택 목록이 항상 아래로 열리게 (최신 크롬·엣지에서만 적용, 다른 브라우저는 원래 모양) */
+    .qrow { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }   /* 윗줄: 구·집 종류 선택칸, 아랫줄: 검색어 입력칸 */
+    .qrow select { flex: 1 1 0; width: auto; min-width: 0; }
+    .qrow input  { flex: 1 1 100%; width: 100%; min-width: 0; }
+    /* 구·집 종류 선택 목록이 항상 아래로 열리게 (최신 크롬·엣지에서만 적용, 다른 브라우저는 원래 모양) */
     select.gu, select.gu::picker(select) { appearance: base-select; }
     select.gu::picker(select) {
       position-try-fallbacks: none;                     /* 아래 공간이 모자라도 위로 뒤집지 않음 */
@@ -337,7 +337,13 @@
           <label class="q" for="qA">건물 검색
             <span class="qrow">
               <select class="search gu" id="guA" aria-label="구 선택"><option value="">서울 전체</option></select>
-              <input class="search" id="qA" type="search" placeholder="건물명 입력" autocomplete="off">
+              <select class="search gu" id="htA" aria-label="집 종류 선택">
+                <option value="">집 종류 전체</option>
+                <option value="아파트">아파트</option>
+                <option value="오피스텔">오피스텔</option>
+                <option value="연립다세대">연립다세대</option>
+              </select>
+              <input class="search" id="qA" type="search" placeholder="건물명이나 동·지번 (예: 화곡동 70-2)" autocomplete="off">
             </span>
           </label>
           <p class="status" id="sA"></p>
@@ -395,7 +401,13 @@
           <label class="q" for="qB">건물 검색
             <span class="qrow">
               <select class="search gu" id="guB" aria-label="구 선택"><option value="">서울 전체</option></select>
-              <input class="search" id="qB" type="search" placeholder="건물명 입력" autocomplete="off">
+              <select class="search gu" id="htB" aria-label="집 종류 선택">
+                <option value="">집 종류 전체</option>
+                <option value="아파트">아파트</option>
+                <option value="오피스텔">오피스텔</option>
+                <option value="연립다세대">연립다세대</option>
+              </select>
+              <input class="search" id="qB" type="search" placeholder="건물명이나 동·지번 (예: 화곡동 70-2)" autocomplete="off">
             </span>
           </label>
           <p class="status" id="sB"></p>
@@ -627,14 +639,15 @@ function setupSearch(p) {
     clearTimeout(timer);
     timer = setTimeout(() => searchBuildings(box.value.trim()), 300);   // 0.3초 동안 입력이 없을 때만 요청
   });
-  $('gu' + p).addEventListener('change', () => {      // 구를 바꾸면, 검색어가 있을 때만 바로 다시 검색
+  ['gu', 'ht'].forEach(id => $(id + p).addEventListener('change', () => {   // 구나 집 종류를 바꾸면, 검색어가 있을 때만 바로 다시 검색
     clearTimeout(timer);
     if (box.value.trim()) searchBuildings(box.value.trim());
-  });
+  }));
 
   async function searchBuildings(q) {
     const gu = $('gu' + p).value;                     // 구 코드, 서울 전체면 ''
-    const key = gu + '|' + q;
+    const type = $('ht' + p).value;                   // 집 종류, 전체면 ''
+    const key = gu + '|' + type + '|' + q;
     lastQuery = key;
     list.hidden = true;
     list.replaceChildren();
@@ -643,10 +656,11 @@ function setupSearch(p) {
     try {
       const params = new URLSearchParams({ q });
       if (gu) params.set('region_code', gu);          // 서울 전체면 보내지 않음
+      if (type) params.set('house_type', type);
       const res = await fetch(`${API_BASE}/buildings?${params}`);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const rows = await res.json();
-      if (key !== lastQuery) return;                  // 그 사이 검색어나 구가 바뀌면 옛 결과는 버림
+      if (key !== lastQuery) return;                  // 그 사이 검색어·구·집 종류가 바뀌면 옛 결과는 버림
       showResults(rows, gu);
     } catch (err) {
       if (key !== lastQuery) return;
@@ -659,14 +673,14 @@ function setupSearch(p) {
     if (rows.length === 0) { status.textContent = '검색 결과가 없습니다.'; return; }
     let msg = `${rows.length}건`;
     if (rows.length === MAX_RESULTS)                  // 서버가 50건에서 잘랐을 수 있음 → 좁히는 방법 안내
-      msg = `${MAX_RESULTS}건까지만 보여요 · ` + (gu ? '건물명을 더 길게 입력해 보세요' : '구를 고르면 더 좁혀져요');
+      msg = `${MAX_RESULTS}건까지만 보여요 · ` + (gu ? '동·지번도 같이 입력해 보세요' : '구를 고르면 더 좁혀져요');
     status.textContent = `${msg} · 클릭해서 선택`;
     rows.forEach(b => {
       const li = document.createElement('li');
       li.tabIndex = 0;
       li.textContent = b.building_name;               // textContent 사용: 건물명에 특수문자가 있어도 안전
       const small = document.createElement('small');
-      small.textContent = `${placeOf(b)} · 거래 ${b.deal_count}건`;
+      small.textContent = `${b.house_type} · ${placeOf(b)} · 거래 ${b.deal_count}건`;
       li.append(small);
       li.addEventListener('click', () => choose(b));
       li.addEventListener('keydown', e => { if (e.key === 'Enter') choose(b); });
