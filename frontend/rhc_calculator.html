@@ -21,8 +21,8 @@
   <!-- 탭 아이콘(집 모양): 파일을 따로 두지 않고 여기에 넣음. %23 은 # -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4e89'/%3E%3Cpath d='M16 6 26 15h-3v10H9V15H6z' fill='%23fff'/%3E%3Cpath d='M14 18h4v7h-4z' fill='%231d4e89'/%3E%3C/svg%3E">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
-  <!-- 카카오맵 SDK: 공식 가이드의 로드 방식 그대로 사용 (SDK 내부 파일·타일 주소를 직접 쓰지 말 것). appkey 는 JavaScript 키 -->
-  <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=206d050fccf6464679c2d2bfec7fec03"></script>
+  <!-- 카카오맵 SDK: 공식 가이드의 로드 방식 그대로 사용 (SDK 내부 파일·타일 주소를 직접 쓰지 말 것). appkey 는 JavaScript 키, services 는 누른 곳의 주소를 알아낼 때 씀 -->
+  <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=206d050fccf6464679c2d2bfec7fec03&libraries=services"></script>
 
   <!-- ═══════════════ [2] CSS ═══════════════ -->
   <style>
@@ -82,7 +82,7 @@
     .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(760px, 43vw, 820px); gap: 16px; }   /* 오른쪽은 화면 폭에 따라 760~820px */
     .side { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
     .side > *, .inputs-col > * { flex-shrink: 0; }    /* 줄이 눌려 사라지지 않게 (지도만 늘었다 줄었다) */
-    .mapsec { flex: 1 1 auto !important; min-height: 0; display: flex; flex-direction: column; padding: 10px; }
+    .mapsec { position: relative; flex: 1 1 auto !important; min-height: 0; display: flex; flex-direction: column; padding: 10px; }   /* position: 우클릭 메뉴의 기준 */
     .result { display: flex; flex-direction: column; gap: 10px; }        /* 위 = 판정 띠, 아래 = 결과 A | B */
     .result section { padding: 14px 16px; }
     .verdict { border-left: 4px solid var(--ok); padding: 10px 16px !important;
@@ -196,7 +196,7 @@
     .results li:last-child { border-bottom: 0; }
     .results li:hover, .results li:focus-visible { background: var(--bg); outline: none; }
     .results small { color: var(--mute); margin-left: 6px; }
-    .results li.addr { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); }   /* '이 주소로 위치만 찾기': 목록을 내려도 맨 아래에 보임 */
+    .results li.addr { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); }   /* '이 주소로 찾기': 목록을 내려도 맨 아래에 보임 */
     .results li.addr:hover, .results li.addr:focus-visible { background: var(--bg); }
     .status { color: var(--mute); font-size: 13px; margin: 0 0 8px; min-height: 1.6em; }   /* 글자가 생겨도 높이가 바뀌지 않게 (한 줄) */
     #workMsg { margin: 0; text-align: right; }          /* 직장 주소 칸 아래 한 줄 */
@@ -228,6 +228,15 @@
     .pin.A { background: var(--mapA); }  .pin.A::after { border-top-color: var(--mapA); }
     .pin.B { background: var(--mapB); }  .pin.B::after { border-top-color: var(--mapB); }
     .pin.B.stack { transform: translateY(-36px); }    /* A와 같은 위치면 B 이름표를 A 위로 쌓음 */
+    .pin button { margin: 0 -5px 0 4px; padding: 0 5px; border: 0; border-radius: 8px; background: none; color: inherit;
+                  font: inherit; opacity: .8; cursor: pointer; }            /* 이름표의 ✕: 고른 것 지우기 */
+    .pin button:hover, .pin button:focus-visible { opacity: 1; background: rgba(255, 255, 255, .25); outline: none; }
+    .mapmenu { position: absolute; z-index: 10; min-width: 150px; padding: 4px; border: 1px solid var(--line); border-radius: 8px;
+               background: var(--panel); box-shadow: 0 8px 20px rgba(20, 33, 43, .25); font-size: 14px; }   /* 지도 우클릭 메뉴 */
+    .mapmenu p { margin: 0; padding: 5px 10px; color: var(--mute); font-size: 13px; white-space: nowrap; }
+    .mapmenu button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none;
+                      color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+    .mapmenu button:hover, .mapmenu button:focus-visible { background: var(--bg); outline: none; }
 
     /* ── 2-9 직장 위치 ────────────────────────────────── */
     label.addr { white-space: nowrap; }                 /* 좁은 화면에서도 '직장 주소' 글자가 세로로 깨지지 않게 */
@@ -271,7 +280,15 @@
       <!-- 3-4 지도 (매물 A·B · 직장 위치, 남은 높이를 다 씀) -->
       <section class="mapsec">
         <div class="mapbox" id="map"></div>
-        <p class="status" id="mapMsg" style="margin:6px 2px 0">건물·직장을 고르면 지도에 표시돼요.</p>
+        <div class="mapmenu" id="mapMenu" hidden>
+          <p id="mapMenuMsg"></p>
+          <div id="mapMenuBtns">
+            <button type="button" data-pick="W">직장으로</button>
+            <button type="button" data-pick="A">매물 A로</button>
+            <button type="button" data-pick="B">매물 B로</button>
+          </div>
+        </div>
+        <p class="status" id="mapMsg" style="margin:6px 2px 0">지도를 우클릭하면 그 자리를 직장이나 매물로 고를 수 있어요.</p>
       </section>
 
       <div class="result">
@@ -319,7 +336,7 @@
             <p class="hint" id="svNote"></p>
             <label class="addr">직장 주소
               <span class="addrrow">
-                <input class="search addr" id="work" type="search" placeholder="예: 강남역, 서울 중구 세종대로 110" autocomplete="off">
+                <input class="search addr" id="work" type="search" placeholder="주소·역·회사 이름" autocomplete="off">
                 <button class="btn" id="workBtn" type="button">찾기</button>
               </span>
             </label>
@@ -345,7 +362,7 @@
                 <option value="오피스텔">오피스텔</option>
                 <option value="연립다세대">연립다세대</option>
               </select>
-              <input class="search" id="qA" type="search" placeholder="건물명이나 주소 (예: 화곡동 70-2)" autocomplete="off">
+              <input class="search" id="qA" type="search" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
             </span>
           </label>
           <p class="status" id="sA"></p>
@@ -409,7 +426,7 @@
                 <option value="오피스텔">오피스텔</option>
                 <option value="연립다세대">연립다세대</option>
               </select>
-              <input class="search" id="qB" type="search" placeholder="건물명이나 주소 (예: 화곡동 70-2)" autocomplete="off">
+              <input class="search" id="qB" type="search" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
             </span>
           </label>
           <p class="status" id="sB"></p>
@@ -634,6 +651,7 @@ const MAX_ADDRESSES = 5;                                // 서버 /address 가 �
 const placeOf = b => `${b.gu_name} ${b.dong} ${b.jibun}`.trim();   // '강남구 신사동 123' (같은 동 이름이 여러 구에 있어서 구까지)
 
 // 검색어를 치고 잠깐 멈추면 백엔드에 건물 목록을 요청합니다. p 는 'A' 또는 'B'
+// { choose: 장소 하나를 그 매물로 고름, clear: 고른 집을 지움 } 을 돌려줌 → 지도의 우클릭 메뉴와 이름표 ✕ 가 씀 (homes)
 function setupSearch(p) {
   const box = $('q' + p), list = $('res' + p), status = $('s' + p);
   let timer, lastQuery = '';
@@ -665,7 +683,7 @@ function setupSearch(p) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const rows = await res.json();
       if (key !== lastQuery) return;                  // 그 사이 검색어·구·집 종류가 바뀌면 옛 결과는 버림
-      showResults(rows, gu);
+      showResults(rows, q, gu);
       addAddressRow(q, gu);
     } catch (err) {
       if (key !== lastQuery) return;
@@ -690,9 +708,9 @@ function setupSearch(p) {
     return li;
   }
 
-  // 실거래에 없는 집(다가구 등): 검색어에 숫자가 있으면 목록 맨 아래에 '이 주소로 위치만 찾기' 줄을 더함
+  // 건물 검색에 안 나오는 집(도로명 주소, 다가구 등): 검색어에 숫자가 있으면 목록 맨 아래에 '이 주소로 찾기' 줄을 더함
   function addAddressRow(q, gu) {
-    if (hasNumber(q)) addRow('📍 이 주소로 위치만 찾기', '실거래에 없는 집(다가구 등)', () => findAddress(q, gu)).className = 'addr';
+    if (hasNumber(q)) addRow('📍 이 주소로 찾기', '도로명 주소 · 다가구 등', () => findAddress(q, gu)).className = 'addr';
   }
 
   // 집 주소를 서버(/address → 카카오)에서 찾음. 하나면 바로 고르고, 여러 개면 목록에서 고름. 못 찾으면 안내만 (고른 집과 값은 그대로)
@@ -725,8 +743,10 @@ function setupSearch(p) {
     }
   }
 
-  // 주소로 찾은 집 r 을 고름: 위치와 통근만 채우고, 앞 건물의 거래로 채운 값은 비움
+  // 주소로 찾거나 지도에서 누른 집 r 을 고름: 위치와 통근을 채우고, 앞 건물의 거래로 채운 값은 비움
   function chooseAddress(r) {
+    clearTimeout(timer);
+    lastQuery = '';                                   // 기다리던 검색 결과는 버림
     clearDeals(p);
     const b = { building_name: r.name, latitude: r.latitude, longitude: r.longitude };   // 건물과 같은 모양 → 지도·통근 코드를 그대로 씀
     picked[p] = b;
@@ -738,14 +758,42 @@ function setupSearch(p) {
     setMarker(p, b);
     updateCommute(p);
     render();
+    if (r.lot) showLotBuildings(r.lot, b);
   }
 
-  function showResults(rows, gu) {
-    if (rows.length === 0) { status.textContent = '검색 결과가 없습니다.'; return; }
+  // 고른 자리의 번지 lot 에 실거래 건물이 있으면 목록으로 보여 줌 (누르면 보증금·월세까지 채움). 없거나 못 받으면 그대로 둠
+  async function showLotBuildings(lot, b) {
+    const key = lastQuery = `번지|${lot.gu_name}|${lot.dong}|${lot.jibun}`;
+    const gu = [...$('gu' + p).options].find(o => o.text === lot.gu_name);
+    const params = new URLSearchParams({ q: `${lot.dong} ${lot.jibun}` });
+    if (gu) params.set('region_code', gu.value);      // 구 목록을 못 받았으면 서울 전체에서 찾음
+    try {
+      const res = await fetch(`${API_BASE}/buildings?${params}`);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const rows = (await res.json()).filter(x => sameLot(x, lot));
+      if (key !== lastQuery || picked[p] !== b || rows.length === 0) return;   // 그 사이 다른 집을 골랐거나 검색을 시작했으면 버림
+      status.textContent = `이 번지의 실거래 건물 ${rows.length}곳 · 누르면 보증금·월세도 채워요`;
+      addBuildings(rows);
+      box.scrollIntoView({ block: 'nearest' });       // 입력 칸을 내려 둔 상태여도 목록이 보이게
+    } catch (err) {
+      console.error('[RHC] /buildings 요청 실패', err);
+    }
+  }
+
+  function showResults(rows, q, gu) {
+    if (rows.length === 0) {
+      status.textContent = hasNumber(q) ? '검색된 건물이 없어요 · 아래 📍을 누르면 주소로 찾아요'
+        : '검색 결과가 없어요 · 번지나 건물번호까지 넣어 보세요';
+      return;
+    }
     let msg = `${rows.length}건`;
     if (rows.length === MAX_RESULTS)                  // 서버가 50건에서 잘랐을 수 있음 → 좁히는 방법 안내
       msg = `${MAX_RESULTS}건까지만 보여요 · ` + (gu ? '동·지번도 같이 입력해 보세요' : '구를 고르면 더 좁혀져요');
     status.textContent = `${msg} · 클릭해서 선택`;
+    addBuildings(rows);
+  }
+
+  function addBuildings(rows) {
     rows.forEach(b => addRow(buildingLabel(b), `${b.house_type} · ${placeOf(b)} · 거래 ${b.deal_count}건`, () => choose(b)));
   }
 
@@ -763,6 +811,23 @@ function setupSearch(p) {
     fillFromDeals(p, b);                              // 거래 목록과 위치는 동시에 불러옴 (서로 기다리지 않음)
     locateBuilding(p, b);
   }
+
+  // 고른 집을 지움 (지도 이름표의 ✕). 자동으로 채운 값만 비우고, 직접 고친 값과 관리비·공과금은 그대로 둠
+  function clearHome() {
+    clearTimeout(timer);
+    lastQuery = '';                                   // 기다리던 검색 결과는 버림
+    if ($('n' + p).value === buildingLabel(picked[p])) $('n' + p).value = '';
+    clearDeals(p);
+    picked[p] = null;
+    list.hidden = true;
+    list.replaceChildren();
+    status.textContent = '';
+    setMarker(p, null);
+    clearCommute(p);
+    render();
+  }
+
+  return { choose: chooseAddress, clear: clearHome };
 }
 
 // 고른 건물의 위치를 서버(/location → 카카오)에서 받아 지도 이름표·통근 추정에 씀
@@ -921,9 +986,67 @@ function initMap() {
     map.relayout();
     if (!mapMoved) fitMarkers();                      // 사용자가 지도를 움직인 뒤면 보던 곳 그대로
   }).observe(box);
+  if (kakao.maps.services) kakao.maps.event.addListener(map, 'rightclick', e =>
+    openMapMenu(e.latLng.getLat(), e.latLng.getLng(), e.point.x, e.point.y));
+  kakao.maps.event.addListener(map, 'bounds_changed', closeMapMenu);   // 지도를 끌거나 확대하면 누른 자리가 달라지므로 닫음
+}
+
+// 지도 우클릭 메뉴: 누른 자리의 주소를 카카오에 물어 보여 주고, 그 자리를 직장·매물 A·B 로 고르게 함
+// 좌표와 주소는 메뉴가 열려 있는 동안만 가지고 있음 (카카오 정책: 저장하지 않고 실시간 호출만)
+let clicked = null;                                   // 지금 메뉴의 자리 { x, y: 지도 안 위치(px), place: 고를 수 있는 장소 }, 닫혀 있으면 null
+function openMapMenu(lat, lng, x, y) {
+  const spot = clicked = { x, y, place: null };
+  showMapMenu('주소 찾는 중…');
+  const { Geocoder, Status } = kakao.maps.services;
+  new Geocoder().coord2Address(lng, lat, (found, status) => {
+    if (clicked !== spot) return;                     // 그 사이 메뉴를 닫았거나 다른 곳을 눌렀으면 버림
+    if (status === Status.ERROR) { showMapMenu('주소를 가져오지 못했어요'); return; }
+    if (status !== Status.OK || !found[0].address) { showMapMenu('주소가 없는 곳이에요'); return; }
+    spot.place = placeFromAddress(found[0].address, lat, lng);
+    showMapMenu(spot.place ? spot.place.address : '수도권(서울·경기·인천)만 고를 수 있어요');
+  });
+}
+
+// 메뉴에 글자를 넣고 누른 자리에 놓음. 지도 오른쪽·아래 끝이면 안쪽으로 당김
+function showMapMenu(text) {
+  const menu = $('mapMenu'), box = $('map');
+  $('mapMenuMsg').textContent = text;
+  $('mapMenuBtns').hidden = !clicked.place;           // 고를 수 있는 곳일 때만 단추를 보임
+  menu.hidden = false;
+  menu.style.left = box.offsetLeft + Math.max(0, Math.min(clicked.x, box.offsetWidth - menu.offsetWidth)) + 'px';
+  menu.style.top = box.offsetTop + Math.max(0, Math.min(clicked.y, box.offsetHeight - menu.offsetHeight)) + 'px';
+}
+
+function closeMapMenu() {
+  clicked = null;
+  $('mapMenu').hidden = true;
+}
+
+// 메뉴에서 고름. to 는 'W'(직장)·'A'·'B'
+function pickFromMap(to) {
+  const place = clicked.place;
+  closeMapMenu();
+  if (to !== 'W') { homes[to].choose(place); return; }
+  $('work').value = '';                               // 앞서 친 검색어가 지금 직장처럼 보이지 않게
+  pickWorkplace({ ...place, name: place.address });
+}
+
+// 이름표 하나: 글자 text + 지우기 ✕. kind 는 'A'·'B'·'W'(직장), ✕ 를 누르면 onClear
+function makePin(kind, text, onClear) {
+  const pin = document.createElement('div');
+  pin.className = 'pin ' + kind;
+  pin.textContent = text;                             // textContent 사용: 건물명에 특수문자가 있어도 안전
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.textContent = '✕';
+  x.title = kind === 'W' ? '직장 지우기' : `매물 ${kind} 지우기`;
+  x.addEventListener('click', onClear);
+  pin.append(x);
+  return pin;
 }
 
 // 매물 A/B 위치에 이름표 마커를 놓음. b는 고른 건물, 좌표(latitude, longitude)는 /location 에서 받아 채움 (없으면 이름표 없음)
+// b 가 null 이면(✕ 로 지움) 이름표만 지우고, 보던 곳에서 다시 고를 수 있게 지도는 움직이지 않음
 const markers = { A: null, B: null };                 // 카카오 이름표 객체
 const pins    = { A: null, B: null };                 // 이름표 안의 div (겹침 처리용)
 const coords  = { A: null, B: null, W: null };        // 매물 A·B와 직장(W)의 좌표 { lat, lng }
@@ -931,14 +1054,14 @@ function setMarker(p, b) {
   if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
   if (markers[p]) markers[p].setMap(null);            // 같은 매물의 예전 마커는 지움
   markers[p] = pins[p] = coords[p] = null;
+  if (!b) { stackPins(); return; }
   if (b.latitude != null && b.longitude != null) {    // 좌표가 없는 건물은 표시하지 않음
-    const label = document.createElement('div');
-    label.className = 'pin ' + p;
-    label.textContent = `${p} · ${buildingLabel(b)}`; // textContent 사용: 건물명에 특수문자가 있어도 안전
+    const label = makePin(p, `${p} · ${buildingLabel(b)}`, homes[p].clear);
     coords[p] = { lat: b.latitude, lng: b.longitude };
     pins[p] = label;
     markers[p] = new kakao.maps.CustomOverlay({
       position: new kakao.maps.LatLng(b.latitude, b.longitude), content: label, yAnchor: 1,
+      zIndex: p === 'A' ? 2 : 1,                      // 같은 건물이면 위로 쌓은 B 의 빈자리가 A 를 덮어 ✕ 가 안 눌리므로 A 를 위에
     });
     markers[p].setMap(map);
   }
@@ -990,14 +1113,18 @@ async function loadWalks(p, r) {
   if (drawn[p] && drawn[p].r === r) addLines(p, r.walks);   // 그 사이 다른 경로로 바꿨으면 받아만 둠
 }
 
+// A, B 가 같은 건물이면 B 이름표를 A 위로 쌓음
+function stackPins() {
+  const same = coords.A !== null && coords.B !== null
+    && coords.A.lat === coords.B.lat && coords.A.lng === coords.B.lng;
+  if (pins.B) pins.B.classList.toggle('stack', same);
+}
+
 // 표시된 이름표와 경로 선이 모두 보이게 지도를 맞춤 (매물 A·B와 직장)
 function fitMarkers() {
-  const same = coords.A !== null && coords.B !== null
-    && coords.A.lat === coords.B.lat && coords.A.lng === coords.B.lng;   // A, B 가 같은 건물
-  if (pins.B) pins.B.classList.toggle('stack', same);
+  stackPins();
   const shown = ['A', 'B', 'W'].filter(p => coords[p]);                  // 지도에 보일 곳
   if (shown.length === 0) return;
-  $('mapMsg').hidden = true;                          // '건물·직장을 고르면…' 안내는 하나라도 보이면 필요 없음
   mapMoved = false;
   const c = coords[shown[0]];
   if (shown.every(p => coords[p].lat === c.lat && coords[p].lng === c.lng)) {   // 한 곳뿐이거나 모두 같은 곳이면 이동만
@@ -1014,22 +1141,19 @@ function fitMarkers() {
   if (map.getLevel() < 3) map.setLevel(3);            // 너무 가까우면 지나치게 확대되지 않게
 }
 
-// 직장 위치에 '직장' 이름표를 놓음. w 는 /geocode 결과 { latitude, longitude }, null 이면 이름표만 지움
+// 직장 위치에 '직장' 이름표를 놓음. w 는 /geocode 결과 { latitude, longitude }, null 이면 이름표만 지움 (지도는 그대로)
 let workMarker = null;                                // 직장 이름표 객체
 function setWorkplace(w) {
   if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
   if (workMarker) workMarker.setMap(null);            // 예전 직장 이름표는 지움
   workMarker = coords.W = null;
-  if (w) {
-    coords.W = { lat: w.latitude, lng: w.longitude };
-    const label = document.createElement('div');
-    label.className = 'pin W';
-    label.textContent = '직장';
-    workMarker = new kakao.maps.CustomOverlay({
-      position: new kakao.maps.LatLng(w.latitude, w.longitude), content: label, yAnchor: 1,
-    });
-    workMarker.setMap(map);
-  }
+  if (!w) return;
+  coords.W = { lat: w.latitude, lng: w.longitude };
+  const label = makePin('W', '직장', clearWorkplace);
+  workMarker = new kakao.maps.CustomOverlay({
+    position: new kakao.maps.LatLng(w.latitude, w.longitude), content: label, yAnchor: 1,
+  });
+  workMarker.setMap(map);
   fitMarkers();
 }
 
@@ -1037,6 +1161,7 @@ function setWorkplace(w) {
 // 직장 주소·역·회사 이름을 좌표로 바꿈. 카카오 REST 키는 서버에만 있으므로 브라우저는 백엔드 /geocode 만 부릅니다.
 // 서버가 후보를 1개 주면 바로 선택, 여러 개면 목록에서 고름. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
 let workplace = null;                                 // 고른 직장 { address, latitude, longitude }, 아직 없으면 null
+const WORK_HINT = $('workMsg').textContent;           // 처음 안내 글자 (직장을 지우면 다시 보여 줌)
 
 async function findWorkplace() {
   const query = $('work').value.trim(), msg = $('workMsg'), btn = $('workBtn'), list = $('workRes');
@@ -1044,10 +1169,12 @@ async function findWorkplace() {
   list.hidden = true;
   list.replaceChildren();
   if (!query) { msg.textContent = '직장 주소나 역·회사 이름을 입력하세요.'; return; }
+  const before = workplace;                           // 기다리는 사이 지도에서 직장을 골랐는지 볼 때 씀
   btn.disabled = true;                                // 응답 올 때까지 다시 누르지 못하게
   msg.textContent = '찾는 중…';
   try {
     const res = await fetch(`${API_BASE}/geocode?address=${encodeURIComponent(query)}`);
+    if (workplace !== before) return;                 // 지도에서 고른 직장을 옛 결과로 덮어쓰지 않음
     if (res.status === 404 || res.status === 502) {   // 못 찾음·카카오 문제: 서버 안내 문구를 보여 주고 예전 직장은 그대로 둠
       const kept = workplace ? ` (지금 직장: ${workplace.address} 그대로)` : '';
       msg.textContent = (await res.json()).detail + kept;
@@ -1058,6 +1185,7 @@ async function findWorkplace() {
     if (results.length === 1) pickWorkplace(results[0]);   // 정확한 주소 등 후보가 하나면 바로 선택
     else showWorkplaces(results);
   } catch (err) {
+    if (workplace !== before) return;
     console.error('[RHC] /geocode 요청 실패', err);
     msg.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
   } finally {
@@ -1095,6 +1223,17 @@ function pickWorkplace(r) {
   updateCommutes();                                   // 새 직장 기준으로 A·B 통근 시간 다시 추정
 }
 
+// 고른 직장을 지움 (지도 이름표의 ✕). A·B 의 자동 통근 시간·교통비와 경로 선도 지움
+function clearWorkplace() {
+  workplace = null;
+  $('workMsg').textContent = WORK_HINT;
+  $('work').value = '';
+  setWorkplace(null);
+  clearCommute('A');
+  clearCommute('B');
+  render();
+}
+
 /* ── 4-10 통근 시간 (대중교통·도보·자가용 = 카카오 경로, 못 받으면 직선 추정) ── */
 // 서버(/route → 카카오)에서 고른 수단의 경로를 받아 편도 통근(분)을 채움. 못 받으면 직선거리로 추정
 // 경로는 이 화면의 routeOf 에만 두고 저장하지 않음 (카카오 정책: 실시간 호출만). 건물이나 직장이 바뀌면 버리고 새로 받음
@@ -1107,6 +1246,13 @@ function updateCommute(p) {
   fillCommute(p);
   applyFare(p);
   drawRoute(p);
+}
+
+// 집이나 직장을 지웠을 때: 자동으로 채운 통근 시간·교통비를 비우고 경로 선을 지움 ('직접 입력' 값은 그대로)
+function clearCommute(p) {
+  if ($('tm' + p).value === 'auto') $('t' + p).value = '';
+  if ($('fm' + p).value === 'auto') $('f' + p).value = '';
+  updateCommute(p);
 }
 
 // 직장과 매물 p 의 건물 위치가 모두 있으면 편도 통근(분)을 채우고 근거를 보여 줌. 하나라도 없으면 입력값 그대로 둠
@@ -1242,8 +1388,7 @@ document.querySelectorAll('.inputs section').forEach(s =>                    // 
   [...s.children].forEach((el, i) => el.style.setProperty('--row', i + 1)));
 loadRegions();
 loadDataInfo();
-setupSearch('A');
-setupSearch('B');
+const homes = { A: setupSearch('A'), B: setupSearch('B') };                 // 매물마다 { choose: 고르기, clear: 지우기 } (지도의 우클릭 메뉴와 이름표 ✕ 가 씀)
 setupDeals('A');
 setupDeals('B');
 // 검색 목록은 칸 위에 떠 있으므로 목록·검색칸 바깥을 누르거나 Esc 를 누르면 닫음
@@ -1254,8 +1399,13 @@ document.addEventListener('click', e => {
   });
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') SEARCH_LISTS.forEach(([list]) => { $(list).hidden = true; });
+  if (e.key !== 'Escape') return;
+  SEARCH_LISTS.forEach(([list]) => { $(list).hidden = true; });
+  closeMapMenu();
 });
+// 지도 우클릭 메뉴: 단추를 누르면 고르고, 메뉴 바깥을 누르면 닫음 (카카오 지도가 누름을 가로채도 닫히게 capture 로 먼저 받음)
+$('mapMenuBtns').addEventListener('click', e => { if (e.target.dataset.pick) pickFromMap(e.target.dataset.pick); });
+document.addEventListener('mousedown', e => { if (!$('mapMenu').contains(e.target)) closeMapMenu(); }, true);
 ['A', 'B'].forEach(p => {
   $('cm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 통근 수단을 바꾸면 다시 추정
   $('tm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 자동 추정으로 돌리면 바로 다시 채움

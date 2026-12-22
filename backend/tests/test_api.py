@@ -126,8 +126,31 @@ def test_html_calls_location():
 def test_html_finds_address():
     # 건물 검색칸에서 집 주소로 위치 찾기. 화면의 후보 최대 개수는 서버와 같아야 함
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "/address?" in html and "이 주소로 위치만 찾기" in html
+    assert "/address?" in html and "📍 이 주소로 찾기" in html
     assert f"const MAX_ADDRESSES = {kakao_geocoder.HOME_RESULTS};" in html
+
+
+def test_html_has_no_example_place():
+    # 안내에 특정 장소를 예시로 두지 않음 (넣는 모양만 알려 줌)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    hints = re.findall(r'<input[^>]*class="search[^>]*placeholder="([^"]*)"', html)
+    assert hints == ["주소·역·회사 이름", "건물명, 동·번지, 도로명 주소", "건물명, 동·번지, 도로명 주소"]
+
+
+def test_html_map_menu():
+    # 지도 우클릭 메뉴: 좌표 → 주소는 카카오 SDK 의 services 로 바로 물음 (좌표를 우리 서버로 보내지 않음)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert re.search(r'dapi\.kakao\.com/v2/maps/sdk\.js\?appkey=\w+&libraries=services"', html)
+    menu = html[html.index('id="mapMenu"'):html.index('id="mapMsg"')]
+    assert re.findall(r'data-pick="(\w)">([^<]+)<', menu) == [("W", "직장으로"), ("A", "매물 A로"), ("B", "매물 B로")]
+    assert "sameLot(" in html and "placeFromAddress(" in html
+
+
+def test_html_pins_can_be_removed():
+    # 고른 것 취소: 매물 A·B 와 직장 이름표는 모두 makePin 으로 만들어 ✕ 가 달림
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert html.count("= makePin(") == 2 and html.count("className = 'pin ") == 1
+    assert "clearHome" in html and "clearWorkplace" in html
 
 
 def test_html_desktop_layout():
@@ -435,7 +458,7 @@ def test_geocode_502_when_kakao_fails(client, monkeypatch):
 
 # ---------- 집 주소 찾기 (/address): 카카오 대신 가짜 find_home, DB는 안 씀 ----------
 
-HOME = {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-136", "latitude": 37.54, "longitude": 126.84}
+HOME = {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-136", "latitude": 37.54, "longitude": 126.84, "lot": None}
 
 
 def test_address_returns_results(client, monkeypatch):
@@ -451,7 +474,7 @@ def test_address_404_when_nothing_found(client, monkeypatch):
     monkeypatch.setattr(api, "find_home", lambda q, gu: [])
     r = client.get("/address", params={"q": "화곡로 100"})
     assert r.status_code == 404
-    assert r.json()["detail"] == "주소를 찾지 못했습니다. 동과 번지(화곡동 70-2)나 도로명 주소(화곡로 100)로 입력해 보세요."
+    assert r.json()["detail"] == "주소를 찾지 못했습니다. 동과 번지나 도로명 주소로 입력해 보세요."
 
 
 def test_address_without_asking_kakao(client, monkeypatch):
