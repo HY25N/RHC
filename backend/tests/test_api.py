@@ -425,6 +425,45 @@ def test_geocode_502_when_kakao_fails(client, monkeypatch):
     assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
 
 
+# ---------- 집 주소 찾기 (/address): 카카오 대신 가짜 find_home, DB는 안 씀 ----------
+
+HOME = {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-136", "latitude": 37.54, "longitude": 126.84}
+
+
+def test_address_returns_results(client, monkeypatch):
+    asked = []
+    monkeypatch.setattr(api, "find_home", lambda q, gu: asked.append((q, gu)) or [HOME])
+    r = client.get("/address", params={"q": " 화곡동 409-136 "})
+    assert r.status_code == 200 and r.json() == {"results": [HOME]}
+    assert client.get("/address", params={"q": "화곡동 409-136", "region_code": "11500"}).status_code == 200
+    assert asked == [("화곡동 409-136", ""), ("화곡동 409-136", "강서구")]      # 앞뒤 빈칸은 떼고, 구 코드는 이름으로
+
+
+def test_address_404_when_nothing_found(client, monkeypatch):
+    monkeypatch.setattr(api, "find_home", lambda q, gu: [])
+    r = client.get("/address", params={"q": "화곡로 100"})
+    assert r.status_code == 404
+    assert r.json()["detail"] == "주소를 찾지 못했습니다. 동과 번지(화곡동 70-2)나 도로명 주소(화곡로 100)로 입력해 보세요."
+
+
+def test_address_without_asking_kakao(client, monkeypatch):
+    monkeypatch.setattr(api, "find_home", lambda q, gu: pytest.fail("카카오에 물어봄"))
+    assert client.get("/address", params={"q": "   "}).status_code == 404                                 # 빈칸
+    assert client.get("/address", params={"q": "화곡동 1", "region_code": "99999"}).status_code == 404    # 모르는 구
+    assert client.get("/address", params={"q": "가" * 101}).status_code == 422                            # 너무 긴 검색어
+
+
+def test_address_502_without_kakao_body_in_log(client, monkeypatch, capsys):
+    def boom(q, gu):
+        raise api.KakaoRequestError("Status Code 500: 카카오 응답 본문")
+    monkeypatch.setattr(api, "find_home", boom)
+    r = client.get("/address", params={"q": "화곡동 1"})
+    assert r.status_code == 502
+    assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
+    out = capsys.readouterr().out
+    assert "Status Code 500" in out and "본문" not in out
+
+
 # ---------- 건물 위치 (/location): 카카오에서 실시간으로, DB는 안 씀 ----------
 
 LOC = dict(region_code="11380", dong="역촌동", jibun="2-100", building_name="라움")
