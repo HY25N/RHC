@@ -66,3 +66,25 @@ test('kindForArea keeps kind if present, else switches, else keeps', () => {
   assert.equal(calc.kindForArea(DEALS, 85, '갱신'), '신규');
   assert.equal(calc.kindForArea(OLD_DB, 59, null), null);             // 옛 DB 는 그대로 null
 });
+
+/* ── 건물 이름과 계약 시기 표시 ── */
+const b = building_name => ({ dong: '화곡동', jibun: '70-2', building_name });
+
+test('buildingLabel: name that is only a jibun or a dot → 동 + 지번', () => {
+  for (const name of ['(70-2)', '70-2', '(1392)', '(산12-3)', '.', ' ', ''])
+    assert.equal(calc.buildingLabel(b(name)), '화곡동 70-2', name);
+});
+
+test('buildingLabel: real names stay as they are', () => {
+  for (const name of ['현대빌라', '현대빌라(70-2)', '우성 1차', '101동', '산호', 'LG', '(주)동산'])
+    assert.equal(calc.buildingLabel(b(name)), name);
+});
+
+test('monthsAgoText: calendar months, across years', () => {
+  const today = new Date(2026, 11, 22);                               // 2026-12-22 (달은 0부터)
+  assert.equal(calc.monthsAgoText(2026, 12, today), '이번 달');
+  assert.equal(calc.monthsAgoText(2026, 11, today), '1개월 전');
+  assert.equal(calc.monthsAgoText(2026, 5, today), '7개월 전');
+  assert.equal(calc.monthsAgoText(2025, 12, new Date(2026, 0, 3)), '1개월 전');   // 작년 12월을 1월에
+  assert.equal(calc.monthsAgoText(2027, 1, today), '이번 달');         // PC 날짜가 늦어도 '-1개월 전'이 나오지 않게
+});
