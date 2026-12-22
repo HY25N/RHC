@@ -126,8 +126,31 @@ def test_html_calls_location():
 def test_html_finds_address():
     # 건물 검색칸에서 집 주소로 위치 찾기. 화면의 후보 최대 개수는 서버와 같아야 함
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "/address?" in html and "이 주소로 위치만 찾기" in html
+    assert "/address?" in html and "📍 이 주소로 찾기" in html
     assert f"const MAX_ADDRESSES = {kakao_geocoder.HOME_RESULTS};" in html
+
+
+def test_html_has_no_example_place():
+    # 안내에 특정 장소를 예시로 두지 않음 (넣는 모양만 알려 줌)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    hints = re.findall(r'<input[^>]*class="search[^>]*placeholder="([^"]*)"', html)
+    assert hints == ["주소·역·회사 이름", "건물명, 동·번지, 도로명 주소", "건물명, 동·번지, 도로명 주소"]
+
+
+def test_html_map_menu():
+    # 지도 우클릭 메뉴: 좌표 → 주소는 카카오 SDK 의 services 로 바로 물음 (좌표를 우리 서버로 보내지 않음)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert re.search(r'dapi\.kakao\.com/v2/maps/sdk\.js\?appkey=\w+&libraries=services"', html)
+    menu = html[html.index('id="mapMenu"'):html.index('id="mapMsg"')]
+    assert re.findall(r'data-pick="(\w)">([^<]+)<', menu) == [("W", "직장으로"), ("A", "매물 A로"), ("B", "매물 B로")]
+    assert "sameLot(" in html and "placeFromAddress(" in html
+
+
+def test_html_pins_can_be_removed():
+    # 고른 것 취소: 매물 A·B 와 직장 이름표는 모두 makePin 으로 만들어 ✕ 가 달림
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert html.count("= makePin(") == 2 and html.count("className = 'pin ") == 1
+    assert "clearHome" in html and "clearWorkplace" in html
 
 
 def test_html_desktop_layout():

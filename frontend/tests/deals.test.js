@@ -102,3 +102,38 @@ test('dealLeftovers: inputs still holding the deal values', () => {
   assert.deepEqual(calc.dealLeftovers(deal, { deposit: '', area: '', rent: '' }), []);                       // 전세(월세 0)와 빈칸은 다름
   assert.deepEqual(calc.dealLeftovers(null, { deposit: '12000', area: '85', rent: '0' }), []);               // 거래로 채운 적 없음
 });
+
+/* ── 지도 우클릭으로 고르기 ── */
+// 가짜 카카오 지번 주소 (좌표 → 주소 결과의 address 칸)
+const kakao = (sido, gu, dong, main, sub = '', mountain = 'N') => ({
+  address_name: `${sido} ${gu} ${dong} ${mountain === 'Y' ? '산 ' : ''}${main}${sub && '-' + sub}`,
+  region_1depth_name: sido, region_2depth_name: gu, region_3depth_name: dong,
+  main_address_no: main, sub_address_no: sub, mountain_yn: mountain,
+});
+
+test('lotOf: same shape as deal data, Seoul only', () => {
+  assert.deepEqual(calc.lotOf(kakao('서울', '종로구', '홍파동', '199')), { gu_name: '종로구', dong: '홍파동', jibun: '199' });
+  assert.equal(calc.lotOf(kakao('서울', '강서구', '화곡동', '980', '16')).jibun, '980-16');
+  assert.equal(calc.lotOf(kakao('서울', '강서구', '화곡동', '172', '4', 'Y')).jibun, '산172-4');
+  assert.equal(calc.lotOf(kakao('인천', '중구', '신흥동1가', '10')), null);     // 서울에도 중구가 있음 → 시 이름까지 봄
+  assert.equal(calc.lotOf(kakao('서울', '종로구', '홍파동', '')), null);        // 번지를 모름
+});
+
+test('sameLot: exact lot only', () => {
+  const lot = { gu_name: '강서구', dong: '화곡동', jibun: '70-2' };
+  const b = (gu_name, dong, jibun) => ({ gu_name, dong, jibun, building_name: '현대빌라' });
+  assert.equal(calc.sameLot(b('강서구', '화곡동', '70-2'), lot), true);
+  for (const x of [b('강서구', '화곡동', '70-24'), b('강서구', '화곡동', '370-2'), b('강서구', '등촌동', '70-2'), b('양천구', '화곡동', '70-2')])
+    assert.equal(calc.sameLot(x, lot), false, `${x.gu_name} ${x.dong} ${x.jibun}`);
+});
+
+test('placeFromAddress: clicked spot with short name, capital area only', () => {
+  assert.deepEqual(calc.placeFromAddress(kakao('서울', '종로구', '홍파동', '199'), 37.57, 126.96), {
+    name: '홍파동 199', address: '서울 종로구 홍파동 199', latitude: 37.57, longitude: 126.96,
+    lot: { gu_name: '종로구', dong: '홍파동', jibun: '199' },
+  });
+  assert.equal(calc.placeFromAddress(kakao('경기', '고양시 덕양구', '북한동', '1', '1', 'Y'), 37.6, 126.9).name, '북한동 산 1-1');
+  assert.equal(calc.placeFromAddress(kakao('경기', '성남시 분당구', '백현동', '532', '1'), 37.3, 127.1).lot, null);   // 서울 밖: 실거래 자료 없음
+  assert.equal(calc.placeFromAddress(kakao('인천', '남동구', '구월동', '1138'), 37.4, 126.7).name, '구월동 1138');
+  assert.equal(calc.placeFromAddress(kakao('부산', '연제구', '연산동', '1000'), 35.1, 129.0), null);                  // 수도권 밖
+});

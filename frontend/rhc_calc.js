@@ -239,7 +239,7 @@ function monthsAgoText(year, month, today = new Date()) {
 }
 
 /* ── 집 주소로 위치 찾기 ── */
-// 검색어에 숫자(번지·건물번호)가 있는지. 있을 때만 '이 주소로 위치만 찾기' 줄을 보여 줌
+// 검색어에 숫자(번지·건물번호)가 있는지. 있을 때만 '이 주소로 찾기' 줄을 보여 줌
 function hasNumber(q) {
   return /\d/.test(q);
 }
@@ -252,8 +252,34 @@ function dealLeftovers(d, now) {
   return Object.keys(filled).filter(k => now[k] !== '' && Number(now[k]) === filled[k]);
 }
 
+/* ── 지도 우클릭으로 고르기 ── */
+// 카카오 지번 주소 → 번지 { gu_name, dong, jibun } (실거래 자료와 같은 모양, 산 번지는 '산172-4')
+// 서울이 아니거나 번지를 모르면 null. 인천에도 '중구'가 있으므로 시 이름까지 봄
+function lotOf(address) {
+  if (address.region_1depth_name !== '서울' || !address.main_address_no) return null;
+  const sub = address.sub_address_no ? '-' + address.sub_address_no : '';
+  return {
+    gu_name: address.region_2depth_name, dong: address.region_3depth_name,
+    jibun: (address.mountain_yn === 'Y' ? '산' : '') + address.main_address_no + sub,
+  };
+}
+
+// 건물 b 가 그 번지에 있는지 (서버 검색은 '70-2'에 '70-24'도 주므로 똑같은 것만 남길 때 씀)
+function sameLot(b, lot) {
+  return b.gu_name === lot.gu_name && b.dong === lot.dong && b.jibun === lot.jibun;
+}
+
+// 지도에서 누른 자리 → 직장·매물로 고를 수 있는 장소 { name, address, latitude, longitude, lot }. 수도권 밖이면 null
+// address 는 그 자리의 카카오 지번 주소. name 은 짧은 주소: '서울 종로구 홍파동 199' → '홍파동 199'
+function placeFromAddress(address, latitude, longitude) {
+  if (!['서울', '경기', '인천'].includes(address.region_1depth_name)) return null;
+  const name = address.address_name.match(/\S+( 산)? \S+$/)[0];
+  return { name, address: address.address_name, latitude, longitude, lot: lotOf(address) };
+}
+
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
   module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
-    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea, buildingLabel, monthsAgoText, hasNumber, dealLeftovers };
+    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
+    lotOf, sameLot, placeFromAddress };
 }
