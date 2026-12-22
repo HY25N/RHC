@@ -196,6 +196,8 @@
     .results li:last-child { border-bottom: 0; }
     .results li:hover, .results li:focus-visible { background: var(--bg); outline: none; }
     .results small { color: var(--mute); margin-left: 6px; }
+    .results li.addr { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); }   /* '이 주소로 위치만 찾기': 목록을 내려도 맨 아래에 보임 */
+    .results li.addr:hover, .results li.addr:focus-visible { background: var(--bg); }
     .status { color: var(--mute); font-size: 13px; margin: 0 0 8px; min-height: 1.6em; }   /* 글자가 생겨도 높이가 바뀌지 않게 (한 줄) */
     #workMsg { margin: 0; text-align: right; }          /* 직장 주소 칸 아래 한 줄 */
     
@@ -343,7 +345,7 @@
                 <option value="오피스텔">오피스텔</option>
                 <option value="연립다세대">연립다세대</option>
               </select>
-              <input class="search" id="qA" type="search" placeholder="건물명이나 동·지번 (예: 화곡동 70-2)" autocomplete="off">
+              <input class="search" id="qA" type="search" placeholder="건물명이나 주소 (예: 화곡동 70-2)" autocomplete="off">
             </span>
           </label>
           <p class="status" id="sA"></p>
@@ -407,7 +409,7 @@
                 <option value="오피스텔">오피스텔</option>
                 <option value="연립다세대">연립다세대</option>
               </select>
-              <input class="search" id="qB" type="search" placeholder="건물명이나 동·지번 (예: 화곡동 70-2)" autocomplete="off">
+              <input class="search" id="qB" type="search" placeholder="건물명이나 주소 (예: 화곡동 70-2)" autocomplete="off">
             </span>
           </label>
           <p class="status" id="sB"></p>
@@ -597,7 +599,7 @@ function syncLoan(e) {
     $('l' + p).value = +(Math.min(num('a' + p), deposit) / deposit * 100).toFixed(1);
 }
 
-/* ── 4-6 건물 검색 (/regions, /buildings) ──────────── */
+/* ── 4-6 건물 검색 (/regions, /buildings, /address) ──────────── */
 // 구 선택칸(guA, guB)을 /regions 목록으로 채웁니다. 실패해도 '서울 전체'로 검색은 됩니다.
 async function loadRegions() {
   try {
@@ -628,6 +630,7 @@ async function loadDataInfo() {
 }
 
 const MAX_RESULTS = 50;                                 // 서버 /buildings 의 LIMIT 50 과 같은 값
+const MAX_ADDRESSES = 5;                                // 서버 /address 가 주는 최대 개수 (HOME_RESULTS) 와 같은 값
 const placeOf = b => `${b.gu_name} ${b.dong} ${b.jibun}`.trim();   // '강남구 신사동 123' (같은 동 이름이 여러 구에 있어서 구까지)
 
 // 검색어를 치고 잠깐 멈추면 백엔드에 건물 목록을 요청합니다. p 는 'A' 또는 'B'
@@ -636,6 +639,7 @@ function setupSearch(p) {
   let timer, lastQuery = '';
 
   box.addEventListener('input', () => {
+    lastQuery = '';                                   // 글자를 고치면 기다리던 옛 결과는 버림
     clearTimeout(timer);
     timer = setTimeout(() => searchBuildings(box.value.trim()), 300);   // 0.3초 동안 입력이 없을 때만 요청
   });
@@ -662,11 +666,78 @@ function setupSearch(p) {
       const rows = await res.json();
       if (key !== lastQuery) return;                  // 그 사이 검색어·구·집 종류가 바뀌면 옛 결과는 버림
       showResults(rows, gu);
+      addAddressRow(q, gu);
     } catch (err) {
       if (key !== lastQuery) return;
       console.error('[RHC] /buildings 요청 실패', err);
       status.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
+      addAddressRow(q, gu);                           // 건물 검색만 안 될 수 있음 (예: DB 파일이 없음)
     }
+  }
+
+  // 목록에 한 줄 더함: 굵은 글자 title, 흐린 글자 note, 누르면 onPick
+  function addRow(title, note, onPick) {
+    const li = document.createElement('li');
+    li.tabIndex = 0;
+    li.textContent = title;                           // textContent 사용: 건물명에 특수문자가 있어도 안전
+    const small = document.createElement('small');
+    small.textContent = note;
+    li.append(small);
+    li.addEventListener('click', onPick);
+    li.addEventListener('keydown', e => { if (e.key === 'Enter') onPick(); });
+    list.append(li);
+    list.hidden = false;
+    return li;
+  }
+
+  // 실거래에 없는 집(다가구 등): 검색어에 숫자가 있으면 목록 맨 아래에 '이 주소로 위치만 찾기' 줄을 더함
+  function addAddressRow(q, gu) {
+    if (hasNumber(q)) addRow('📍 이 주소로 위치만 찾기', '실거래에 없는 집(다가구 등)', () => findAddress(q, gu)).className = 'addr';
+  }
+
+  // 집 주소를 서버(/address → 카카오)에서 찾음. 하나면 바로 고르고, 여러 개면 목록에서 고름. 못 찾으면 안내만 (고른 집과 값은 그대로)
+  async function findAddress(q, gu) {
+    const key = lastQuery = '주소|' + gu + '|' + q;
+    list.hidden = true;
+    list.replaceChildren();
+    status.textContent = '주소 찾는 중…';
+    try {
+      const params = new URLSearchParams({ q });
+      if (gu) params.set('region_code', gu);
+      const res = await fetch(`${API_BASE}/address?${params}`);
+      if (!res.ok && res.status !== 404 && res.status !== 502) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (key !== lastQuery) return;                  // 그 사이 검색어나 구를 바꿨으면 옛 결과는 버림
+      if (res.status === 404) {
+        const where = gu ? `${$('gu' + p).selectedOptions[0].text}에서 ` : '';
+        status.textContent = `${where}주소를 찾지 못했어요. 번지나 건물번호를 확인해 보세요.`;
+        return;
+      }
+      if (res.status === 502) { status.textContent = data.detail; return; }
+      if (data.results.length === 1) { chooseAddress(data.results[0]); return; }
+      status.textContent = `주소 ${data.results.length}곳 · 클릭해서 선택`
+        + (data.results.length === MAX_ADDRESSES ? ' · 시·구 이름도 넣으면 더 좁혀져요' : '');
+      data.results.forEach(r => addRow(r.name, r.address, () => chooseAddress(r)));
+    } catch (err) {
+      if (key !== lastQuery) return;
+      console.error('[RHC] /address 요청 실패', err);
+      status.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
+    }
+  }
+
+  // 주소로 찾은 집 r 을 고름: 위치와 통근만 채우고, 앞 건물의 거래로 채운 값은 비움
+  function chooseAddress(r) {
+    clearDeals(p);
+    const b = { building_name: r.name, latitude: r.latitude, longitude: r.longitude };   // 건물과 같은 모양 → 지도·통근 코드를 그대로 씀
+    picked[p] = b;
+    $('n' + p).value = r.name;
+    box.value = '';
+    list.hidden = true;
+    list.replaceChildren();
+    status.textContent = `${r.address} · 보증금·월세·면적은 직접 입력`;
+    setMarker(p, b);
+    updateCommute(p);
+    render();
   }
 
   function showResults(rows, gu) {
@@ -675,18 +746,7 @@ function setupSearch(p) {
     if (rows.length === MAX_RESULTS)                  // 서버가 50건에서 잘랐을 수 있음 → 좁히는 방법 안내
       msg = `${MAX_RESULTS}건까지만 보여요 · ` + (gu ? '동·지번도 같이 입력해 보세요' : '구를 고르면 더 좁혀져요');
     status.textContent = `${msg} · 클릭해서 선택`;
-    rows.forEach(b => {
-      const li = document.createElement('li');
-      li.tabIndex = 0;
-      li.textContent = buildingLabel(b);              // textContent 사용: 건물명에 특수문자가 있어도 안전
-      const small = document.createElement('small');
-      small.textContent = `${b.house_type} · ${placeOf(b)} · 거래 ${b.deal_count}건`;
-      li.append(small);
-      li.addEventListener('click', () => choose(b));
-      li.addEventListener('keydown', e => { if (e.key === 'Enter') choose(b); });
-      list.append(li);
-    });
-    list.hidden = false;
+    rows.forEach(b => addRow(buildingLabel(b), `${b.house_type} · ${placeOf(b)} · 거래 ${b.deal_count}건`, () => choose(b)));
   }
 
   function choose(b) {
@@ -813,6 +873,17 @@ function applyDeal(p, d, note = '') {
   $('s' + p).textContent =
     `${placeOf(picked[p])} · ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.contract_type || d.deal_type} 계약 (${monthsAgoText(d.deal_year, d.deal_month)})`
     + (note ? ` · ${note}` : '');                    // 건물명은 '이름' 칸에 있으므로 위치만
+}
+
+// 거래 목록을 치우고, 거래로 채운 뒤 고치지 않은 보증금·면적·월세는 비움 (주소로 집을 고를 때)
+function clearDeals(p) {
+  const box = { deposit: $('d' + p), area: $('qm' + p), rent: $('r' + p) };
+  const old = dealLeftovers(usedDeal[p], { deposit: box.deposit.value, area: box.area.value, rent: box.rent.value });
+  old.forEach(k => { box[k].value = ''; });
+  if (old.includes('deposit')) $('a' + p).value = '';   // 대출 금액은 보증금에서 계산한 값이라 같이 비움
+  $('deals' + p).hidden = true;
+  dealsOf[p] = [];
+  usedDeal[p] = null;
 }
 
 // 면적·정렬 선택칸, 신규/갱신 버튼 연결

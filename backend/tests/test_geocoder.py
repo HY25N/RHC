@@ -1,4 +1,4 @@
-# kakao_geocoder.py 시험: 시간 초과 재시도, 오류와 '주소 없음' 구별, 같은 동만 인정, 건물 위치(주소 → 키워드), 직장 찾기(주소 → 장소 후보)
+# kakao_geocoder.py 시험: 시간 초과 재시도, 오류와 '주소 없음' 구별, 같은 동만 인정, 건물 위치(주소 → 키워드), 직장 찾기(주소 → 장소 후보), 집 주소 찾기
 # 카카오 요청(requests.get)은 미리 정한 응답을 순서대로 돌려주는 가짜로 바꿈
 
 import pytest
@@ -208,3 +208,73 @@ def test_workplace_place_fallbacks(fake):
     r = kg.find_workplace("일공이")
     assert r[0]["address"] == "서울 강남구 역삼동 858"
     assert r[0]["category"] == "디자인"
+
+
+# ---------- 집 주소 찾기 (find_home): 정확한 주소만, 장소 이름은 찾지 않음 ----------
+
+def addr(name, kind="REGION_ADDR"):
+    """가짜 카카오 주소 하나"""
+    return {"address_type": kind, "address_name": name, "y": "37.54", "x": "126.84"}
+
+
+def test_home_exact_address(fake):
+    log, plan = fake
+    plan += [Resp(docs=[addr("서울 강서구 화곡동 409-136")])]
+    assert kg.find_home("화곡동 409-136") == [
+        {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-136", "latitude": 37.54, "longitude": 126.84}]
+    assert log == [("address.json", "화곡동 409-136")]
+
+
+def test_home_never_searches_places(fake):
+    # 동네·도로 전체만 맞거나 아무것도 없으면 '못 찾음'. 가게 이름으로 넘어가지 않음 (없는 주소가 '100억곱창'으로 잡히지 않게)
+    log, plan = fake
+    plan += [Resp(docs=[addr("서울 강서구 화곡동", "REGION"), addr("서울 강서구 화곡로", "ROAD")]), Resp(docs=[])]
+    assert kg.find_home("화곡동") == []
+    assert kg.find_home("강서구 화곡로 100") == []
+    assert [kind for kind, _ in log] == ["address.json", "address.json"]
+
+
+def test_home_same_address_in_many_cities(fake):
+    # 이름이 같은 길이 여러 도시에 있으면 모두 후보로 (최대 5개, 같은 주소는 한 번, 수도권만)
+    _, plan = fake
+    cities = ["경기 가평군 가평읍", "인천 제물포구", "인천 제물포구", "강원 춘천시", "경기 A시", "경기 B시", "경기 C시", "경기 D시"]
+    plan += [Resp(docs=[addr(f"{c} 중앙로 10", "ROAD_ADDR") for c in cities])]
+    r = kg.find_home("중앙로 10")
+    assert [x["address"] for x in r] == [f"{c} 중앙로 10" for c in
+                                         ["경기 가평군 가평읍", "인천 제물포구", "경기 A시", "경기 B시", "경기 C시"]]
+    assert {x["name"] for x in r} == {"중앙로 10"}
+
+
+@pytest.mark.parametrize("typed", ["화곡동 409-136", "서울 화곡동 409-136", "서울시 화곡동 409-136", "서울특별시 화곡동 409-136"])
+def test_home_adds_picked_gu(fake, typed):
+    log, plan = fake
+    plan += [Resp(docs=[addr("서울 강서구 화곡동 409-136")])]
+    assert len(kg.find_home(typed, "강서구")) == 1
+    assert log == [("address.json", "서울 강서구 화곡동 409-136")]
+
+
+def test_home_only_in_picked_gu(fake):
+    # 고른 구와 다른 구를 직접 치면: 친 그대로 찾고, 고른 구 밖의 주소는 버림
+    log, plan = fake
+    plan += [Resp(docs=[addr("서울 양천구 화곡로 100", "ROAD_ADDR")]),
+             Resp(docs=[addr("인천 중구 중앙로 10", "ROAD_ADDR"), addr("서울 중구 중앙로 10", "ROAD_ADDR")])]
+    assert kg.find_home("양천구 화곡로 100", "강서구") == []
+    assert log == [("address.json", "양천구 화곡로 100")]
+    assert [x["address"] for x in kg.find_home("중구 중앙로 10", "중구")] == ["서울 중구 중앙로 10"]
+
+
+@pytest.mark.parametrize("address, name", [
+    ("서울 강서구 화곡동 409-136", "화곡동 409-136"),
+    ("서울 강서구 화곡동 산 5-7", "화곡동 산 5-7"),
+    ("서울 중구 세종대로 지하 2", "세종대로 지하 2"),
+    ("경기 부천시 원미구 중동 1100", "중동 1100"),
+])
+def test_short_address(address, name):
+    assert kg.short_address(address) == name
+
+
+def test_home_kakao_error_raises(fake):
+    _, plan = fake
+    plan += [Resp(500)]
+    with pytest.raises(kg.KakaoRequestError):
+        kg.find_home("화곡동 409-136")

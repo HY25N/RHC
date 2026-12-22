@@ -88,3 +88,17 @@ test('monthsAgoText: calendar months, across years', () => {
   assert.equal(calc.monthsAgoText(2025, 12, new Date(2026, 0, 3)), '1개월 전');   // 작년 12월을 1월에
   assert.equal(calc.monthsAgoText(2027, 1, today), '이번 달');         // PC 날짜가 늦어도 '-1개월 전'이 나오지 않게
 });
+
+/* ── 집 주소로 위치 찾기 ── */
+test('hasNumber: address row only when the query has a number', () => {
+  for (const q of ['화곡동 70-2', '화곡로 100', '래미안2차']) assert.equal(calc.hasNumber(q), true, q);
+  for (const q of ['래미안', '화곡동', '', '제일 빌라']) assert.equal(calc.hasNumber(q), false, q);
+});
+
+test('dealLeftovers: inputs still holding the deal values', () => {
+  const deal = { deposit: 12000, monthly_rent: 0, exclusive_area: 84.9 };
+  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '12000', area: '85', rent: '0' }), ['deposit', 'area', 'rent']);
+  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '5000', area: '85', rent: '0' }), ['area', 'rent']);   // 보증금을 고쳤으면 남김
+  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '', area: '', rent: '' }), []);                       // 전세(월세 0)와 빈칸은 다름
+  assert.deepEqual(calc.dealLeftovers(null, { deposit: '12000', area: '85', rent: '0' }), []);               // 거래로 채운 적 없음
+});
