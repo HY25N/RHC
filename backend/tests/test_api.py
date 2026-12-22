@@ -435,7 +435,7 @@ def test_geocode_502_when_kakao_fails(client, monkeypatch):
 
 # ---------- 집 주소 찾기 (/address): 카카오 대신 가짜 find_home, DB는 안 씀 ----------
 
-HOME = {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-136", "latitude": 37.54, "longitude": 126.84}
+HOME = {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-136", "latitude": 37.54, "longitude": 126.84, "lot": None}
 
 
 def test_address_returns_results(client, monkeypatch):
@@ -451,7 +451,7 @@ def test_address_404_when_nothing_found(client, monkeypatch):
     monkeypatch.setattr(api, "find_home", lambda q, gu: [])
     r = client.get("/address", params={"q": "화곡로 100"})
     assert r.status_code == 404
-    assert r.json()["detail"] == "주소를 찾지 못했습니다. 동과 번지(화곡동 70-2)나 도로명 주소(화곡로 100)로 입력해 보세요."
+    assert r.json()["detail"] == "주소를 찾지 못했습니다. 동과 번지나 도로명 주소로 입력해 보세요."
 
 
 def test_address_without_asking_kakao(client, monkeypatch):
