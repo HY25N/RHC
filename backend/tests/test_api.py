@@ -1,18 +1,20 @@
-# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 거래 2000건 제한·압축·계약 구분, /data-info, CORS, DB 경로, DB가 없을 때 503
+# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 건물 검색(집 종류, 동·지번), 거래 2000건 제한·압축·계약 구분·집 종류, /data-info, CORS, DB 경로, DB가 없을 때 503
 # 진짜 DB 대신 시험마다 임시 DB를 만들어 api.DB_PATH를 바꿔 끼움
 
 import re
 import sqlite3
 from datetime import datetime
+from typing import get_args
 
 import pytest
 from fastapi.testclient import TestClient
 
 import api
 import database
+import molit_parser
 from helpers import BACKEND, deal
 
-BIG = dict(region_code="11110", dong="무악동", jibun="89", building_name="큰단지")
+BIG = dict(region_code="11110", house_type="아파트", dong="무악동", jibun="89", building_name="큰단지")
 
 
 @pytest.fixture
@@ -199,7 +201,7 @@ def test_buildings_has_no_coordinates(tmp_path, monkeypatch):
     database.save_deals([deal(building_name="자이테스트", deal_month=12)], db)
     monkeypatch.setattr(api, "DB_PATH", db)
     [b] = TestClient(api.app).get("/buildings", params={"q": "자이"}).json()
-    assert set(b) == {"region_code", "dong", "jibun", "building_name", "deal_count", "gu_name"}
+    assert set(b) == {"region_code", "house_type", "dong", "jibun", "building_name", "deal_count", "gu_name"}
 
 
 def test_buildings_special_chars_are_plain_letters(tmp_path, monkeypatch):
@@ -216,6 +218,94 @@ def test_buildings_special_chars_are_plain_letters(tmp_path, monkeypatch):
     assert found("A_B") == ["A_B타워"]          # 예전에는 AxB타워도 나옴
     assert found("!") == ["느낌표!빌"]
     assert found("래미") == ["래미안"]          # 보통 검색은 그대로
+
+
+@pytest.fixture
+def search(tmp_path, monkeypatch):
+    """거래 목록으로 임시 DB를 만들고 /buildings 를 부르는 함수를 돌려줌: search(거래들) → find(q=…, …)"""
+    def make(deals):
+        db = tmp_path / "f.db"
+        database.init_db(db)
+        database.save_deals(deals, db)
+        monkeypatch.setattr(api, "DB_PATH", db)
+        c = TestClient(api.app)
+
+        def find(**params):
+            res = c.get("/buildings", params=params)
+            assert res.status_code == 200
+            return [(b["building_name"], b["house_type"], b["jibun"]) for b in res.json()]
+        return find
+    return make
+
+
+def test_house_types_same_as_collection():
+    # 서버가 받는 집 종류 = 수집하는 집 종류 (한쪽만 고치는 실수 방지)
+    assert list(get_args(api.HouseType)) == list(molit_parser.HOUSE_TYPES)
+
+
+def test_same_name_and_jibun_split_by_house_type(search):
+    # 구·동·지번·이름이 모두 같은 오피스텔과 아파트 (12-22 측정: 297곳) → 따로 두 줄, 거래도 따로
+    same = dict(building_name="버넷하임1", dong="숭인동", jibun="1421")
+    find = search([deal(**same, house_type="아파트", deposit=50000), deal(**same, house_type="오피스텔", deposit=1000),
+                   deal(**same, house_type="오피스텔", deposit=2000)])
+    assert sorted(find(q="버넷")) == [("버넷하임1", "아파트", "1421"), ("버넷하임1", "오피스텔", "1421")]
+    assert find(q="버넷", house_type="오피스텔") == [("버넷하임1", "오피스텔", "1421")]
+    c = TestClient(api.app)
+    deposits = lambda kind: sorted(d["deposit"] for d in c.get(
+        "/deals", params=dict(region_code="11110", house_type=kind, **same)).json())
+    assert deposits("아파트") == [50000]
+    assert deposits("오피스텔") == [1000, 2000]
+
+
+def test_house_type_checked(client):
+    no_type = {k: v for k, v in BIG.items() if k != "house_type"}
+    assert client.get("/deals", params=no_type).status_code == 422            # 빠뜨리면 거래가 섞이므로 꼭 있어야 함
+    assert client.get("/deals", params={**BIG, "house_type": "원룸"}).status_code == 422
+    assert client.get("/buildings", params={"q": "자이", "house_type": "원룸"}).status_code == 422
+
+
+VILLAS = [deal(house_type="연립다세대", region_code="11500", dong=dong, jibun=jibun, building_name=name) for dong, jibun, name in [
+    ("화곡동", "70-2", "(70-2)"), ("화곡동", "70-21", "현대빌라"), ("화곡동", "170-2", "(170-2)"),
+    ("등촌동", "70-2", "그린빌"), ("화곡동", "5", "우성 1차"),
+    ("화곡동", "270-2", "동산빌라")]]          # 지번은 앞에서부터 맞춤 → '70-2' 로 찾으면 안 나옴
+
+
+@pytest.mark.parametrize("q, expected", [
+    ("화곡동 70-2", ["(70-2)", "(170-2)", "현대빌라"]),      # 지번이 딱 맞는 건물이 맨 앞
+    ("화곡동 현대", ["현대빌라"]),                            # 동 + 이름
+    ("현대 화곡", ["현대빌라"]),                              # 순서가 바뀌어도, 동 이름을 덜 쳐도
+    ("강서구 화곡동 5", ["우성 1차"]),                        # 화면에 보이는 주소를 그대로 쳐도 (구 이름)
+    ("우성 1차", ["우성 1차"]),                               # 띄어쓰기가 든 이름
+    ("  현대  ", ["현대빌라"]),
+    ("종로구 현대", []),
+    ("화곡동 없는집", []),                                    # 모든 낱말이 맞아야 함
+    ("   ", []),
+])
+def test_search_by_dong_and_jibun(search, q, expected):
+    assert [name for name, _, _ in search(VILLAS)(q=q)] == expected
+
+
+def test_name_matches_come_before_dong_matches(search):
+    # '신사' 를 치면 이름이 신사인 건물이 먼저, 신사동에 있는 건물은 그 뒤 (50개 제한에 이름이 밀려나지 않게)
+    find = search([deal(dong="신사동", jibun=str(i), building_name=f"가나{i:02d}") for i in range(60)]
+                  + [deal(dong="무악동", jibun="1", building_name="하늘신사")])
+    names = [n for n, _, _ in find(q="신사")]
+    assert len(names) == 50 and names[:2] == ["하늘신사", "가나00"]
+
+
+def test_dong_and_jibun_special_chars_are_plain_letters(search):
+    find = search(VILLAS)
+    assert find(q="%") == [] and find(q="_") == [] and find(q="화곡동 7_") == []
+
+
+def test_too_long_query_rejected(client):
+    assert client.get("/buildings", params={"q": "가 " * 60}).status_code == 422
+
+
+def test_html_sends_house_type_to_deals():
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    fill = html[html.index("async function fillFromDeals"):html.index("${API_BASE}/deals?")]
+    assert "house_type: b.house_type" in fill
 
 
 def test_deals_has_contract_type(client_with):
@@ -275,7 +365,7 @@ def test_small_response_not_gzipped_and_cors_ok(client_with):
 def test_503_when_db_missing(client, tmp_path):
     r = client.get("/buildings", params={"q": "자이"})
     assert r.status_code == 503 and "download_db.py" in r.json()["detail"]
-    assert client.get("/deals", params=dict(region_code="1", dong="a", jibun="1", building_name="b")).status_code == 503
+    assert client.get("/deals", params=BIG).status_code == 503
     assert client.get("/data-info").status_code == 503
     assert not (tmp_path / "none.db").exists()                       # 빈 DB 파일을 만들지 않음
     assert client.get("/health").status_code == 200 and client.get("/").status_code == 200

@@ -733,7 +733,7 @@ async function fillFromDeals(p, b) {
   const where = `${b.building_name} (${placeOf(b)})`;
   $('deals' + p).hidden = true;
   const params = new URLSearchParams({
-    region_code: b.region_code, dong: b.dong, jibun: b.jibun, building_name: b.building_name,
+    region_code: b.region_code, house_type: b.house_type, dong: b.dong, jibun: b.jibun, building_name: b.building_name,
   });
   try {
     const res = await fetch(`${API_BASE}/deals?${params}`);
