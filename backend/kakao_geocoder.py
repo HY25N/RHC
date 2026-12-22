@@ -1,7 +1,8 @@
 import os
+import re
 import requests
 from dotenv import load_dotenv
-from regions import SIDO, gu_name
+from regions import SEOUL_GU, SIDO, gu_name
 
 # .env 파일에서 환경변수 로드 (.env 위치에 맞게 설정)
 load_dotenv()
@@ -87,6 +88,37 @@ def find_workplace(query):
         results.append({"name": p["place_name"], "address": p.get("road_address_name") or p.get("address_name", ""),
                         "category": category, "latitude": float(p["y"]), "longitude": float(p["x"]), "approx": False})
     return results
+
+# 집 주소 찾기 설정
+HOME_RESULTS = 5           # 화면에 보여 줄 주소 후보 수 (이름이 같은 길이 여러 도시에 있을 때)
+HOME_FETCH = 30            # 걸러 낼 것을 생각해 카카오에는 최대치(30개)를 받음
+
+def short_address(address):
+    """화면 이름 칸·지도 이름표에 쓸 짧은 주소: '서울 강서구 화곡동 409-136' → '화곡동 409-136' ('산 5-7', '지하 2'는 앞의 동·길 이름까지)"""
+    parts = address.split()
+    count = 3 if parts[-2:-1] in (["산"], ["지하"]) else 2
+    return " ".join(parts[-count:])
+
+def find_home(query, gu=""):
+    """
+    집 주소 찾기 (/address 에서 사용). 실거래 검색에 없는 집(다가구 등)의 위치. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
+    정확한 주소만, 수도권만, 최대 5개. 직장 찾기와 달리 장소 이름은 찾지 않음 (없는 주소를 치면 가게가 집으로 잡히므로)
+    gu(구 이름)를 주면 그 구 안의 주소만. 검색어에 구 이름이 없으면 앞에 붙여서 찾음
+    결과: [{name, address, latitude, longitude}], 못 찾으면 []. 카카오 연결·키·오류 응답이면 KakaoRequestError
+    """
+    if gu and not any(name in query for name in SEOUL_GU.values()):
+        rest = re.sub(r"^서울(특별시|시)?\s+", "", query)      # '서울 화곡동 …' → '서울 강서구 화곡동 …'
+        query = f"서울 {gu} {rest}"
+    results = {}                                               # 주소 → 결과 (같은 주소는 한 번만)
+    for d in _kakao_documents("address", {"query": query, "size": HOME_FETCH}):
+        address = d["address_name"]
+        if d.get("address_type") not in EXACT_ADDRESS or not in_capital_area(address):
+            continue
+        if gu and not address.startswith(f"서울 {gu} "):
+            continue
+        results.setdefault(address, {"name": short_address(address), "address": address,
+                                     "latitude": float(d["y"]), "longitude": float(d["x"])})
+    return list(results.values())[:HOME_RESULTS]
 
 def get_coordinates_by_keyword(gu, dong, building_name):
     """
