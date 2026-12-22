@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from database import DB_PATH
-from kakao_geocoder import KakaoRequestError, find_building_location, find_workplace
+from kakao_geocoder import KakaoRequestError, find_building_location, find_home, find_workplace
 from kakao_route import KakaoQuotaError, find_car_routes, find_transit_routes, find_walk_routes, next_workday_8am
 from regions import SEOUL_GU, gu_code, gu_name
 
@@ -168,6 +168,25 @@ def geocode(address: str = Query(..., min_length=1, description="직장 주소·
             raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
     if not results:
         raise HTTPException(status_code=404, detail="찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요.")
+    return {"results": results}
+
+
+@app.get("/address")
+def home_address(
+    q: str = Query(..., min_length=1, max_length=100, description="집 주소 (예: 화곡동 70-2, 화곡로 100)"),
+    region_code: str | None = Query(None, description="구 코드 (예: 11500). 비우면 수도권 전체"),
+):
+    """집 주소로 위치 찾기 (실거래 검색에 없는 다가구 등). 정확한 주소만 최대 5개. 카카오에서 바로 찾아 돌려주고 저장하지 않음"""
+    query, gu = q.strip(), gu_name(region_code) if region_code else ""
+    results = []
+    if query and (gu or not region_code):      # 모르는 구 코드면 카카오에 묻지 않음
+        try:
+            results = find_home(query, gu)
+        except KakaoRequestError as e:
+            print(f"/address 카카오 오류: {str(e).split(':')[0]}")   # 상태 코드까지만 (카카오 응답 본문은 남기지 않음)
+            raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
+    if not results:
+        raise HTTPException(status_code=404, detail="주소를 찾지 못했습니다. 동과 번지(화곡동 70-2)나 도로명 주소(화곡로 100)로 입력해 보세요.")
     return {"results": results}
 
 
