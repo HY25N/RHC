@@ -238,8 +238,22 @@ function monthsAgoText(year, month, today = new Date()) {
   return months > 0 ? `${months}개월 전` : '이번 달';
 }
 
+/* ── 집 주소로 위치 찾기 ── */
+// 검색어에 숫자(번지·건물번호)가 있는지. 있을 때만 '이 주소로 위치만 찾기' 줄을 보여 줌
+function hasNumber(q) {
+  return /\d/.test(q);
+}
+
+// 거래 d 로 채운 뒤 고치지 않은 칸의 이름 (주소로 집을 바꾸면 이 칸만 비움: 앞 건물의 값이 새 집 값으로 남지 않게)
+// now 는 지금 입력칸의 글자 { deposit, area, rent }. d 가 null 이면(거래로 채운 적 없음) 빈 목록
+function dealLeftovers(d, now) {
+  if (!d) return [];
+  const filled = { deposit: d.deposit, area: areaKey(d), rent: d.monthly_rent };
+  return Object.keys(filled).filter(k => now[k] !== '' && Number(now[k]) === filled[k]);
+}
+
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
   module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
-    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea, buildingLabel, monthsAgoText };
+    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea, buildingLabel, monthsAgoText, hasNumber, dealLeftovers };
 }
