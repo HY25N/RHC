@@ -17,6 +17,8 @@ HOUSE_TYPES = {
     "연립다세대": ("RTMSDataSvcRHRent", "mhouseNm"),
 }
 
+session = requests.Session()    # 연결을 한 번 맺어 계속 씀 (요청마다 새로 맺으면 4배쯤 느림)
+
 class DailyLimitError(Exception):
     """공공데이터포털 호출 한도 초과 (하루 한도, 또는 기다려도 계속 HTTP 429)"""
 
@@ -68,10 +70,10 @@ def recent_months(n=3, today=None):
 def request_with_retry(url):
     """국토부 요청. 응답이 없거나(timeout) 연결이 끊기면 한 번만 다시 시도"""
     try:
-        return requests.get(url, timeout=REQUEST_TIMEOUT)
+        return session.get(url, timeout=REQUEST_TIMEOUT)
     except requests.RequestException as e:
         print(f"  요청 실패({type(e).__name__}), 한 번 더 시도합니다...")
-        return requests.get(url, timeout=REQUEST_TIMEOUT)   # 두 번째도 실패하면 오류가 위로 올라감
+        return session.get(url, timeout=REQUEST_TIMEOUT)    # 두 번째도 실패하면 오류가 위로 올라감
 
 def request_with_wait(url):
     """국토부 요청. '요청이 너무 많음'(HTTP 429)이면 기다렸다 다시, 그래도 계속 429면 DailyLimitError"""
