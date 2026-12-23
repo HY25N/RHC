@@ -102,6 +102,7 @@ const toPyeong = sqm => sqm * 121 / 400;
 
 // 매물 하나의 RHC 계산
 // x   = { name, deposit, loanAmount, loanRate, rent, mgmt, util, commuteMin, fare, area }  (금액 만원, 금리 연 %, 통근 편도 분, 전용 면적 ㎡ — 없으면 0)
+//       noCommute = 통근 시간이 빈칸인지 (아직 모름. 0을 넣은 것과 구별)
 // ctx = { days, hourly, timeValue, savingRate }  (월 근무일, 시급 만원/시간, 시간 가치 %, 예금리 연 %)
 // RHC = ① 고정 주거비 + ② 보증금 비용 + ③ 통근 비용
 //     = 실제 지출비(①, 대출 이자, 교통비) + 암묵적 비용(예치 이자 손실, 시간)
@@ -117,7 +118,7 @@ function calcListing(x, ctx) {
   const total = cash + hidden;                                                // RHC
   const area = x.area > 0 ? x.area : null;                                    // 면적이 없으면 평·평당 표시 안 함
   return {
-    name: x.name, fixed, loan, loanInterest, depositLoss, fare: x.fare, commuteHours, timeCost,
+    name: x.name, fixed, loan, loanInterest, depositLoss, fare: x.fare, commuteHours, timeCost, noCommute: !!x.noCommute,
     cash, hidden,
     total,
     nonTime: cash + depositLoss,                                              // 시간을 뺀 비용 (손익분기 계산용)
@@ -137,11 +138,12 @@ function listingReady(l) {
 // A, B 는 calcListing 결과. 차이가 0.05만원 미만이면 winner 는 null (거의 같음)
 // 손익분기: 통근이 짧은 쪽(fast)이 시간 말고 더 내는 돈(extra) ÷ 아끼는 시간 = 시간 1시간의 값(원)
 function compareListings(A, B) {
+  const noCommute = A.noCommute === B.noCommute ? null : (A.noCommute ? 'A' : 'B');   // 한쪽만 통근 시간을 모름 → 0분으로 계산된 쪽이 엉뚱하게 이기므로 판정하지 않음 (둘 다 모르면 같은 조건)
   const diff = Math.abs(A.total - B.total);
-  const winner = diff < 0.05 ? null : (A.total <= B.total ? 'A' : 'B');
+  const winner = noCommute || diff < 0.05 ? null : (A.total <= B.total ? 'A' : 'B');
   const dh = A.commuteHours - B.commuteHours;
   let breakeven = null;
-  if (Math.abs(dh) >= 0.05) {                                // 통근 시간이 거의 같으면 손익분기 없음
+  if (!noCommute && Math.abs(dh) >= 0.05) {                  // 통근 시간이 거의 같으면 손익분기 없음
     const fast = dh < 0 ? 'A' : 'B';
     const [F, S] = fast === 'A' ? [A, B] : [B, A];
     const extra = F.nonTime - S.nonTime, hoursSaved = Math.abs(dh);
@@ -153,12 +155,13 @@ function compareListings(A, B) {
     const gap = Math.max(A.area, B.area) / Math.min(A.area, B.area) - 1;
     if (gap > 0.2) areaGap = gap;
   }
-  return { winner, diff, yearly: diff * 12, breakeven, areaGap };
+  return { winner, diff, yearly: diff * 12, breakeven, areaGap, noCommute };
 }
 
 // 판정 문구 (비용만 말함. '유리'는 손익분기에서만) + 면적 경고
 function verdictText(A, B, cmp) {
   let verdict = '두 매물의 한 달 비용이 거의 같습니다.';
+  if (cmp.noCommute) verdict = `매물 ${cmp.noCommute}의 통근 시간이 있어야 비교할 수 있어요.`;
   if (cmp.winner) {
     const name = (cmp.winner === 'A' ? A : B).name, plain = `매물 ${cmp.winner}`;
     const label = name === plain ? plain : `${plain}(${name})`;   // 이름이 기본값이면 괄호 생략
