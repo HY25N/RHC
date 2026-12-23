@@ -32,7 +32,7 @@ def _kakao_documents(kind, params):
                 raise KakaoRequestError(f"연결 실패: {type(e).__name__}") from e
             continue
         if response.status_code != 200:
-            raise KakaoRequestError(f"Status Code {response.status_code}: {response.text}")
+            raise KakaoRequestError(f"Status Code {response.status_code}")   # 서버 기록에 찍히므로 응답 본문은 넣지 않음
         return response.json().get("documents") or []
 
 def search_address(address):
