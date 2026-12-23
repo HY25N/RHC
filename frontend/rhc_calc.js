@@ -210,6 +210,12 @@ function areaList(deals) {
   return Object.keys(count).map(Number).filter(a => !info || count[a].신규 + count[a].갱신 > 0).sort((x, y) => x - y);
 }
 
+// 면적 목록에 보이는 면적의 거래만. 목록에 없는 면적은 고를 수 없으므로 유형·시작 거래를 정할 때도 빼야 함
+function listedDeals(deals) {
+  const areas = areaList(deals);
+  return deals.filter(d => areas.includes(areaKey(d)));
+}
+
 // 건물을 골랐을 때 시작할 종류와 면적: 신규가 있으면 최신 신규, 없으면 최신 갱신. 계약 구분이 없으면 종류 null + 최신 거래 면적
 function startPick(deals) {
   const first = deals.find(d => d.contract_type === '신규') || deals.find(d => d.contract_type === '갱신');
@@ -217,12 +223,28 @@ function startPick(deals) {
   return { kind: null, area: deals.length ? areaKey(deals[0]) : null };
 }
 
-// 면적을 바꿨을 때 종류: 그 면적에 지금 종류가 있으면 그대로, 없고 반대 종류가 있으면 반대로 (빈 표가 안 생기게)
+// 면적·유형을 바꿨을 때 종류: 그 면적에 지금 종류가 있으면 그대로, 없으면 다른 종류 (빈 표가 안 생기게). 둘 다 없으면 null
 function kindForArea(deals, area, kind) {
-  if (kind === null) return null;
-  const has = k => deals.some(d => areaKey(d) === area && d.contract_type === k);
-  if (!has(kind) && has(otherKind(kind))) return otherKind(kind);
-  return kind;
+  const order = kind === '갱신' ? ['갱신', '신규'] : ['신규', '갱신'];
+  return order.find(k => dealsFor(deals, area, k).length > 0) || null;
+}
+
+/* ── 전세/월세 버튼 ── 거래 d 의 d.deal_type 은 '전세' / '월세' (서버가 월세 0이면 전세) */
+const otherType = type => (type === '전세' ? '월세' : '전세');
+
+// 건물을 골랐을 때 시작할 유형: want(다른 매물의 유형)가 이 건물에 있으면 그것, 아니면 최신 신규(없으면 갱신) 거래의 유형
+function startType(deals, want) {
+  if (deals.some(d => d.deal_type === want)) return want;
+  const first = deals.find(d => d.contract_type === '신규') || deals.find(d => d.contract_type === '갱신') || deals[0];
+  return first.deal_type;
+}
+
+// 다른 매물(name)을 따라 유형이 달라졌거나 따라갈 수 없을 때의 안내. 그 밖에는 ''
+function typeNote(deals, want, name) {
+  if (!want) return '';
+  const type = startType(deals, want);
+  if (type !== want) return `${want}가 없어 ${type}`;
+  return startType(deals, null) === want ? '' : `${name}와 같은 ${want}`;
 }
 
 /* ── 건물 이름과 계약 시기 표시 ── */
@@ -280,6 +302,6 @@ function placeFromAddress(address, latitude, longitude) {
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
   module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
-    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
+    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
     lotOf, sameLot, placeFromAddress };
 }
