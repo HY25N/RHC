@@ -87,10 +87,13 @@ def request_with_wait(url):
     return response
 
 def fetch_real_estate_data(deal_ymd, lawd_cd, house_type="아파트"):
-    """구(lawd_cd) 하나의 한 달(deal_ymd) 거래를 집 종류 하나만 모두 가져옴. 오류가 나면 그 전까지 가져온 것만 돌려줌"""
+    """
+    구(lawd_cd) 하나의 한 달(deal_ymd) 거래를 집 종류 하나만 모두 가져옴
+    돌려주는 값: (거래 목록, 끝까지 받았는지). 오류가 나면 (그 전까지 가져온 것, False)
+    """
     api_key = os.getenv("MOLIT_API_KEY")
     api_name = HOUSE_TYPES[house_type][0]
-    base_url = f"http://apis.data.go.kr/1613000/{api_name}/get{api_name}"
+    base_url = f"https://apis.data.go.kr/1613000/{api_name}/get{api_name}"
     num_of_rows = 1000  # 한 페이지당 요청 건수 (미지정 시 API 기본값 10건)
 
     all_deals = []
@@ -142,10 +145,10 @@ def fetch_real_estate_data(deal_ymd, lawd_cd, house_type="아파트"):
 
         if failed:
             print(f"  [{deal_ymd}] 수집 중단: 오류 전까지 {len(all_deals)}건만 가져왔습니다.")
-        return all_deals
+        return all_deals, not failed
 
     except DailyLimitError:
         raise               # 한도 초과는 여기서 삼키지 않고 main.py까지 올려 보냄
     except Exception as e:
         print(f"  데이터 파싱 에러: {e}")
-        return all_deals    # 오류 전까지 가져온 것은 버리지 않음
+        return all_deals, False     # 오류 전까지 가져온 것은 버리지 않음

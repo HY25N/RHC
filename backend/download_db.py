@@ -11,7 +11,7 @@ import requests
 from database import DB_PATH, SCHEMA_VERSION
 
 # 고정 'data' 릴리스의 첨부 파일 주소. 환경 변수 RHC_DB_URL이 있으면 그 주소를 씀
-DEFAULT_DB_URL = "https://github.com/HY25N/RHC/releases/download/data/rhc_database.db"
+DEFAULT_DB_URL = "https://github.com/HY25N/RHC/releases/download/data/rhc_deals.db"
 SQLITE_HEADER = b"SQLite format 3\x00"   # 모든 SQLite 파일의 맨 앞 16바이트
 
 
@@ -25,7 +25,7 @@ def check_db(path):
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version != SCHEMA_VERSION:
             raise ValueError(f"DB 구조 버전이 {version}입니다 (필요: {SCHEMA_VERSION})")
-        return conn.execute("SELECT COUNT(*) FROM real_estate_deals").fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0]
     except sqlite3.DatabaseError as e:
         raise ValueError(f"DB를 읽지 못했습니다: {e}")
     finally:
