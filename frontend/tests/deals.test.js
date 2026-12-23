@@ -137,3 +137,34 @@ test('placeFromAddress: clicked spot with short name, capital area only', () => 
   assert.equal(calc.placeFromAddress(kakao('인천', '남동구', '구월동', '1138'), 37.4, 126.7).name, '구월동 1138');
   assert.equal(calc.placeFromAddress(kakao('부산', '연제구', '연산동', '1000'), 35.1, 129.0), null);                  // 수도권 밖
 });
+
+/* ── 전세/월세 버튼 ── */
+// 가짜 거래 (최신순). 서버 /deals 는 유형 deal_type 을 같이 줌
+const t = (area, type, kind) => ({ exclusive_area: area, deal_type: type, contract_type: kind });
+const BOTH = [t(59, '월세', '갱신'), t(59, '월세', '신규'), t(84, '전세', '갱신'), t(84, '월세', '신규')];
+const RENT_ONLY = [t(59, '월세', '신규')];
+
+test('otherType swaps', () => {
+  assert.equal(calc.otherType('전세'), '월세');
+  assert.equal(calc.otherType('월세'), '전세');
+});
+
+test('startType: follows the other listing, else the latest 신규 deal', () => {
+  assert.equal(calc.startType(BOTH, '전세'), '전세');                     // 다른 매물과 같게 (갱신뿐이어도)
+  assert.equal(calc.startType(RENT_ONLY, '전세'), '월세');                // 이 건물에 없으면 있는 유형
+  assert.equal(calc.startType(BOTH, null), '월세');                       // 다른 매물이 비었으면 최신 신규의 유형
+  assert.equal(calc.startType([t(59, '전세', '갱신')], null), '전세');
+});
+
+test('typeNote: says why the type differs from usual', () => {
+  assert.equal(calc.typeNote(BOTH, '전세', '매물 A'), '매물 A와 같은 전세');
+  assert.equal(calc.typeNote(BOTH, '월세', '매물 A'), '');                 // 원래도 월세
+  assert.equal(calc.typeNote(RENT_ONLY, '전세', '매물 B'), '전세가 없어 월세');
+  assert.equal(calc.typeNote(BOTH, null, '매물 A'), '');
+});
+
+test('kindForArea: picks a kind that exists, null when only blank deals', () => {
+  assert.equal(calc.kindForArea([t(84, '전세', '갱신')], 84, '신규'), '갱신');
+  assert.equal(calc.kindForArea([t(59, '전세', '')], 59, '신규'), null);
+  assert.equal(calc.kindForArea(BOTH, 59, null), '신규');
+});
