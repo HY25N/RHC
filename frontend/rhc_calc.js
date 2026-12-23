@@ -318,9 +318,21 @@ function regionCode(regions, sido, city, gu) {
   return codes[0].slice(0, n);
 }
 
+// 직장 후보를 가까운 곳부터 보여 줄 기준: 고른 매물 → 고른 지역 → 지도 한가운데. /geocode 본문에 같이 보냄
+// homes = 매물 A·B { latitude, longitude, … } (안 골랐거나 위치를 못 찾았으면 좌표 없음), codes = A·B 의 지역 번호, center = 지도 한가운데
+function workplaceNear(homes, codes, center) {
+  const near = c => ({ near: { latitude: c.latitude, longitude: c.longitude } });
+  const home = homes.find(h => h && h.latitude != null);
+  if (home) return near(home);
+  const code = codes.find(Boolean);
+  if (code) return { region_code: code };
+  const inKorea = center && center.latitude >= 33 && center.latitude <= 39 && center.longitude >= 124 && center.longitude <= 132;
+  return inKorea ? near(center) : {};                   // 우리나라 밖이면 서버가 거절하므로(422) 기준 없이 찾음
+}
+
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
   module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
-    lotOf, sameLot, placeFromAddress, regionNames, regionCode };
+    lotOf, sameLot, placeFromAddress, regionNames, regionCode, workplaceNear };
 }

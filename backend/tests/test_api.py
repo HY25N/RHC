@@ -150,6 +150,13 @@ def test_html_has_no_example_place():
     assert hints == ["주소·역·회사 이름", "건물명, 동·번지, 도로명 주소", "건물명, 동·번지, 도로명 주소"]
 
 
+def test_html_sends_workplace_in_body():
+    # 직장과 기준 위치는 주소창이 아니라 본문으로 (서버 접속 기록에 안 남게)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "/geocode`, {" in html and "/geocode?" not in html
+    assert "body: JSON.stringify({ query, ...near })" in html
+
+
 def test_html_map_menu():
     # 지도 우클릭 메뉴: 좌표 → 주소는 카카오 SDK 의 services 로 바로 물음 (좌표를 우리 서버로 보내지 않음)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
@@ -534,30 +541,58 @@ GANGNAM = {"name": "강남역 2호선", "address": "서울 강남구 강남대�
 
 def test_geocode_returns_results(client, monkeypatch):
     asked = []
-    monkeypatch.setattr(api, "find_workplace", lambda q: asked.append(q) or [GANGNAM])
-    r = client.get("/geocode", params={"address": "  강남역 "})
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: asked.append((q, near)) or [GANGNAM])
+    r = client.post("/geocode", json={"query": "  강남역 "})
     assert r.status_code == 200
     assert r.json() == {"results": [GANGNAM]}
-    assert asked == ["강남역"]                                        # 앞뒤 빈칸은 떼고 찾음
+    assert client.post("/geocode", json={"query": "강남역", "near": {"latitude": 37.36, "longitude": 127.1}}).status_code == 200
+    assert asked == [("강남역", None), ("강남역", (37.36, 127.1))]    # 앞뒤 빈칸은 떼고 찾음
+
+
+def test_geocode_near_region(client, monkeypatch):
+    # 매물이 아직 없으면 고른 지역의 한가운데가 기준. 모르는 지역 번호면 기준 없이 찾음
+    asked, regions = [], []
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: asked.append(near) or [GANGNAM])
+    monkeypatch.setattr(api, "region_center", lambda name: regions.append(name) or (37.42, 127.12))
+    for code in ("4113", "41135", "99999"):
+        assert client.post("/geocode", json={"query": "강남역", "region_code": code}).status_code == 200
+    assert regions == ["경기 성남시", "경기 성남시 분당구"]
+    assert asked == [(37.42, 127.12), (37.42, 127.12), None]
+    # 기준 위치를 직접 주면 그것이 먼저
+    client.post("/geocode", json={"query": "강남역", "region_code": "4113", "near": {"latitude": 37.5, "longitude": 127.0}})
+    assert asked[-1] == (37.5, 127.0) and len(regions) == 2
+
+
+def test_geocode_does_not_put_place_in_address_bar(client, monkeypatch, capsys):
+    # 주소창(GET)으로 받으면 직장·기준 위치가 서버 접속 기록에 남음 → POST 만. 오류 기록에도 안 남김
+    assert client.get("/geocode", params={"address": "강남역"}).status_code == 405
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: (_ for _ in ()).throw(api.KakaoRequestError("Status Code 500")))
+    client.post("/geocode", json={"query": "강남역", "near": {"latitude": 37.3612, "longitude": 127.1034}})
+    out = "".join(capsys.readouterr())
+    assert "Status Code 500" in out and not re.search("37.3612|127.1034|강남역", out)
 
 
 def test_geocode_404_when_nothing_found(client, monkeypatch):
-    monkeypatch.setattr(api, "find_workplace", lambda q: [])
-    r = client.get("/geocode", params={"address": "없는곳"})
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: [])
+    r = client.post("/geocode", json={"query": "없는곳"})
     assert r.status_code == 404
     assert r.json()["detail"] == "찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요."
 
 
 def test_geocode_404_for_blank_without_asking_kakao(client, monkeypatch):
-    monkeypatch.setattr(api, "find_workplace", lambda q: pytest.fail("빈칸인데 카카오에 물어봄"))
-    assert client.get("/geocode", params={"address": "   "}).status_code == 404
+    for name in ("find_workplace", "region_center"):
+        monkeypatch.setattr(api, name, lambda *a: pytest.fail("빈칸인데 카카오에 물어봄"))
+    assert client.post("/geocode", json={"query": "   ", "region_code": "41135"}).status_code == 404
 
 
-def test_geocode_502_when_kakao_fails(client, monkeypatch):
-    def boom(q):
+@pytest.mark.parametrize("name", ["find_workplace", "region_center"])
+def test_geocode_502_when_kakao_fails(client, monkeypatch, name):
+    def boom(*args):
         raise api.KakaoRequestError("Status Code 500")
-    monkeypatch.setattr(api, "find_workplace", boom)
-    r = client.get("/geocode", params={"address": "강남역"})
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: [GANGNAM])
+    monkeypatch.setattr(api, "region_center", lambda region: (37.42, 127.12))
+    monkeypatch.setattr(api, name, boom)                               # 둘 중 하나만 실패하게
+    r = client.post("/geocode", json={"query": "강남역", "region_code": "41135"})
     assert r.status_code == 502
     assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
 

@@ -141,8 +141,8 @@ def test_location_keyword_error_raises(fake):
 
 def place(name, road="서울 강남구 강남대로 396", jibun="서울 강남구 역삼동 858", group="지하철역",
           cat="교통,수송 > 지하철,전철 > 수도권2호선", code="SW8"):
-    """가짜 카카오 장소 하나"""
-    return {"place_name": name, "road_address_name": road, "address_name": jibun, "category_group_code": code,
+    """가짜 카카오 장소 하나 (이름이 같으면 같은 장소)"""
+    return {"id": name, "place_name": name, "road_address_name": road, "address_name": jibun, "category_group_code": code,
             "category_group_name": group, "category_name": cat, "y": "37.498", "x": "127.028"}
 
 
@@ -155,9 +155,56 @@ def test_workplace_exact_address_only(fake):
     assert len(log) == 1                                    # 정확한 주소면 장소 검색은 하지 않음
 
 
+CENTRAL_100 = [("서울 구로구 중앙로 100", "37.50", "126.85"), ("경기 파주시 중앙로 100", "37.76", "126.77"),
+               ("경기 평택시 중앙로 100", "36.99", "127.09"), ("충남 천안시 동남구 중앙로 100", "36.81", "127.15")]
+
+
+@pytest.mark.parametrize("near, first", [(None, "서울 구로구"), ((37.0, 127.1), "경기 평택시"), ((37.8, 126.8), "경기 파주시")])
+def test_workplace_same_address_in_many_cities(fake, near, first):
+    # '중앙로 100'은 여러 도시에 있음 → 하나로 정하지 않고 모두 보여 줌 (가까운 순, 수도권만)
+    log, plan = fake
+    plan += [Resp(docs=[{"address_type": "ROAD_ADDR", "address_name": a, "y": y, "x": x} for a, y, x in CENTRAL_100])]
+    r = kg.find_workplace("중앙로 100", near)
+    assert len(r) == 3 and r[0]["address"] == f"{first} 중앙로 100"
+    assert all(x["category"] == "주소" and not x["approx"] and "천안" not in x["name"] for x in r)
+    assert log == [("address.json", "중앙로 100")]
+
+
+def test_workplace_shows_at_most_ten_addresses(fake):
+    _, plan = fake
+    plan += [Resp(docs=[{"address_type": "ROAD_ADDR", "address_name": f"경기 가{i}시 중앙로 1", "y": "37", "x": "127"} for i in range(12)])]
+    assert len(kg.find_workplace("중앙로 1")) == 10
+
+
+def test_workplace_near_places_first(fake, monkeypatch):
+    # 기준 위치가 있으면: 가까운 곳 5개 + 지금 방식 5개. 두 묶음 모두 지하철역 먼저, 겹치는 곳은 한 번만
+    _, plan = fake
+    shop = lambda n: place(n, group="", code="", cat="가전")
+    plan += [Resp(), Resp(docs=[*map(shop, ["매장1", "매장2", "본사", "매장3"]), place("가까운역"), shop("매장4"), shop("매장5")]),
+             Resp(docs=[*map(shop, ["본사", "캠퍼스", "빌딩"]), place("먼역"), *map(shop, ["센터1", "센터2", "센터3"])])]
+    asked = []
+    get = kg.requests.get
+    def spy(url, headers=None, params=None, timeout=None):
+        if url.endswith("keyword.json"): asked.append((params.get("y"), params.get("x"), params["size"], params["rect"]))
+        return get(url, headers=headers, params=params, timeout=timeout)
+    monkeypatch.setattr(kg.requests, "get", spy)
+    r = kg.find_workplace("삼성전자", (37.36, 127.1))
+    assert [x["name"] for x in r] == ["가까운역", "매장1", "매장2", "본사", "매장3", "먼역", "캠퍼스", "빌딩", "센터1", "센터2"]
+    assert asked == [(37.36, 127.1, 15, kg.CAPITAL_RECT), (None, None, 15, kg.CAPITAL_RECT)]
+
+
+@pytest.mark.parametrize("docs, center", [
+    ([{"address_type": "REGION", "address_name": "경기 성남시", "y": "37.42", "x": "127.12"}], (37.42, 127.12)), ([], None)])
+def test_region_center(fake, docs, center):
+    log, plan = fake
+    plan += [Resp(docs=docs)]
+    assert kg.region_center("경기 성남시") == center
+    assert log == [("address.json", "경기 성남시")]
+
+
 def test_workplace_region_then_places(fake):
     log, plan = fake
-    plan += [Resp(docs=[{"address_type": "REGION", "address_name": "서울 용산구", "y": "37.53", "x": "126.98"}]),
+    plan += [Resp(docs=[{"address_type": "REGION", "address_name": a, "y": "37.53", "x": "126.98"} for a in ("서울 용산구", "서울 용산구 용산동1가")]),
              Resp(docs=[place("용산역"), place("용산전자상가"), place("용산공원")])]
     r = kg.find_workplace("용산")
     assert [x["name"] for x in r] == ["서울 용산구", "용산역", "용산전자상가", "용산공원"]
