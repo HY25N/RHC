@@ -1226,7 +1226,7 @@ function setWorkplace(w) {
 
 /* ── 4-9 직장 위치 (/geocode) ──────────────────────── */
 // 직장 주소·역·회사 이름을 좌표로 바꿈. 카카오 REST 키는 서버에만 있으므로 브라우저는 백엔드 /geocode 만 부릅니다.
-// 서버가 후보를 1개 주면 바로 선택, 여러 개면 목록에서 고름. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
+// 후보는 가까운 곳(고른 매물 → 고른 지역 → 지도 한가운데)부터. 서버가 1개 주면 바로 선택, 여러 개면 목록에서 고름. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
 let workplace = null;                                 // 고른 직장 { address, latitude, longitude }, 아직 없으면 null
 const WORK_HINT = $('workMsg').textContent;           // 처음 안내 글자 (직장을 지우면 다시 보여 줌)
 
@@ -1240,7 +1240,12 @@ async function findWorkplace() {
   btn.disabled = true;                                // 응답 올 때까지 다시 누르지 못하게
   msg.textContent = '찾는 중…';
   try {
-    const res = await fetch(`${API_BASE}/geocode?address=${encodeURIComponent(query)}`);
+    const c = map && map.getCenter();
+    const near = workplaceNear([picked.A, picked.B], [pickedRegion('A').code, pickedRegion('B').code],
+      c && { latitude: c.getLat(), longitude: c.getLng() });
+    const res = await fetch(`${API_BASE}/geocode`, {   // 좌표가 서버 기록에 남지 않게 본문으로 보냄
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, ...near }),
+    });
     if (workplace !== before) return;                 // 지도에서 고른 직장을 옛 결과로 덮어쓰지 않음
     if (res.status === 404 || res.status === 502) {   // 못 찾음·카카오 문제: 서버 안내 문구를 보여 주고 예전 직장은 그대로 둠
       const kept = workplace ? ` (지금 직장: ${workplace.address} 그대로)` : '';
@@ -1269,7 +1274,7 @@ function showWorkplaces(results) {
     li.tabIndex = 0;
     li.textContent = r.name;                          // textContent 사용: 장소 이름에 특수문자가 있어도 안전
     const small = document.createElement('small');
-    small.textContent = `${r.address} · ${r.category}`;
+    small.textContent = r.name === r.address ? r.category : `${r.address} · ${r.category}`;
     li.append(small);
     li.addEventListener('click', () => pickWorkplace(r));
     li.addEventListener('keydown', e => { if (e.key === 'Enter') pickWorkplace(r); });

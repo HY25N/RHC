@@ -201,3 +201,17 @@ test('kindForArea: picks a kind that exists, null when only blank deals', () => 
   assert.equal(calc.kindForArea([t(59, '전세', '')], 59, '신규'), null);
   assert.equal(calc.kindForArea(BOTH, 59, null), '신규');
 });
+
+/* ── 직장 찾기의 기준 위치 ── */
+test('workplaceNear: home first, then picked region, then map center', () => {
+  const at = (latitude, longitude) => ({ latitude, longitude });
+  const A = { building_name: '가', ...at(37.36, 127.1) }, B = { building_name: '나', ...at(37.5, 126.9) }, center = at(37.57, 126.98);
+  const point = c => ({ near: at(c.latitude, c.longitude) });                                 // 건물 이름 같은 것은 보내지 않음
+  assert.deepEqual(calc.workplaceNear([A, B], ['11680', '41'], center), point(A));            // 매물이 둘이면 A
+  assert.deepEqual(calc.workplaceNear([{ building_name: '위치를 못 찾은 집' }, B], ['11680', ''], center), point(B));
+  assert.deepEqual(calc.workplaceNear([null, null], ['', '4113'], center), { region_code: '4113' });
+  assert.deepEqual(calc.workplaceNear([null, null], ['', ''], center), point(center));
+  assert.deepEqual(calc.workplaceNear([null, null], ['', ''], null), {});                     // 지도를 못 불러옴
+  for (const c of [at(39.5, 127), at(32.9, 127), at(37, 123.9), at(37, 132.1)])
+    assert.deepEqual(calc.workplaceNear([null, null], ['', ''], c), {});                      // 우리나라 밖: 서버가 거절하므로 안 보냄
+});
