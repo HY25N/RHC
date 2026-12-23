@@ -238,10 +238,10 @@ test('walkGaps: nothing within 30m or without points', () => {
   assert.deepEqual(calc.walkGaps({ lines: [] }, start, end), []);
 });
 
-test('fareMissingText: which listings lack the car cost', () => {
+test('fareMissingText: which listings lack the fare', () => {
   assert.equal(calc.fareMissingText([]), '');
-  assert.equal(calc.fareMissingText(['B']), '매물 B는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
-  assert.equal(calc.fareMissingText(['A', 'B']), '매물 A·B는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
+  assert.equal(calc.fareMissingText(['B']), '매물 B는 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
+  assert.equal(calc.fareMissingText(['A', 'B']), '매물 A·B는 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
 });
 
 test('monthlyFare: one-way fare x 2 x days, in 10,000 won, 1 decimal', () => {
