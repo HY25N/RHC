@@ -324,6 +324,28 @@ def test_name_matches_come_before_dong_matches(search):
     assert len(names) == 50 and names[:2] == ["하늘신사", "가나00"]
 
 
+def test_same_name_and_dong_order(search):
+    # 이름과 동까지 같으면 구 → 집 종류 → 지번 순서 (검색할 때마다 순서가 바뀌지 않게)
+    same = dict(building_name="현대", dong="신사동")
+    order = [dict(region_code="11380", house_type="연립다세대", jibun="1"), dict(region_code="11680", house_type="아파트", jibun="10"),
+             dict(region_code="11680", house_type="아파트", jibun="2"), dict(region_code="11680", house_type="연립다세대", jibun="1")]
+    find = search([deal(**same, **o) for o in order[::-1]])
+    assert find(q="현대") == [("현대", o["house_type"], o["jibun"]) for o in order]
+
+
+def test_building_deal_count(tmp_path, monkeypatch):
+    # 거래 수는 건물마다. 거래가 모두 지워진 건물은 '거래 0건'으로 남지 않고 검색에서 빠짐
+    db = tmp_path / "c.db"
+    database.init_db(db)
+    database.save_deals([deal(building_name="가현대", deposit=n) for n in (1000, 2000, 3000)]
+                        + [deal(building_name="나현대", deal_year=2025)], db)
+    monkeypatch.setattr(api, "DB_PATH", db)
+    count = lambda: {b["building_name"]: b["deal_count"] for b in TestClient(api.app).get("/buildings", params={"q": "현대"}).json()}
+    assert count() == {"가현대": 3, "나현대": 1}
+    database.delete_old_deals("202601", db)
+    assert count() == {"가현대": 3}
+
+
 def test_dong_and_jibun_special_chars_are_plain_letters(search):
     find = search(VILLAS)
     assert find(q="%") == [] and find(q="_") == [] and find(q="화곡동 7_") == []
@@ -364,6 +386,44 @@ def test_deals_has_contract_type(client_with):
     assert r.json()[0]["contract_type"] == "신규"
 
 
+@pytest.fixture
+def deals_of(tmp_path, monkeypatch):
+    """거래 목록으로 임시 DB를 만들고, 건물 '큰단지'의 /deals 응답을 돌려주는 함수"""
+    def make(deals):
+        db = tmp_path / "o.db"
+        database.init_db(db)
+        database.save_deals([deal(building_name="큰단지", **d) for d in deals], db)
+        monkeypatch.setattr(api, "DB_PATH", db)
+        return TestClient(api.app).get("/deals", params=BIG).json()
+    return make
+
+
+def test_deals_values(deals_of):
+    # DB에는 숫자로 줄여 저장해도, 응답은 화면이 쓰는 모양 그대로 (층은 글자, 날짜는 세 칸, 전세/월세·계약 구분은 글자)
+    got = deals_of([dict(monthly_rent=0, deposit=30000, exclusive_area=84.9712, deal_day=5, floor="-1", contract_type="갱신"),
+                    dict(monthly_rent=70, deposit=2000, exclusive_area=59.0, deal_day=4, floor="15", contract_type="")])
+    assert got == [
+        {"deal_type": "전세", "deposit": 30000, "monthly_rent": 0, "exclusive_area": 84.9712, "floor": "-1",
+         "deal_year": 2026, "deal_month": 11, "deal_day": 5, "contract_type": "갱신"},
+        {"deal_type": "월세", "deposit": 2000, "monthly_rent": 70, "exclusive_area": 59.0, "floor": "15",
+         "deal_year": 2026, "deal_month": 11, "deal_day": 4, "contract_type": ""}]
+
+
+def test_same_day_deals_order(deals_of):
+    # 화면은 맨 앞 거래로 값을 채움. 최신 계약일이 먼저이고, 같은 날이면 월세가 큰 것 → 보증금이 큰 것
+    # → 면적이 큰 것 → 층이 높은 것 (층은 숫자로 비교: 10층이 9층보다 앞)
+    order = [dict(deal_day=2, monthly_rent=0, deposit=100),
+             dict(monthly_rent=160, deposit=55000),
+             dict(monthly_rent=0, deposit=100000),
+             dict(monthly_rent=0, deposit=40000, exclusive_area=84.9),
+             dict(monthly_rent=0, deposit=40000, floor="10"),
+             dict(monthly_rent=0, deposit=40000, floor="9")]
+    got = deals_of(order[::-1])
+    assert [(d["deal_day"], d["monthly_rent"], d["deposit"], d["exclusive_area"], d["floor"]) for d in got] == [
+        (2, 0, 100, 59.9, "3"), (1, 160, 55000, 59.9, "3"), (1, 0, 100000, 59.9, "3"),
+        (1, 0, 40000, 84.9, "3"), (1, 0, 40000, 59.9, "10"), (1, 0, 40000, 59.9, "9")]
+
+
 # ---------- 데이터 기준일 (/data-info) ----------
 
 def test_data_info(tmp_path, monkeypatch):
@@ -372,7 +432,7 @@ def test_data_info(tmp_path, monkeypatch):
     database.save_deals([deal(deal_month=12, deal_day=12), deal(deal_year=2027, deal_month=1, deal_day=5),
                          deal(deal_month=9, deal_day=30)], db)
     conn = sqlite3.connect(db)
-    conn.execute("UPDATE real_estate_deals SET created_at = '2026-12-14 16:30:00'")   # DB에는 UTC로 저장됨
+    conn.execute("UPDATE meta SET value = '2026-12-14 16:30:00' WHERE key = 'collected_at'")   # DB에는 UTC로 저장됨
     conn.commit()
     conn.close()
     monkeypatch.setattr(api, "DB_PATH", db)

@@ -11,16 +11,16 @@ import pytest
 
 import database
 import download_db
-from helpers import BACKEND, make_db, make_v1_db, make_v2_db, q
+from helpers import BACKEND, make_db, q
 
 
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
-    """가짜 파일 서버. /good.db(거래 3건), /v0.db·/v1.db·/v2.db(옛 구조), /page.html(오류 페이지), /broken.db(깨진 파일),
+    """가짜 파일 서버. /good.db(거래 3건), /v0.db·/v3.db(옛 구조 버전), /page.html(오류 페이지), /broken.db(깨진 파일),
     /redirect(→ /good.db), /cut(절반만 보내고 끊음), 그 밖은 404"""
     d = tmp_path_factory.mktemp("srv")
     files = {"/good.db": make_db(d / "good.db", 3), "/v0.db": make_db(d / "v0.db", 1, version=0),
-             "/v1.db": make_v1_db(d / "v1.db", 1), "/v2.db": make_v2_db(d / "v2.db", 1),
+             "/v3.db": make_db(d / "v3.db", 1, version=3),
              "/page.html": b"<html>Not Found</html>", "/broken.db": b"SQLite format 3\x00" + b"\x00garbage" * 50}
 
     class Handler(BaseHTTPRequestHandler):
@@ -61,16 +61,16 @@ def server(tmp_path_factory):
 
 
 def count(db):
-    return q(db, "SELECT COUNT(*) FROM real_estate_deals")[0][0]
+    return q(db, "SELECT COUNT(*) FROM deals")[0][0]
 
 
 # ---------- download_db() 함수 ----------
 
 def test_good_download(server, tmp_path):
-    db = tmp_path / "rhc_database.db"
+    db = tmp_path / "rhc_deals.db"
     assert download_db.download_db(server + "/good.db", db) == 3
     assert count(db) == 3
-    assert not (tmp_path / "rhc_database.db.download").exists()      # 임시 파일이 남지 않음
+    assert not (tmp_path / "rhc_deals.db.download").exists()      # 임시 파일이 남지 않음
 
 
 def test_follows_redirect_like_github(server, tmp_path):
@@ -79,29 +79,29 @@ def test_follows_redirect_like_github(server, tmp_path):
 
 @pytest.mark.parametrize("path,word", [("/nope.db", "404"), ("/page.html", "SQLite 파일이 아닙니다"),
                                        ("/broken.db", "DB를 읽지 못했습니다"), ("/v0.db", "구조 버전이 0"),
-                                       ("/v1.db", "구조 버전이 1"), ("/v2.db", "구조 버전이 2")],
-                         ids=["404", "html", "broken", "old_version", "v1_with_coordinates", "v2_without_contract_type"])
+                                       ("/v3.db", "구조 버전이 3")],
+                         ids=["404", "html", "broken", "v0", "v3"])
 def test_bad_files_keep_old_db(server, tmp_path, path, word):
-    db = tmp_path / "rhc_database.db"
+    db = tmp_path / "rhc_deals.db"
     old = make_db(db, 5)
     with pytest.raises(Exception) as e:
         download_db.download_db(server + path, db)
     assert word in str(e.value)
     assert db.read_bytes() == old                                     # 옛 DB 그대로
-    assert not (tmp_path / "rhc_database.db.download").exists()
+    assert not (tmp_path / "rhc_deals.db.download").exists()
 
 
 def test_cut_in_middle_keeps_old_db(server, tmp_path):
-    db = tmp_path / "rhc_database.db"
+    db = tmp_path / "rhc_deals.db"
     old = make_db(db, 5)
     with pytest.raises((download_db.requests.RequestException, ValueError)):
         download_db.download_db(server + "/cut", db)
     assert db.read_bytes() == old
-    assert not (tmp_path / "rhc_database.db.download").exists()
+    assert not (tmp_path / "rhc_deals.db.download").exists()
 
 
 def test_default_url():
-    assert download_db.DEFAULT_DB_URL == "https://github.com/HY25N/RHC/releases/download/data/rhc_database.db"
+    assert download_db.DEFAULT_DB_URL == "https://github.com/HY25N/RHC/releases/download/data/rhc_deals.db"
 
 
 # ---------- python download_db.py 명령 ----------
@@ -119,14 +119,14 @@ def run_script(monkeypatch, db, url, argv=()):
 
 
 def test_script_downloads_when_missing(monkeypatch, server, tmp_path, capsys):
-    db = tmp_path / "rhc_database.db"
+    db = tmp_path / "rhc_deals.db"
     assert run_script(monkeypatch, db, server + "/redirect") == 0
     assert "DB 받기 완료: 거래 3건" in capsys.readouterr().out
     assert count(db) == 3
 
 
 def test_script_skips_when_exists(monkeypatch, server, tmp_path, capsys):
-    db = tmp_path / "rhc_database.db"
+    db = tmp_path / "rhc_deals.db"
     old = make_db(db, 5)
     assert run_script(monkeypatch, db, server + "/good.db") == 0
     assert "이미 있어서" in capsys.readouterr().out
@@ -134,14 +134,14 @@ def test_script_skips_when_exists(monkeypatch, server, tmp_path, capsys):
 
 
 def test_script_force_replaces(monkeypatch, server, tmp_path):
-    db = tmp_path / "rhc_database.db"
+    db = tmp_path / "rhc_deals.db"
     make_db(db, 5)
     assert run_script(monkeypatch, db, server + "/good.db", ["--force"]) == 0
     assert count(db) == 3
 
 
 def test_script_fail_exit_1(monkeypatch, server, tmp_path, capsys):
-    db = tmp_path / "rhc_database.db"
+    db = tmp_path / "rhc_deals.db"
     assert run_script(monkeypatch, db, server + "/nope.db") == 1
     assert "DB 받기 실패" in capsys.readouterr().out
     assert not db.exists()
