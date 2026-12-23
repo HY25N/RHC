@@ -882,7 +882,7 @@ async function fillFromDeals(p, b) {
   try {
     const res = await fetch(`${API_BASE}/deals?${params}`);
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    const deals = await res.json();
+    const deals = listedDeals(await res.json());      // 면적 목록에 없는 면적의 거래는 뺌
     if (picked[p] !== b) return;                      // 그 사이 다른 건물을 골랐으면 옛 결과는 버림
     if (deals.length === 0) { status.textContent = `선택: ${where} · 거래 내역이 없어 값을 채우지 않았습니다.`; return; }
 

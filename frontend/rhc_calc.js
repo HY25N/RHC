@@ -210,6 +210,12 @@ function areaList(deals) {
   return Object.keys(count).map(Number).filter(a => !info || count[a].신규 + count[a].갱신 > 0).sort((x, y) => x - y);
 }
 
+// 면적 목록에 보이는 면적의 거래만. 목록에 없는 면적은 고를 수 없으므로 유형·시작 거래를 정할 때도 빼야 함
+function listedDeals(deals) {
+  const areas = areaList(deals);
+  return deals.filter(d => areas.includes(areaKey(d)));
+}
+
 // 건물을 골랐을 때 시작할 종류와 면적: 신규가 있으면 최신 신규, 없으면 최신 갱신. 계약 구분이 없으면 종류 null + 최신 거래 면적
 function startPick(deals) {
   const first = deals.find(d => d.contract_type === '신규') || deals.find(d => d.contract_type === '갱신');
@@ -296,6 +302,6 @@ function placeFromAddress(address, latitude, longitude) {
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
   module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
-    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
+    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
     lotOf, sameLot, placeFromAddress };
 }

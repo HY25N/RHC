@@ -138,6 +138,11 @@ test('placeFromAddress: clicked spot with short name, capital area only', () => 
   assert.equal(calc.placeFromAddress(kakao('부산', '연제구', '연산동', '1000'), 35.1, 129.0), null);                  // 수도권 밖
 });
 
+test('listedDeals: drops deals in areas the list does not show', () => {
+  assert.deepEqual(calc.listedDeals(DEALS).map(x => x.deposit), [1, 2, 3, 4, 5, 7]);   // 빈칸뿐인 120㎡(6)만 빠짐
+  assert.equal(calc.listedDeals(OLD_DB).length, 3);                                    // 옛 DB 는 그대로
+});
+
 /* ── 전세/월세 버튼 ── */
 // 가짜 거래 (최신순). 서버 /deals 는 유형 deal_type 을 같이 줌
 const t = (area, type, kind) => ({ exclusive_area: area, deal_type: type, contract_type: kind });
