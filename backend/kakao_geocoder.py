@@ -1,8 +1,7 @@
 import os
-import re
 import requests
 from dotenv import load_dotenv
-from regions import SEOUL_GU, SIDO, gu_name
+from regions import REGIONS, SIDOS, region_codes, region_name, sido_name
 
 # .env 파일에서 환경변수 로드 (.env 위치에 맞게 설정)
 load_dotenv()
@@ -35,12 +34,14 @@ def _kakao_documents(kind, params):
             raise KakaoRequestError(f"Status Code {response.status_code}")   # 서버 기록에 찍히므로 응답 본문은 넣지 않음
         return response.json().get("documents") or []
 
+EXACT_ADDRESS = ("REGION_ADDR", "ROAD_ADDR")   # 지번 주소·도로명 주소 = 정확한 위치 (REGION·ROAD 는 동네·도로 전체)
+
 def search_address(address):
     """
-    주소 문자열 → (위도, 경도) 주소가 없으면(None, None)
+    주소 문자열 → (위도, 경도) 주소가 없으면(None, None). 동네 전체만 맞으면(번지가 빈칸인 새 아파트) 한가운데라서 쓰지 않음
     연결 실패·오류 응답이면 한 번 더 시도, 실패 시 KakaoRequestError 발생
     """
-    documents = _kakao_documents("address", {"query": address})
+    documents = [d for d in _kakao_documents("address", {"query": address}) if d.get("address_type") in EXACT_ADDRESS]
     if documents:
         # 첫 번째 검색 결과의 경도(x), 위도(y) 추출
         return float(documents[0]["y"]), float(documents[0]["x"])
@@ -50,14 +51,13 @@ def search_address(address):
 # 직장 찾기 설정
 PLACE_RESULTS = 5          # 화면에 보여 줄 장소 후보 수
 PLACE_FETCH = 15           # 걸러 낼 것을 생각해 카카오에는 최대치(15개)를 받음
-CAPITAL_AREA = ("서울", "경기", "인천")      # 매일 출퇴근할 범위 = 수도권 (매물이 서울뿐)
 CAPITAL_RECT = "124.5,36.8,127.9,38.3"       # 수도권을 덮는 사각형 (경도·위도: 왼쪽 아래 → 오른쪽 위). 강원·충청 일부도 걸려서 주소로 한 번 더 거름
 SKIP_CATEGORIES = ("AT4", "PK6")             # 관광명소, 주차장: 직장 후보로 쓸모없음
 STATION = "SW8"                              # 지하철역: 출퇴근 기준으로 가장 흔해서 맨 앞에
-EXACT_ADDRESS = ("REGION_ADDR", "ROAD_ADDR")   # 지번 주소·도로명 주소 = 정확한 위치 (REGION·ROAD 는 동네·도로 전체)
 
 def in_capital_area(address):
-    return address.startswith(CAPITAL_AREA)
+    """지역 목록 표에 있는 시·도의 주소인지 (지금은 수도권)"""
+    return address.startswith(SIDOS)
 
 def find_workplace(query):
     """
@@ -100,48 +100,52 @@ def short_address(address):
     return " ".join(parts[-count:])
 
 def road_lot(document):
-    """도로명 주소로 찾은 집의 번지 {gu_name, dong, jibun}. 화면이 그 번지의 실거래 건물을 찾을 때 씀. 서울이 아니거나 번지를 모르면 None"""
+    """도로명 주소로 찾은 집의 번지 {region, dong, jibun}. 화면이 그 번지의 실거래 건물을 찾을 때 씀. 지역 목록 표에 없는 곳이거나 번지를 모르면 None"""
     lot = document.get("address")                              # 카카오가 같이 주는 지번 주소 (없으면 None)
     if document.get("address_type") != "ROAD_ADDR" or not lot:
         return None                                            # 번지로 찾은 주소는 뺌: 그 번지의 건물은 방금 검색 목록에서 이미 봤음
-    if lot["region_1depth_name"] != "서울" or not lot["main_address_no"]:
-        return None                                            # 인천에도 '중구'가 있으므로 시 이름까지 봄
+    region = f"{lot['region_1depth_name']} {lot['region_2depth_name']}"      # '경기 성남시 분당구'
+    if not region_codes(region) or not lot["main_address_no"]:
+        return None
     mountain = "산" if lot["mountain_yn"] == "Y" else ""       # 실거래 자료와 같은 모양: 산172-4
     sub = f"-{lot['sub_address_no']}" if lot["sub_address_no"] else ""
-    return {"gu_name": lot["region_2depth_name"], "dong": lot["region_3depth_name"],
-            "jibun": f"{mountain}{lot['main_address_no']}{sub}"}
+    return {"region": region, "dong": lot["region_3depth_name"], "jibun": f"{mountain}{lot['main_address_no']}{sub}"}
 
-def find_home(query, gu=""):
+def find_home(query, region=""):
     """
     집 주소 찾기 (/address 에서 사용). 실거래 검색에 없는 집(다가구 등)의 위치. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
     정확한 주소만, 수도권만, 최대 5개. 직장 찾기와 달리 장소 이름은 찾지 않음 (없는 주소를 치면 가게가 집으로 잡히므로)
-    gu(구 이름)를 주면 그 구 안의 주소만. 검색어에 구 이름이 없으면 앞에 붙여서 찾음
+    region('경기', '경기 성남시', '서울 강서구')을 주면 그 안의 주소만. 검색어에 지역 이름이 없으면 앞에 붙여서 찾음
     결과: [{name, address, latitude, longitude, lot}], 못 찾으면 []. lot 은 도로명 주소의 번지 (road_lot). 카카오 연결·키·오류 응답이면 KakaoRequestError
     """
-    if gu and not any(name in query for name in SEOUL_GU.values()):
-        rest = re.sub(r"^서울(특별시|시)?\s+", "", query)      # '서울 화곡동 …' → '서울 강서구 화곡동 …'
-        query = f"서울 {gu} {rest}"
+    if region and not any(part in query for _, _, name in REGIONS for part in name.split()):
+        first, _, rest = query.partition(" ")
+        typed = sido_name(first)                               # 앞에 친 시·도 이름 (없으면 빈칸)
+        if not typed:
+            query = f"{region} {query}"
+        elif typed == region.split()[0]:                       # '서울 화곡동 …' → '서울 강서구 화곡동 …'. 다른 시·도를 쳤으면 그대로 둠
+            query = f"{region} {rest.strip()}"
     results = {}                                               # 주소 → 결과 (같은 주소는 한 번만)
     for d in _kakao_documents("address", {"query": query, "size": HOME_FETCH}):
         address = d["address_name"]
         if d.get("address_type") not in EXACT_ADDRESS or not in_capital_area(address):
             continue
-        if gu and not address.startswith(f"서울 {gu} "):
+        if region and not address.startswith(f"{region} "):
             continue
         results.setdefault(address, {"name": short_address(address), "address": address,
                                      "latitude": float(d["y"]), "longitude": float(d["x"]), "lot": road_lot(d)})
     return list(results.values())[:HOME_RESULTS]
 
-def get_coordinates_by_keyword(gu, dong, building_name):
+def get_coordinates_by_keyword(region, dong, building_name):
     """
-    주소 검색에 실패한 건물(새 아파트)을 '구 + 건물명' 키워드로 한 번 더 찾습니다.
-    찾은 장소의 주소가 '서울 {구} {동}'으로 시작할 때만 (위도, 경도)를, 아니면 (None, None)을 반환합니다.
+    주소 검색에 실패한 건물(새 아파트)을 '지역 + 건물명' 키워드로 한 번 더 찾습니다.
+    찾은 장소의 주소가 '{지역} {동}'으로 시작할 때만 (위도, 경도)를, 아니면 (None, None)을 반환합니다.
     카카오 연결·키·오류 응답이면 KakaoRequestError (주소 검색과 같음)
     """
-    documents = _kakao_documents("keyword", {"query": f"{gu} {building_name}"})
+    documents = _kakao_documents("keyword", {"query": f"{region} {building_name}"})
 
     # 같은 동 안의 장소만 남김 (이름이 같은 다른 동네 장소를 고르지 않도록, 역촌동 라움 ≠ 신사동 라움)
-    prefix = f"서울 {gu} {dong} "
+    prefix = f"{region} {dong} "
     places = [d for d in documents if d.get("address_name", "").startswith(prefix)]
     if not places:
         return None, None
@@ -155,13 +159,13 @@ def get_coordinates_by_keyword(gu, dong, building_name):
 def find_building_location(region_code, dong, jibun, building_name):
     """
     건물 하나의 (위도, 경도). 화면에서 건물을 고를 때 /location 이 부름 → 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
-    1. 주소 '서울특별시 {구} {동}{지번}' 으로 검색  2. 없으면 '{구} {건물명}' 키워드 (같은 동만, 아파트 먼저)
-    못 찾거나 모르는 구 코드면 None. 카카오 연결·키·오류 응답이면 KakaoRequestError
+    1. 주소 '경기 성남시 분당구 {동}{지번}' 으로 검색  2. 없으면 '경기 성남시 분당구 {건물명}' 키워드 (같은 동만, 아파트 먼저)
+    못 찾거나 모르는 지역 번호면 None. 카카오 연결·키·오류 응답이면 KakaoRequestError
     """
-    gu = gu_name(region_code)
-    if not gu:                     # regions.py 목록에 없는 구 코드 → 주소를 만들 수 없음
+    region = region_name(region_code)
+    if not region:                 # regions.py 목록에 없는 번호 → 주소를 만들 수 없음
         return None
-    lat, lng = search_address(f"{SIDO} {gu} {dong}{jibun}")
+    lat, lng = search_address(f"{region} {dong}{jibun}")
     if lat is None:                # 주소로 못 찾으면(새 아파트) 키워드로 한 번 더
-        lat, lng = get_coordinates_by_keyword(gu, dong, building_name)
+        lat, lng = get_coordinates_by_keyword(region, dong, building_name)
     return (lat, lng) if lat is not None else None

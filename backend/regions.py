@@ -2,6 +2,8 @@
 # 지역 목록 표. 국토부 수집(main), 위치 찾기(kakao_geocoder), API(api)가 모두 이 표를 씀
 # 지역을 늘릴 때는 여기에 줄만 더하면 됨
 
+from os.path import commonprefix
+
 # (번호, 시·도, 시·군·구). 번호 = 국토부 LAWD_CD(법정동 코드 앞 5자리)
 # 이름은 카카오 주소와 같게 씀. 구가 있는 시는 구마다 한 줄 (국토부는 '성남시 전체' 번호로는 거래를 주지 않음)
 REGIONS = [
@@ -90,39 +92,44 @@ REGIONS = [
     ("28720", "인천", "옹진군"),
 ]
 
-SIDO_ENDINGS = ("", "시", "도", "특별시", "광역시")     # 서울·서울시·서울특별시, 경기·경기도, 인천·인천광역시
+SIDOS = tuple(dict.fromkeys(sido for _, sido, _ in REGIONS))     # 표에 있는 시·도: 서울, 경기, 인천
+SIDO_ENDINGS = ("", "시", "도", "특별시", "광역시")               # 서울·서울시·서울특별시, 경기·경기도, 인천·인천광역시
 
 
 def region_name(code):
-    """번호 → '경기 성남시 분당구' (목록에 없으면 빈 문자열)"""
-    for region_code, sido, name in REGIONS:
-        if region_code == code:
-            return f"{sido} {name}"
+    """
+    번호 → 이름. 앞자리만 주면 그 앞자리인 곳들의 공통 이름
+    '41135' → '경기 성남시 분당구', '4113' → '경기 성남시', '41' → '경기'. 목록에 없으면 빈 문자열
+    """
+    names = [[sido, *name.split()] for c, sido, name in REGIONS if c.startswith(code)]
+    return " ".join(commonprefix(names))
+
+
+def sido_name(word):
+    """'경기도' → '경기', '서울특별시' → '서울'. 시·도 이름이 아니면 빈 문자열"""
+    for sido in SIDOS:
+        if word.startswith(sido) and word[len(sido):] in SIDO_ENDINGS:
+            return sido
     return ""
 
 
 def region_codes(text):
     """지역 이름 → 번호 목록. '경기', '성남시', '분당구', '성남시 분당구'처럼 낱말이 모두 맞는 곳. '강남'처럼 '구'를 빼면 못 찾음"""
-    words = set(text.split())
+    words = {sido_name(word) or word for word in text.split()}
     if not words:
         return []
-    return [code for code, sido, name in REGIONS
-            if words <= {*name.split(), *(sido + ending for ending in SIDO_ENDINGS)}]
+    return [code for code, sido, name in REGIONS if words <= {sido, *name.split()}]
 
 
-# 아래는 화면·위치 찾기가 쓰는 서울 목록 (다음 작업에서 수도권으로 넓히면 지움)
-SIDO = "서울특별시"
-SEOUL_GU = {code: name for code, sido, name in REGIONS if sido == "서울"}
-
-
-def gu_name(code):
-    """구 코드 -> 구 이름 (목록에 없으면 빈 문자열)"""
-    return SEOUL_GU.get(code, "")
-
-
-def gu_code(name):
-    """구 이름 -> 구 코드 (목록에 없으면 None). '강남'처럼 '구'를 빼면 못 찾음"""
-    for code, gu in SEOUL_GU.items():
-        if gu == name:
-            return code
-    return None
+def word_regions(word, alone):
+    """
+    건물 검색어의 낱말 하나가 가리키는 지역의 번호 목록
+    '강남구'·'성남시'는 언제나. '강남'·'성남'·'경기'는 다른 낱말과 같이 쳤을 때만 (alone=False, 예: '강남 자이')
+    하나만 쳤을 때 빼는 이유: '수정'·'상록'처럼 건물 이름에 흔한 말도 있어서 결과가 넘침
+    """
+    if alone:
+        return [code for code, _, name in REGIONS if word in name.split()]
+    if sido_name(word):
+        return region_codes(word)
+    return [code for code, _, name in REGIONS
+            if word in name.split() or len(word) >= 2 and any(part.startswith(word) for part in name.split())]
