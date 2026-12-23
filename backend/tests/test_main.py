@@ -1,4 +1,4 @@
-# main.py 시험: 명령어(구 이름, --full)에 따른 수집 범위, 세 집 종류 수집, 실패한 묶음 알리기, 오래된 거래 정리, 시험 DB만 쓰는지
+# main.py 시험: 명령어(지역 이름, --full)에 따른 수집 범위, 세 집 종류 수집, 실패한 묶음 알리기, 오래된 거래 정리, 시험 DB만 쓰는지
 # 국토부(fetch_real_estate_data)는 가짜로 바꾸고, 카카오는 부르면 기록만 함 (수집은 카카오를 부르지 않아야 함)
 
 import runpy
@@ -14,8 +14,8 @@ from helpers import BACKEND, deal, q
 
 
 def run_main(monkeypatch, tmp_path, argv, deals=(), failed=()):
-    """main.py를 명령어로 실행한 것처럼 돌림. DB는 tmp_path/test.db. failed = 끝까지 못 받은 것으로 할 (구, 집 종류) 목록
-    돌려주는 값: (국토부에 요청한 (달, 구, 집 종류) 목록, 카카오에 요청한 목록, 시험 DB 경로)"""
+    """main.py를 명령어로 실행한 것처럼 돌림. DB는 tmp_path/test.db. failed = 끝까지 못 받은 것으로 할 (지역, 집 종류) 목록
+    돌려주는 값: (국토부에 요청한 (달, 지역, 집 종류) 목록, 카카오에 요청한 목록, 시험 DB 경로)"""
     db = tmp_path / "test.db"
     monkeypatch.setattr(database, "DB_PATH", db)            # main.py가 다시 실행되며 이 경로를 가져감
     monkeypatch.chdir(tmp_path)
@@ -30,10 +30,10 @@ def run_main(monkeypatch, tmp_path, argv, deals=(), failed=()):
     return calls, kakao_calls, db
 
 
-def test_default_is_3_months_all_gu(monkeypatch, tmp_path, capsys):
+def test_default_is_3_months_all_regions(monkeypatch, tmp_path, capsys):
     calls, _, _ = run_main(monkeypatch, tmp_path, [])
     assert sorted({m for m, _, _ in calls}) == molit_parser.recent_months(3)
-    assert len({c for _, c, _ in calls}) == 25
+    assert len({c for _, c, _ in calls}) == 83
     assert "(3개월)" in capsys.readouterr().out
 
 
@@ -42,7 +42,7 @@ def test_full_is_12_months(monkeypatch, tmp_path, capsys):
     months = sorted({m for m, _, _ in calls})
     assert months == molit_parser.recent_months(12)
     assert len(months) == 12
-    assert len({c for _, c, _ in calls}) == 25
+    assert len({c for _, c, _ in calls}) == 83
     assert "(12개월)" in capsys.readouterr().out
 
 
@@ -59,6 +59,26 @@ def test_gu_only_is_3_months(monkeypatch, tmp_path):
     assert len(calls) == 2 * 3 * 3                                      # 구 2개 × 3개월 × 집 종류 3개
 
 
+@pytest.mark.parametrize("argv, codes", [
+    (["성남시"], ["41131", "41133", "41135"]),
+    (["성남시 분당구"], ["41135"]),                                     # 따옴표로 묶어 쓴 것 (한 덩어리로 들어옴)
+    (["분당구", "강남구"], ["41135", "11680"]),                         # 쓴 순서대로
+    (["분당구", "성남시"], ["41135", "41131", "41133"]),                # 겹쳐도 한 번만
+], ids=["city", "quoted", "two", "overlap"])
+def test_region_words(monkeypatch, tmp_path, argv, codes):
+    calls, _, _ = run_main(monkeypatch, tmp_path, argv)
+    assert list(dict.fromkeys(c for _, c, _ in calls)) == codes
+    assert len(calls) == len(codes) * 3 * 3                             # 같은 곳을 두 번 받지 않음
+
+
+def test_sido_with_full(monkeypatch, tmp_path):
+    # 처음 한 번: 이미 있는 서울은 두고 경기·인천만 12개월
+    calls, _, _ = run_main(monkeypatch, tmp_path, ["경기", "인천", "--full"])
+    codes = {c for _, c, _ in calls}
+    assert len(codes) == 58 and not any(c.startswith("11") for c in codes)
+    assert len(calls) == 58 * 12 * 3
+
+
 def test_collects_every_house_type(monkeypatch, tmp_path, capsys):
     calls, _, _ = run_main(monkeypatch, tmp_path, ["종로구"])
     months = molit_parser.recent_months(3)
@@ -69,7 +89,7 @@ def test_collects_every_house_type(monkeypatch, tmp_path, capsys):
 
 
 def test_limit_stops_all_house_types(monkeypatch, tmp_path, capsys):
-    # 한도 초과면 다음 달·다음 집 종류·다음 구로 넘어가지 않음
+    # 한도 초과면 다음 달·다음 집 종류·다음 지역으로 넘어가지 않음
     db, calls = tmp_path / "test.db", []
 
     def limited(ymd, code, house_type):
@@ -83,7 +103,7 @@ def test_limit_stops_all_house_types(monkeypatch, tmp_path, capsys):
         runpy.run_path(str(BACKEND / "main.py"), run_name="__main__")
     assert e.value.code == 1
     assert len(calls) == 1
-    assert "=== 중단 (멈춘 구: 종로구)" in capsys.readouterr().out
+    assert "=== 중단 (멈춘 지역: 서울 종로구)" in capsys.readouterr().out
 
 
 def test_failed_batches_are_listed(monkeypatch, tmp_path, capsys):
@@ -95,10 +115,10 @@ def test_failed_batches_are_listed(monkeypatch, tmp_path, capsys):
     assert e.value.code == 1
     out = capsys.readouterr().out
     months = molit_parser.recent_months(3)
-    assert "실패한 묶음 3개: " + ", ".join(f"중구 오피스텔 {m}" for m in months) in out
+    assert "실패한 묶음 3개: " + ", ".join(f"서울 중구 오피스텔 {m}" for m in months) in out
     assert "다시 실행" in out
     last = out.strip().splitlines()[-1]
-    assert last.startswith("=== 실패 3묶음: 2개 구 중 2개 처리, 신규 거래 1건") and "완료" not in out
+    assert last.startswith("=== 실패 3묶음: 2개 지역 중 2개 처리, 신규 거래 1건") and "완료" not in out
     assert q(tmp_path / "test.db", "SELECT COUNT(*) FROM deals") == [(1,)]
 
 
@@ -111,7 +131,7 @@ def test_many_failed_batches_are_shortened(monkeypatch, tmp_path, capsys):
         run_main(monkeypatch, tmp_path, ["종로구", "중구", "용산구"], deals=[new], failed=every)
     out = capsys.readouterr().out
     [line] = [x for x in out.splitlines() if x.startswith("실패한 묶음")]
-    assert line.startswith("실패한 묶음 27개: 종로구 아파트 ") and line.endswith(" 외 7개") and line.count(", ") == 19
+    assert line.startswith("실패한 묶음 27개: 서울 종로구 아파트 ") and line.endswith(" 외 7개") and line.count(", ") == 19
     assert q(tmp_path / "test.db", "SELECT COUNT(*) FROM deals") == [(1,)]
 
 
@@ -119,7 +139,18 @@ def test_typo_option_stops(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit) as e:
         run_main(monkeypatch, tmp_path, ["--ful"])
     assert e.value.code == 1
-    assert "알 수 없는 구: --ful" in capsys.readouterr().out
+    assert "알 수 없는 지역: --ful" in capsys.readouterr().out
+
+
+def test_unknown_region_shows_names(monkeypatch, tmp_path, capsys):
+    # 하나라도 모르는 이름이면 아무것도 받지 않고, 쓸 수 있는 이름을 시·도마다 보여 줌
+    with pytest.raises(SystemExit) as e:
+        run_main(monkeypatch, tmp_path, ["강남구", "강남", "서구"])
+    assert e.value.code == 1
+    out = capsys.readouterr().out
+    assert "알 수 없는 지역: 강남, 서구" in out
+    assert "\n서울: 종로구, 중구, " in out and ", 성남시 분당구, " in out and "\n인천: 제물포구, " in out
+    assert not (tmp_path / "test.db").exists()
 
 
 def test_recent_12_months_crosses_year():
@@ -156,5 +187,5 @@ def test_collection_never_calls_kakao(monkeypatch, tmp_path, capsys):
     _, kakao_calls, _ = run_main(monkeypatch, tmp_path, ["종로구"], deals=[new])
     assert kakao_calls == []
     last = capsys.readouterr().out.strip().splitlines()[-1]
-    assert last.startswith("=== 완료: 1개 구 중 1개 처리, 신규 거래 1건, 걸린 시간 ")
+    assert last.startswith("=== 완료: 1개 지역 중 1개 처리, 신규 거래 1건, 걸린 시간 ")
     assert "좌표" not in last
