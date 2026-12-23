@@ -53,7 +53,9 @@ def test_index_is_gzipped_when_asked(client):
 
 def test_health_and_regions(client):
     assert client.get("/health").json() == {"status": "ok"}
-    assert len(client.get("/regions").json()) == 25
+    regions = client.get("/regions").json()
+    assert len(regions) == 83 and regions[0] == {"code": "11110", "sido": "서울", "name": "종로구"}
+    assert {"code": "41135", "sido": "경기", "name": "성남시 분당구"} in regions
 
 
 def test_index_hidden_from_docs(client):
@@ -110,6 +112,17 @@ def test_html_has_contract_toggle():
         assert f'id="kindRow{p}"' in html and f'id="kind{p}"' in html
     for name in ("startPick", "dealsFor", "areaList", "kindForArea", "otherKind"):
         assert f"{name}(" in html
+
+
+def test_html_has_three_region_boxes():
+    # 지역 칸은 매물마다 늘 셋: 시·도 → 시·군·구 → 구. 지역 이름은 화면에 적어 두지 않고 /regions 에서 받음
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for p in "AB":
+        boxes = [html.index(f'<select class="search gu" id="{k}{p}"') for k in ("sd", "ct", "gu", "ht")]
+        assert boxes == sorted(boxes) and boxes[-1] < html.index(f'id="q{p}"')
+        for k in ("ct", "gu"):                                          # 앞 칸을 고르기 전에는 꺼져 있음
+            assert " disabled>" in re.search(rf'<select[^>]*id="{k}{p}"[^>]*>', html).group()
+    assert "/regions`" in html and "서울 전체" not in html and "gu_name" not in html
 
 
 def test_html_shows_data_info():
@@ -232,7 +245,7 @@ def test_buildings_has_no_coordinates(tmp_path, monkeypatch):
     database.save_deals([deal(building_name="자이테스트", deal_month=12)], db)
     monkeypatch.setattr(api, "DB_PATH", db)
     [b] = TestClient(api.app).get("/buildings", params={"q": "자이"}).json()
-    assert set(b) == {"region_code", "house_type", "dong", "jibun", "building_name", "deal_count", "gu_name"}
+    assert set(b) == {"region_code", "house_type", "dong", "jibun", "building_name", "deal_count", "region"}
 
 
 def test_buildings_special_chars_are_plain_letters(tmp_path, monkeypatch):
@@ -314,6 +327,39 @@ VILLAS = [deal(house_type="연립다세대", region_code="11500", dong=dong, jib
 ])
 def test_search_by_dong_and_jibun(search, q, expected):
     assert [name for name, _, _ in search(VILLAS)(q=q)] == expected
+
+
+JAI = [deal(region_code=code, dong=dong, jibun=str(i), building_name=name) for i, (code, dong, name) in enumerate([
+    ("11680", "개포동", "개포자이"), ("41135", "정자동", "분당자이"), ("41131", "신흥동", "산성역자이"), ("41117", "이의동", "광교자이"),
+    ("28185", "송도동", "송도자이"), ("41131", "태평동", "수정빌라"), ("11500", "화곡동", "수정빌라")], 1)]
+
+
+@pytest.mark.parametrize("params, expected", [
+    ({"q": "강남 자이"}, ["개포자이"]),
+    ({"q": "성남 자이"}, ["분당자이", "산성역자이"]),
+    ({"q": "경기도 자이"}, ["광교자이", "분당자이", "산성역자이"]),
+    ({"q": "분당 자이"}, ["분당자이"]),
+    ({"q": "강남"}, []),                                                  # 하나만 치면 이름·동에서만
+    ({"q": "자이", "region_code": "41"}, ["광교자이", "분당자이", "산성역자이"]),
+    ({"q": "자이", "region_code": "4113"}, ["분당자이", "산성역자이"]),   # 성남시 전체
+    ({"q": "자이", "region_code": "41135"}, ["분당자이"]),
+    ({"q": "강남 자이", "region_code": "41"}, []),
+    ({"q": "자이", "region_code": "99999"}, []),
+])
+def test_search_by_region(search, params, expected):
+    assert [name for name, _, _ in search(JAI)(**params)] == expected
+
+
+def test_search_result_has_region_name(search):
+    search(JAI)
+    [b] = TestClient(api.app).get("/buildings", params={"q": "분당 자이"}).json()
+    assert b["region"] == "경기 성남시 분당구"
+
+
+def test_building_name_comes_before_region(search):
+    # '수정 빌라': 이름이 수정빌라인 곳이 모두 먼저, 성남시 수정구의 다른 빌라는 그다음
+    rows = [*JAI, deal(region_code="41131", dong="태평동", jibun="99", building_name="가나빌라")]
+    assert [name for name, _, _ in search(rows)(q="수정 빌라")] == ["수정빌라", "수정빌라", "가나빌라"]
 
 
 def test_name_matches_come_before_dong_matches(search):
@@ -466,7 +512,7 @@ def test_small_response_not_gzipped_and_cors_ok(client_with):
     assert "content-encoding" not in r.headers
     assert r.headers["access-control-allow-origin"] == "http://127.0.0.1:5500"
     r = c.get("/regions", headers={"Accept-Encoding": "gzip", "Origin": "http://localhost:5500"})
-    assert r.headers["access-control-allow-origin"] == "http://localhost:5500" and len(r.json()) == 25
+    assert r.headers["access-control-allow-origin"] == "http://localhost:5500" and len(r.json()) == 83
 
 
 # ---------- DB 파일이 없을 때 ----------
@@ -523,11 +569,12 @@ HOME = {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-
 
 def test_address_returns_results(client, monkeypatch):
     asked = []
-    monkeypatch.setattr(api, "find_home", lambda q, gu: asked.append((q, gu)) or [HOME])
+    monkeypatch.setattr(api, "find_home", lambda q, region: asked.append((q, region)) or [HOME])
     r = client.get("/address", params={"q": " 화곡동 409-136 "})
     assert r.status_code == 200 and r.json() == {"results": [HOME]}
     assert client.get("/address", params={"q": "화곡동 409-136", "region_code": "11500"}).status_code == 200
-    assert asked == [("화곡동 409-136", ""), ("화곡동 409-136", "강서구")]      # 앞뒤 빈칸은 떼고, 구 코드는 이름으로
+    assert client.get("/address", params={"q": "정자동 6", "region_code": "4113"}).status_code == 200
+    assert asked == [("화곡동 409-136", ""), ("화곡동 409-136", "서울 강서구"), ("정자동 6", "경기 성남시")]     # 앞뒤 빈칸은 떼고, 지역 번호는 이름으로
 
 
 def test_address_404_when_nothing_found(client, monkeypatch):
