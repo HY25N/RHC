@@ -1,20 +1,26 @@
+import logging
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from database import DB_PATH
+from guard import HideQuery, kakao_limit
 from kakao_geocoder import KakaoRequestError, find_building_location, find_home, find_workplace, region_center
 from kakao_route import KakaoQuotaError, find_car_routes, find_transit_routes, find_walk_routes, next_workday_8am
 from regions import REGIONS, region_name, word_regions
 
-app = FastAPI(title="RHC API")
+# 배포 서버(Render 가 환경 변수 RENDER 를 넣어 줌)에서는 /docs 를 끔: 아무나 눌러 보면서 카카오 한도를 쓰지 않게
+app = FastAPI(title="RHC API", openapi_url=None if os.getenv("RENDER") else "/openapi.json")
+logging.getLogger("uvicorn.access").addFilter(HideQuery())     # 접속 기록에 검색어·집 주소가 남지 않게
+KAKAO = [Depends(kakao_limit)]                                 # 카카오를 부르는 주소 네 곳에 붙임: 한 사람의 하루 횟수 제한
 
 # 로컬 개발용: 계산기 HTML을 Live Server로 열 때의 주소만 허용 (그 외 주소는 브라우저가 막음)
 ALLOWED_ORIGINS = [
@@ -168,12 +174,12 @@ class Point(BaseModel):
 
 
 class WorkplaceRequest(BaseModel):
-    query: str = Field(description="직장 주소·역·회사 이름")
+    query: str = Field(max_length=100, description="직장 주소·역·회사 이름")
     near: Point | None = None         # 이 자리에서 가까운 곳부터 (고른 매물이나 지도 한가운데)
     region_code: str | None = None    # near 가 없을 때: 이 지역의 한가운데에서 가까운 곳부터 (41 경기, 4113 성남시)
 
 
-@app.post("/geocode")
+@app.post("/geocode", dependencies=KAKAO)
 def geocode(body: WorkplaceRequest):
     """
     직장 찾기 (수도권만). 정확한 주소면 그 주소(같은 주소가 여러 도시에 있으면 최대 10개), 아니면 장소 후보
@@ -193,7 +199,7 @@ def geocode(body: WorkplaceRequest):
     return {"results": results}
 
 
-@app.get("/address")
+@app.get("/address", dependencies=KAKAO)
 def home_address(
     q: str = Query(..., min_length=1, max_length=100, description="집 주소 (동과 번지, 또는 도로명 주소)"),
     region_code: str | None = Query(None, description="지역 번호 (예: 11500 강서구). 앞자리만 보내면 그 전체 (41 경기). 비우면 모든 지역"),
@@ -229,12 +235,12 @@ def data_info():
     return {"collected_at": collected_at, "latest_deal": latest_deal, "deal_count": count}
 
 
-@app.get("/location")
+@app.get("/location", dependencies=KAKAO)
 def building_location(
     region_code: str = Query(..., description="지역 번호 (예: 11380)"),
-    dong: str = Query(..., description="동 이름"),
-    jibun: str = Query(..., description="지번 (없으면 빈칸)"),
-    building_name: str = Query(..., description="건물명"),
+    dong: str = Query(..., max_length=100, description="동 이름"),
+    jibun: str = Query(..., max_length=100, description="지번 (없으면 빈칸)"),
+    building_name: str = Query(..., max_length=100, description="건물명"),
 ):
     """건물 하나의 위치. 화면에서 건물을 고를 때마다 카카오에서 바로 찾아 돌려줌 (카카오 정책: 저장하지 않고 실시간 호출만)"""
     try:
@@ -253,7 +259,7 @@ class RouteRequest(BaseModel):
     mode: Literal["transit", "walk", "car"] = "transit"   # 통근 수단: 대중교통, 도보, 자가용
 
 
-@app.post("/route")
+@app.post("/route", dependencies=KAKAO)
 def commute_route(body: RouteRequest):
     """
     통근 경로: 대중교통은 가장 빠른 경로 + 카카오 추천 3개, 도보·자가용은 1개. 카카오에서 바로 받아 돌려주고 저장하지 않음 (카카오 정책: 실시간 호출만)

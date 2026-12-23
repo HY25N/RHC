@@ -340,7 +340,7 @@
             <p class="hint" id="svNote"></p>
             <label class="addr">직장 주소
               <span class="addrrow">
-                <input class="search addr" id="work" type="search" placeholder="주소·역·회사 이름" autocomplete="off">
+                <input class="search addr" id="work" type="search" maxlength="100" placeholder="주소·역·회사 이름" autocomplete="off">
                 <button class="btn" id="workBtn" type="button">찾기</button>
               </span>
             </label>
@@ -370,7 +370,7 @@
                 <option value="오피스텔">오피스텔</option>
                 <option value="연립다세대">연립다세대</option>
               </select>
-              <input class="search" id="qA" type="search" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
+              <input class="search" id="qA" type="search" maxlength="100" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
             </span>
           </label>
           <p class="status" id="sA"></p>
@@ -439,7 +439,7 @@
                 <option value="오피스텔">오피스텔</option>
                 <option value="연립다세대">연립다세대</option>
               </select>
-              <input class="search" id="qB" type="search" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
+              <input class="search" id="qB" type="search" maxlength="100" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
             </span>
           </label>
           <p class="status" id="sB"></p>
@@ -521,7 +521,7 @@ function readListing(p) {
     name: $('n' + p).value || ('매물 ' + p),
     deposit: num('d' + p), loanAmount: num('a' + p), loanRate: num('y' + p),
     rent: num('r' + p), mgmt: num('m' + p), util: num('u' + p),
-    commuteMin: num('t' + p), fare: num('f' + p), area: num('qm' + p),
+    commuteMin: num('t' + p), noCommute: $('t' + p).value === '', fare: num('f' + p), area: num('qm' + p),   // noCommute: 빈칸(아직 모름)과 0분을 구별
   };
 }
 
@@ -760,7 +760,7 @@ function setupSearch(p) {
       const params = new URLSearchParams({ q });
       if (region.code) params.set('region_code', region.code);
       const res = await fetch(`${API_BASE}/address?${params}`);
-      if (!res.ok && res.status !== 404 && res.status !== 502) throw new Error('HTTP ' + res.status);
+      if (!res.ok && ![404, 429, 502].includes(res.status)) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       if (key !== lastQuery) return;                  // 그 사이 검색어나 지역을 바꿨으면 옛 결과는 버림
       if (res.status === 404) {
@@ -768,7 +768,7 @@ function setupSearch(p) {
         status.textContent = `${where}주소를 찾지 못했어요. 번지나 건물번호를 확인해 보세요.`;
         return;
       }
-      if (res.status === 502) { status.textContent = data.detail; return; }
+      if (!res.ok) { status.textContent = data.detail; return; }   // 카카오 문제(502), 하루 횟수를 다 씀(429)
       if (data.results.length === 1) { chooseAddress(data.results[0]); return; }
       status.textContent = `주소 ${data.results.length}곳 · 클릭해서 선택`
         + (data.results.length === MAX_ADDRESSES ? ' · 시·구 이름도 넣으면 더 좁혀져요' : '');
@@ -1247,7 +1247,7 @@ async function findWorkplace() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, ...near }),
     });
     if (workplace !== before) return;                 // 지도에서 고른 직장을 옛 결과로 덮어쓰지 않음
-    if (res.status === 404 || res.status === 502) {   // 못 찾음·카카오 문제: 서버 안내 문구를 보여 주고 예전 직장은 그대로 둠
+    if ([404, 429, 502].includes(res.status)) {       // 못 찾음·하루 횟수를 다 씀·카카오 문제: 서버 안내 문구를 보여 주고 예전 직장은 그대로 둠
       const kept = workplace ? ` (지금 직장: ${workplace.address} 그대로)` : '';
       msg.textContent = (await res.json()).detail + kept;
       return;

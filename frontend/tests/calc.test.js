@@ -142,6 +142,32 @@ test('identical listings', () => {
   assert.equal(t.breakeven, '');
 });
 
+test('no verdict when only one side lacks the commute time', () => {
+  // 통근 시간이 빈칸인 매물은 0분으로 계산돼 엉뚱하게 이기거나 '통근이 짧다'고 나옴 → 어느 쪽이 덜 드는지 말하지 않음
+  const blank = calc.calcListing({ ...A, commuteMin: 0, noCommute: true }, ctx50), full = yB();
+  const c = calc.compareListings(blank, full);
+  assert.equal(c.winner, null);
+  assert.equal(c.breakeven, null);
+  const t = calc.verdictText(blank, full, c);
+  assert.equal(t.verdict, '매물 A의 통근 시간이 있어야 비교할 수 있어요.');
+  assert.equal(t.breakeven, '');
+  assert.equal(calc.verdictText(full, blank, calc.compareListings(full, blank)).verdict, '매물 B의 통근 시간이 있어야 비교할 수 있어요.');
+});
+
+test('verdict stays when both sides lack the commute time', () => {
+  // 둘 다 모르면 같은 조건이라 집에 드는 돈끼리 비교할 수 있음 (직장을 아직 안 고른 때)
+  const [a, b] = [A, B].map(x => calc.calcListing({ ...x, commuteMin: 0, noCommute: true }, ctx50));
+  const c = calc.compareListings(a, b);
+  assert.equal(c.winner, 'B');
+  assert.match(calc.verdictText(a, b, c).verdict, /^매물 B\(잠실엘타워\)가 한 달에/);
+});
+
+test('zero commute that was typed in is a real value', () => {
+  const home = calc.calcListing({ ...A, commuteMin: 0, noCommute: false }, ctx50), b = yB();   // 재택: 0분을 직접 넣음
+  assert.notEqual(calc.compareListings(home, b).winner, null);
+  assert.notEqual(calc.compareListings(home, b).breakeven, null);
+});
+
 test('default names no parentheses', () => {
   const a = calc.calcListing({ ...A, name: '매물 A' }, ctx50), b = calc.calcListing({ ...B, name: '매물 B' }, ctx50);
   assert.match(calc.verdictText(a, b, calc.compareListings(a, b)).verdict, /^매물 B가 한 달에/);
