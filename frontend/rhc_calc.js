@@ -86,9 +86,9 @@ function walkGaps(r, start, end) {
   return [[from, first], [last, to]].filter(([a, b]) => distanceKm(a.latitude, a.longitude, b.latitude, b.longitude) > 0.03);
 }
 
-// 자가용인데 교통비가 빈칸인 매물 안내: 0원으로 계산돼 실제보다 싸게 보이는 것을 알려 줌. list 는 ['A'], ['A', 'B'] 처럼
+// 대중교통·자가용 교통비가 빈칸인 매물 안내: 0원으로 계산돼 실제보다 싸게 보이는 것을 알려 줌. list 는 ['A'], ['A', 'B'] 처럼
 function fareMissingText(list) {
-  return list.length ? `매물 ${list.join('·')}는 자가용 교통비가 빠져 있어요 (빈칸은 0원으로 계산)` : '';
+  return list.length ? `매물 ${list.join('·')}는 교통비가 빠져 있어요 (빈칸은 0원으로 계산)` : '';
 }
 
 // 월 교통비(만원): 편도 요금(원) × 왕복 2 × 월 근무일, 소수 한 자리 반올림 (1,550원 × 2 × 22일 = 6.8). 요금이 없으면 null
