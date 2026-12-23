@@ -1,6 +1,8 @@
 # kakao_geocoder.py 시험: 시간 초과 재시도, 오류와 '주소 없음' 구별, 같은 동만 인정, 건물 위치(주소 → 키워드), 직장 찾기(주소 → 장소 후보), 집 주소 찾기
 # 카카오 요청(requests.get)은 미리 정한 응답을 순서대로 돌려주는 가짜로 바꿈
 
+import json
+
 import pytest
 import requests
 
@@ -45,6 +47,31 @@ def test_timeout_twice_raises(fake):
     plan += [requests.ConnectTimeout(), requests.ConnectTimeout()]
     with pytest.raises(kg.KakaoRequestError):
         kg.search_address("a")
+
+
+def test_waits_5_seconds_at_most(monkeypatch):
+    # 카카오가 멈추면 한 번에 5초까지만 기다림 (한 번 더 시도하므로 많아야 10초)
+    waited = []
+
+    def get(*args, timeout=None, **kwargs):
+        waited.append(timeout)
+        raise requests.Timeout()
+
+    monkeypatch.setattr(kg, "KAKAO_REST_API_KEY", "x")
+    monkeypatch.setattr(kg.requests, "get", get)
+    with pytest.raises(kg.KakaoRequestError):
+        kg.search_address("화곡동 1")
+    assert waited == [5, 5]
+
+
+def test_broken_answer_raises(fake, monkeypatch):
+    # 카카오가 200 인데 JSON 이 아닌 것(점검 안내 화면 등)을 주면 '카카오 문제'로 알림
+    _, plan = fake
+    broken = Resp()
+    monkeypatch.setattr(broken, "json", lambda: json.loads("<html>"))
+    plan += [broken]
+    with pytest.raises(kg.KakaoRequestError):
+        kg.search_address("화곡동 1")
 
 
 def test_status_error_raises(fake):

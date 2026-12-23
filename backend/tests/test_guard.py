@@ -1,5 +1,6 @@
 # guard.py 테스트: 접속 기록에 검색어·집 주소가 안 남는지, 한 사람이 하루에 카카오를 부르는 횟수 제한, 배포 서버에서 /docs 끄기
-# 카카오는 부르지 않음(가짜 함수). 접속 기록은 진짜 uvicorn 을 내 컴퓨터 안에서만 잠깐 켜서 확인
+# 그리고 카카오가 느릴 때도 서버가 살아 있다고 답하는지
+# 카카오는 부르지 않음(가짜 함수). 접속 기록과 느릴 때는 진짜 uvicorn 을 내 컴퓨터 안에서만 잠깐 켜서 확인
 
 import logging
 import runpy
@@ -17,7 +18,7 @@ import guard
 from helpers import BACKEND
 
 
-# ---------- 접속 기록 ----------
+# ---------- 진짜 서버 ----------
 
 @pytest.fixture
 def server_url(tmp_path, monkeypatch):
@@ -36,17 +37,43 @@ def server_url(tmp_path, monkeypatch):
     thread.join()
 
 
+def ask(method, url, **kwargs):
+    with requests.Session() as session:
+        session.trust_env = False                              # 컴퓨터에 프록시 설정이 있어도 바로 연결
+        return session.request(method, url, **kwargs)
+
+
 def test_access_log_has_no_search_words(server_url, monkeypatch, caplog):
     # 접속 기록에는 접속한 사람의 IP 가 같이 적히므로, 주소 뒤의 '?…'(검색어·집 주소)는 남기지 않음
     monkeypatch.setattr(api, "find_home", lambda q, region: [])
     caplog.set_level(logging.INFO, logger="uvicorn.access")
-    with requests.Session() as session:
-        session.trust_env = False                              # 컴퓨터에 프록시 설정이 있어도 바로 연결
-        session.get(server_url + "/address", params={"q": "house 409-136"})
-        session.get(server_url + "/buildings", params={"q": "house 409-136"})
+    ask("GET", server_url + "/address", params={"q": "house 409-136"})
+    ask("GET", server_url + "/buildings", params={"q": "house 409-136"})
     assert '"GET /address HTTP/1.1" 404' in caplog.text        # 어디를 불렀고 어떻게 됐는지는 그대로 남음
     assert '"GET /buildings HTTP/1.1" 503' in caplog.text
     assert "409-136" not in caplog.text
+
+
+def test_health_answers_while_kakao_is_slow(server_url, monkeypatch):
+    # 서버는 한꺼번에 40명까지 처리함. 40명이 카카오를 기다리는 동안에도 /health 는 바로 답해야 함 (답이 없으면 Render 가 서버를 껐다 켬)
+    waiting, answered = threading.Semaphore(0), threading.Event()
+
+    def slow(*args):
+        waiting.release()
+        answered.wait(10)
+
+    monkeypatch.setattr(api, "find_workplace", slow)
+    people = [threading.Thread(target=ask, args=("POST", server_url + "/geocode"), kwargs={"json": {"query": "강남역"}})
+              for _ in range(45)]
+    for person in people:
+        person.start()
+    try:
+        assert all(waiting.acquire(timeout=5) for _ in range(40))
+        assert ask("GET", server_url + "/health", timeout=2).json() == {"status": "ok"}
+    finally:
+        answered.set()
+        for person in people:
+            person.join()
 
 
 # ---------- 한 사람의 하루 횟수 ----------

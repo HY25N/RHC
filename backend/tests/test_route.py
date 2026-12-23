@@ -348,6 +348,29 @@ def test_timeout_twice_raises(fake):
         kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
 
 
+def test_waits_5_seconds_at_most(monkeypatch):
+    # 카카오가 멈추면 한 번에 5초까지만 기다림 (한 번 더 시도하므로 많아야 10초)
+    waited = []
+
+    def get(*args, timeout=None, **kwargs):
+        waited.append(timeout)
+        raise requests.Timeout()
+
+    monkeypatch.setattr(kr, "KAKAO_REST_API_KEY", "x")
+    monkeypatch.setattr(kr.requests, "get", get)
+    with pytest.raises(kr.KakaoRequestError):
+        kr.find_walk_routes(37.5, 126.9, 37.56, 126.97)
+    assert waited == [5, 5]
+
+
+def test_broken_answer_raises(fake):
+    # 카카오가 200 인데 JSON 이 아닌 것(점검 안내 화면 등)을 주면 '카카오 문제'로 알림
+    _, plan = fake
+    plan += [Resp(body=ValueError("JSON 아님"))]
+    with pytest.raises(kr.KakaoRequestError):
+        kr.find_walk_routes(37.5, 126.9, 37.56, 126.97)
+
+
 def test_no_key_raises(fake, monkeypatch):
     log, _ = fake
     monkeypatch.setattr(kr, "KAKAO_REST_API_KEY", None)

@@ -74,8 +74,8 @@ def calc_js():
 
 
 @app.get("/health")
-def health():
-    """서버가 살아 있는지 확인하는 가장 작은 엔드포인트"""
+async def health():
+    """서버가 살아 있는지 확인하는 가장 작은 엔드포인트. async = 다른 요청이 모두 카카오를 기다리는 중이어도 바로 답함"""
     return {"status": "ok"}
 
 
