@@ -8,6 +8,7 @@ load_dotenv()
 # backend/.env 에 있는 경우: load_dotenv(dotenv_path='backend/.env')
 
 KAKAO_REST_API_KEY = os.getenv("KAKAO_REST_API_KEY")
+KAKAO_TIMEOUT = 5          # 카카오의 답을 기다리는 시간(초). 한 번 더 시도하므로 많아야 10초 (kakao_route.py 도 씀)
 
 class KakaoRequestError(Exception):
     """카카오에 연결하지 못하거나(시간 초과) 오류 응답을 받음 → '주소 없음'과 구별"""
@@ -25,14 +26,17 @@ def _kakao_documents(kind, params):
 
     for attempt in (1, 2):   # 연결이 끊기는 경우 한 번 더
         try:
-            response = requests.get(url, headers=headers, params=params, timeout=10)
+            response = requests.get(url, headers=headers, params=params, timeout=KAKAO_TIMEOUT)
         except requests.RequestException as e:
             if attempt == 2:
                 raise KakaoRequestError(f"연결 실패: {type(e).__name__}") from e
             continue
         if response.status_code != 200:
             raise KakaoRequestError(f"Status Code {response.status_code}")   # 서버 기록에 찍히므로 응답 본문은 넣지 않음
-        return response.json().get("documents") or []
+        try:
+            return response.json().get("documents") or []
+        except ValueError as e:                        # 200 인데 JSON 이 아님 (점검 안내 화면 등)
+            raise KakaoRequestError("JSON 이 아닌 응답") from e
 
 EXACT_ADDRESS = ("REGION_ADDR", "ROAD_ADDR")   # 지번 주소·도로명 주소 = 정확한 위치 (REGION·ROAD 는 동네·도로 전체)
 
