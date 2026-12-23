@@ -368,6 +368,7 @@
           <p class="status" id="sA"></p>
           <ul class="results" id="resA" hidden></ul>
           <div class="deals" id="dealsA" hidden>
+            <div class="kindrow">계약 유형<button class="kind" id="typeA" type="button">월세 ⇄</button></div>
             <div class="kindrow" id="kindRowA" hidden>계약 구분<button class="kind" id="kindA" type="button">신규 ⇄</button></div>
             <label>면적 (전용)<select id="areaA"></select></label>
             <label>정렬<select id="sortA">
@@ -432,6 +433,7 @@
           <p class="status" id="sB"></p>
           <ul class="results" id="resB" hidden></ul>
           <div class="deals" id="dealsB" hidden>
+            <div class="kindrow">계약 유형<button class="kind" id="typeB" type="button">월세 ⇄</button></div>
             <div class="kindrow" id="kindRowB" hidden>계약 구분<button class="kind" id="kindB" type="button">신규 ⇄</button></div>
             <label>면적 (전용)<select id="areaB"></select></label>
             <label>정렬<select id="sortB">
@@ -858,6 +860,8 @@ async function locateBuilding(p, b) {
 const dealsOf  = { A: [], B: [] };                     // 고른 건물의 전체 거래 (API 가 최신순으로 줌)
 const usedDeal = { A: null, B: null };                 // 지금 보증금·월세에 채운 거래 (표에서 굵게 표시)
 const kindOf   = { A: null, B: null };                 // 지금 보는 계약 구분 '신규' / '갱신' (계약 구분이 없는 옛 DB 면 null)
+const dealTypeOf = { A: null, B: null };               // 지금 보는 계약 유형 '전세' / '월세'
+const typed = p => dealsOf[p].filter(d => d.deal_type === dealTypeOf[p]);   // 지금 유형의 거래만
 const MAX_ROWS = 20;                                    // 면적마다 최근 계약 20건까지만 표시
 const SORTS = {                                         // 정렬 규칙 (값이 같으면 최근 계약이 위로)
   recent:   () => 0,
@@ -883,21 +887,16 @@ async function fillFromDeals(p, b) {
     if (deals.length === 0) { status.textContent = `선택: ${where} · 거래 내역이 없어 값을 채우지 않았습니다.`; return; }
 
     dealsOf[p] = deals;
-    const start = startPick(deals);                    // 신규가 있으면 최신 신규, 없으면 최신 갱신 (rhc_calc.js)
+    const other = p === 'A' ? 'B' : 'A';
+    const want = usedDeal[other] ? usedDeal[other].deal_type : null;   // 다른 매물이 거래로 채워져 있으면 그 유형을 따라감
+    dealTypeOf[p] = startType(deals, want);
+    const start = startPick(typed(p));                 // 그 유형에서 신규가 있으면 최신 신규, 없으면 최신 갱신 (rhc_calc.js)
     kindOf[p] = start.kind;
-    const count = areaCounts(deals);                   // 면적별 신규·갱신·전체 건수
-    $('area' + p).replaceChildren(...areaList(deals).map(k => {
-      const opt = document.createElement('option');
-      opt.value = k;
-      const n = start.kind ? `신규 ${count[k].신규} · 갱신 ${count[k].갱신}` : `${count[k].전체}건`;
-      opt.textContent = `${k}㎡ · ${fmt(toPyeong(k))}평 (${n})`;
-      return opt;
-    }));
-    $('area' + p).value = start.area;
-    $('kindRow' + p).hidden = start.kind === null;     // 계약 구분이 없는 옛 DB 면 버튼을 숨기고 전부 보여 줌
+    fillAreas(p, start.area);
     $('sort' + p).value = 'recent';
     $('deals' + p).hidden = false;
-    showDeals(p, true, start.kind === '갱신' ? '신규가 없어 갱신' : '');
+    const notes = [typeNote(deals, want, '매물 ' + other), start.kind === '갱신' ? '신규가 없어 갱신' : ''];
+    showDeals(p, true, notes.filter(Boolean).join(' · '));
   } catch (err) {
     if (picked[p] !== b) return;
     console.error('[RHC] /deals 요청 실패', err);
@@ -905,13 +904,32 @@ async function fillFromDeals(p, b) {
   }
 }
 
+// 면적 목록: 모든 면적을 보이고 건수는 지금 유형의 것. 그 유형이 없는 면적은 '전세만' / '월세만'
+function fillAreas(p, area) {
+  const count = areaCounts(typed(p));
+  $('area' + p).replaceChildren(...areaList(dealsOf[p]).map(k => {
+    const opt = document.createElement('option'), c = count[k];
+    opt.value = k;
+    const n = !c ? `${otherType(dealTypeOf[p])}만` : c.신규 + c.갱신 ? `신규 ${c.신규} · 갱신 ${c.갱신}` : `${c.전체}건`;
+    opt.textContent = `${k}㎡ · ${fmt(toPyeong(k))}평 (${n})`;
+    return opt;
+  }));
+  $('area' + p).value = area;
+}
+
 // 고른 면적·계약 구분의 최근 20건을 정렬해서 표로 그림. fillLatest 가 true 면 그중 최신 거래로 값을 채움 (note: 상태 문구에 덧붙일 안내)
 function showDeals(p, fillLatest, note = '') {
   const area = +$('area' + p).value, kind = kindOf[p];
-  const recent = dealsFor(dealsOf[p], area, kind).slice(0, MAX_ROWS);
+  const recent = dealsFor(typed(p), area, kind).slice(0, MAX_ROWS);
   if (fillLatest) applyDeal(p, recent[0], note);
+  const flip = otherType(dealTypeOf[p]);               // 유형 버튼: 그 면적에 반대 유형이 없으면 끔
+  const canFlip = dealsOf[p].some(d => areaKey(d) === area && d.deal_type === flip);
+  $('type' + p).textContent = `${dealTypeOf[p]} ⇄`;
+  $('type' + p).disabled = !canFlip;
+  $('type' + p).title = canFlip ? `누르면 ${flip} 거래로 바뀝니다` : `이 면적은 ${flip} 거래가 없어요`;
+  $('kindRow' + p).hidden = kind === null;             // 계약 구분이 없는 거래뿐이면 버튼을 숨기고 전부 보여 줌
   if (kind) {                                          // 버튼: 지금 종류를 보여 주고, 그 면적에 반대 종류가 없으면 끔
-    const other = otherKind(kind), can = dealsFor(dealsOf[p], area, other).length > 0;
+    const other = otherKind(kind), can = dealsFor(typed(p), area, other).length > 0;
     $('kind' + p).textContent = `${kind} ⇄`;
     $('kind' + p).disabled = !can;
     $('kind' + p).title = can ? `누르면 ${other} 거래로 바뀝니다` : `이 면적은 ${other} 거래가 없어요`;
@@ -952,12 +970,24 @@ function clearDeals(p) {
   usedDeal[p] = null;
 }
 
-// 면적·정렬 선택칸, 신규/갱신 버튼 연결
+// 면적이나 유형을 바꾼 뒤: 그 면적에 있는 유형·계약 구분으로 맞추고 최신 거래로 채움
+function refill(p) {
+  const area = +$('area' + p).value, type = dealTypeOf[p], kind = kindOf[p];
+  if (!dealsOf[p].some(d => areaKey(d) === area && d.deal_type === type)) dealTypeOf[p] = otherType(type);
+  kindOf[p] = kindForArea(typed(p), area, kind);
+  fillAreas(p, area);
+  const notes = [];
+  if (dealTypeOf[p] !== type) notes.push(`${type}가 없어 ${dealTypeOf[p]}`);
+  if (kind && kindOf[p] && kindOf[p] !== kind) notes.push(`${dealTypeOf[p]} ${kind === '신규' ? '신규가' : '갱신이'} 없어 ${kindOf[p]}`);
+  showDeals(p, true, notes.join(' · '));
+}
+
+// 면적·정렬 선택칸, 전세/월세·신규/갱신 버튼 연결
 function setupDeals(p) {
-  $('area' + p).addEventListener('input', () => {                      // 면적을 바꾸면 그 면적의 최신 거래로 채움
-    const before = kindOf[p];
-    kindOf[p] = kindForArea(dealsOf[p], +$('area' + p).value, before);  // 그 면적에 지금 종류가 없으면 반대 종류로
-    showDeals(p, true, kindOf[p] !== before ? `${before}가 없어 ${kindOf[p]}` : '');
+  $('area' + p).addEventListener('input', () => refill(p));
+  $('type' + p).addEventListener('click', () => {                      // 전세 ⇄ 월세: 같은 면적에서
+    dealTypeOf[p] = otherType(dealTypeOf[p]);
+    refill(p);
   });
   $('kind' + p).addEventListener('click', () => {                      // 신규 ⇄ 갱신: 그 종류의 최신 거래로 채움
     kindOf[p] = otherKind(kindOf[p]);
