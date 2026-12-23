@@ -115,11 +115,10 @@ def search_buildings(
     name_hits = " + ".join(["(building_name LIKE ? ESCAPE '!')"] * len(words))    # 맞으면 1, 아니면 0 을 더함
     sql = f"""
         SELECT region_code, house_type, dong, jibun, building_name,
-               COUNT(*)       AS deal_count
-        FROM real_estate_deals
+               (SELECT COUNT(*) FROM deals WHERE building_id = buildings.id) AS deal_count
+        FROM buildings
         WHERE {" AND ".join(where)}
-        GROUP BY region_code, house_type, dong, jibun, building_name
-        ORDER BY jibun IN ({marks}) DESC, {name_hits} DESC, building_name, dong
+        ORDER BY jibun IN ({marks}) DESC, {name_hits} DESC, building_name, dong, region_code, house_type, jibun
         LIMIT 50
     """
     params += words + [like_pattern(w) for w in words]
@@ -139,13 +138,19 @@ def building_deals(
     jibun: str = Query(..., description="지번"),
     building_name: str = Query(..., description="건물명"),
 ):
-    """건물 하나의 거래 목록 (최신 계약일 순, 최대 2000건). 건물은 /buildings 결과의 값으로 지정"""
+    """
+    건물 하나의 거래 목록 (최신 계약일 순, 최대 2000건). 건물은 /buildings 결과의 값으로 지정
+    같은 날 계약이 여러 건이면 월세가 큰 것 → 보증금이 큰 것 순서 (화면은 맨 앞 거래로 값을 채움)
+    """
     sql = """
-        SELECT deal_type, deposit, monthly_rent, exclusive_area, floor,
-               deal_year, deal_month, deal_day, contract_type
-        FROM real_estate_deals
-        WHERE region_code = ? AND house_type = ? AND dong = ? AND jibun = ? AND building_name = ?
-        ORDER BY deal_year DESC, deal_month DESC, deal_day DESC
+        SELECT CASE WHEN monthly_rent > 0 THEN '월세' ELSE '전세' END AS deal_type,
+               deposit, monthly_rent, exclusive_area, CAST(floor AS TEXT) AS floor,
+               deal_ymd / 10000 AS deal_year, deal_ymd / 100 % 100 AS deal_month, deal_ymd % 100 AS deal_day,
+               CASE contract WHEN 1 THEN '신규' WHEN 2 THEN '갱신' ELSE '' END AS contract_type
+        FROM deals
+        WHERE building_id = (SELECT id FROM buildings WHERE region_code = ? AND house_type = ? AND dong = ?
+                             AND jibun = ? AND building_name = ?)
+        ORDER BY deal_ymd DESC, monthly_rent DESC, deposit DESC, exclusive_area DESC, deals.floor DESC
         LIMIT 2000
     """
     conn = get_connection()
@@ -195,14 +200,13 @@ def data_info():
     """데이터 기준일: 마지막으로 수집한 날(한국 시간)과 가장 늦은 계약일, 거래 수. 거래가 없으면 날짜는 null"""
     conn = get_connection()
     try:
-        count, created, latest = conn.execute(
-            "SELECT COUNT(*), MAX(created_at), MAX(deal_year * 10000 + deal_month * 100 + deal_day) FROM real_estate_deals"
-        ).fetchone()
+        count, latest = conn.execute("SELECT COUNT(*), MAX(deal_ymd) FROM deals").fetchone()
+        saved = conn.execute("SELECT value FROM meta WHERE key = 'collected_at'").fetchone()
     finally:
         conn.close()
     collected_at = latest_deal = None
-    if created:     # created_at은 SQLite가 UTC로 저장 (예: 2026-12-14 16:30:00) → 한국 시간(+9시간) 날짜
-        collected_at = (datetime.strptime(created[:19], "%Y-%m-%d %H:%M:%S") + timedelta(hours=9)).date().isoformat()
+    if saved:       # 수집 시각은 SQLite가 UTC로 저장 (예: 2026-12-14 16:30:00) → 한국 시간(+9시간) 날짜
+        collected_at = (datetime.strptime(saved[0], "%Y-%m-%d %H:%M:%S") + timedelta(hours=9)).date().isoformat()
     if latest:      # 20261212 → 2026-12-12
         latest_deal = f"{latest // 10000:04d}-{latest // 100 % 100:02d}-{latest % 100:02d}"
     return {"collected_at": collected_at, "latest_deal": latest_deal, "deal_count": count}

@@ -104,7 +104,7 @@ def test_main_prints_cleanup_and_deletes(monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     oldest = molit_parser.recent_months(12)[0]                          # 오늘 기준 (예: 202601)
     assert f"오래된 거래 정리: {oldest} 이전 계약 1건 삭제 (최근 12개월만 보관)" in out
-    assert q(db, "SELECT COUNT(*) FROM real_estate_deals") == [(0,)]
+    assert q(db, "SELECT COUNT(*) FROM deals") == [(0,)]
     assert out.index("오래된 거래 정리") < out.index("=== 완료")
 
 
@@ -112,8 +112,8 @@ def test_main_uses_given_path_not_real_db(monkeypatch, tmp_path, capsys):
     this_month = molit_parser.recent_months(1)[0]
     new = deal(deal_year=int(this_month[:4]), deal_month=int(this_month[4:]))
     _, _, db = run_main(monkeypatch, tmp_path, ["종로구"], deals=[new])
-    assert q(db, "SELECT COUNT(*) FROM real_estate_deals") == [(1,)]
-    assert not (tmp_path / "rhc_database.db").exists()                  # 실행한 폴더에 DB를 만들지 않음
+    assert q(db, "SELECT COUNT(*) FROM deals") == [(1,)]
+    assert not (tmp_path / "rhc_deals.db").exists()                  # 실행한 폴더에 DB를 만들지 않음
     assert "=== 완료" in capsys.readouterr().out
 
 
