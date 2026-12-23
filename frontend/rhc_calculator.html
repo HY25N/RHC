@@ -496,7 +496,7 @@
       </div>
 
       <p class="note">시간 비용 = 시급 × 시간 가치 × 왕복 통근 × 근무일 · 대출 이자 = 대출 × 금리 ÷ 12 · 예치 이자 손실 = (보증금 − 대출) × 예금리 ÷ 12<br>
-        거래: 국토교통부 실거래가 (갱신은 5% 상한이라 시세보다 낮을 수 있음) · 통근은 대기시간·주차·정기권 할인 제외(버스가 드문 곳은 실제로 더 걸릴 수 있음) · 주소·장소 검색, 대중교통·도보 경로: 카카오맵 오픈 API · 자가용 경로: 카카오모빌리티</p>
+        거래: 국토교통부 실거래가 (갱신 계약은 시세보다 낮을 수 있음) · 통근은 대기시간·주차·정기권 할인 제외(버스가 드문 곳은 실제로 더 걸릴 수 있음) · 주소·장소 검색, 대중교통·도보 경로: 카카오맵 오픈 API · 자가용 경로: 카카오모빌리티</p>
     </div>
   </div>
 </main>
@@ -507,6 +507,7 @@
 /* ── 4-1 설정값 ─────────────────────────────────────── */
 const API_BASE = location.port === '5500' ? 'http://127.0.0.1:8000' : '';           // 백엔드 주소: Live Server(5500)면 로컬 서버, 서버가 보낸 화면이면 같은 주소
 const picked = { A: null, B: null };                                                // 검색에서 고른 건물 (다음 단계에서 /deals 조회에 사용)
+const SERVER_DOWN = '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';           // 서버가 꺼졌거나 인터넷이 끊겼을 때의 안내 (PC 에서 서버 켜는 법은 맨 위 주석)
 
 /* ── 4-2 유틸 ───────────────────────────────────────── */
 const $   = id => document.getElementById(id);
@@ -725,7 +726,7 @@ function setupSearch(p) {
     } catch (err) {
       if (key !== lastQuery) return;
       console.error('[RHC] /buildings 요청 실패', err);
-      status.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
+      status.textContent = SERVER_DOWN;
       addAddressRow(q, region);                       // 건물 검색만 안 될 수 있음 (예: DB 파일이 없음)
     }
   }
@@ -776,7 +777,7 @@ function setupSearch(p) {
     } catch (err) {
       if (key !== lastQuery) return;
       console.error('[RHC] /address 요청 실패', err);
-      status.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
+      status.textContent = SERVER_DOWN;
     }
   }
 
@@ -836,6 +837,8 @@ function setupSearch(p) {
   }
 
   function choose(b) {
+    clearTimeout(timer);
+    lastQuery = '';                                   // 기다리던 검색 결과는 버림
     b.latitude = b.longitude = null;                  // 위치는 고를 때마다 /location 에서 새로 받음 (검색 결과에 실린 좌표는 쓰지 않음)
     picked[p] = b;
     $('n' + p).value = buildingLabel(b);
@@ -936,7 +939,7 @@ async function fillFromDeals(p, b) {
   } catch (err) {
     if (picked[p] !== b) return;
     console.error('[RHC] /deals 요청 실패', err);
-    status.textContent = `선택: ${where} · 거래를 불러오지 못했습니다. 서버 상태를 확인하세요.`;
+    status.textContent = `선택: ${where} · 거래를 불러오지 못했어요. 잠시 후 다시 골라 주세요.`;
   }
 }
 
@@ -1040,7 +1043,7 @@ let mapMoved = false;                                 // 마지막으로 맞춘 
 
 function initMap() {
   if (!window.kakao || !kakao.maps) {                 // 키·도메인 문제로 SDK 를 못 불러와도 계산기는 그대로 동작
-    $('mapMsg').textContent = '지도를 불러오지 못했습니다. 카카오 JavaScript 키와 도메인 등록을 확인하세요.';
+    $('mapMsg').textContent = '지도를 불러오지 못했어요. 지도 없이도 계산할 수 있어요.';
     return;
   }
   map = new kakao.maps.Map($('map'), {
@@ -1259,7 +1262,7 @@ async function findWorkplace() {
   } catch (err) {
     if (workplace !== before) return;
     console.error('[RHC] /geocode 요청 실패', err);
-    msg.textContent = '서버에 연결하지 못했습니다. backend 폴더에서 uvicorn api:app 이 켜져 있는지 확인하세요.';
+    msg.textContent = SERVER_DOWN;
   } finally {
     btn.disabled = false;
   }

@@ -163,6 +163,22 @@ def test_html_shows_server_message_when_limit_is_used_up():
     assert html.count("[404, 429, 502].includes(res.status)") == 2
 
 
+def test_html_has_no_words_for_developers():
+    # 이용자가 할 수 없는 일(서버 켜기, 키 확인)은 화면에 띄우지 않고 주석에만 적음
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    shown = re.sub(r"<!--.*?-->|/\*.*?\*/|//[^\n]*", "", html, flags=re.S)      # 주석을 뺀 나머지
+    for word in ("uvicorn", "backend", "서버 상태", "JavaScript 키", "도메인"):
+        assert word not in shown
+
+
+def test_html_choosing_stops_waiting_search():
+    # 검색어를 치자마자 목록을 누르면, 0.3초 뒤에 시작하려던 검색을 그만둠 (그대로 두면 '거래로 채움' 안내가 지워짐)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for name in ("choose(b)", "chooseAddress(r)", "clearHome()"):
+        start = html.index(f"  function {name} {{")
+        assert "clearTimeout(timer);\n    lastQuery = '';" in html[start:start + 200], name
+
+
 def test_html_tells_blank_commute_from_zero():
     # 통근 시간 빈칸은 0분이 아니라 '아직 모름'으로 계산 함수에 알려 줌 (0을 넣으면 넣은 것으로 봄). 판정 규칙은 rhc_calc.js
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
