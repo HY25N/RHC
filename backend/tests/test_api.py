@@ -53,7 +53,9 @@ def test_index_is_gzipped_when_asked(client):
 
 def test_health_and_regions(client):
     assert client.get("/health").json() == {"status": "ok"}
-    assert len(client.get("/regions").json()) == 25
+    regions = client.get("/regions").json()
+    assert len(regions) == 83 and regions[0] == {"code": "11110", "sido": "서울", "name": "종로구"}
+    assert {"code": "41135", "sido": "경기", "name": "성남시 분당구"} in regions
 
 
 def test_index_hidden_from_docs(client):
@@ -112,6 +114,17 @@ def test_html_has_contract_toggle():
         assert f"{name}(" in html
 
 
+def test_html_has_three_region_boxes():
+    # 지역 칸은 매물마다 늘 셋: 시·도 → 시·군·구 → 구. 지역 이름은 화면에 적어 두지 않고 /regions 에서 받음
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for p in "AB":
+        boxes = [html.index(f'<select class="search gu" id="{k}{p}"') for k in ("sd", "ct", "gu", "ht")]
+        assert boxes == sorted(boxes) and boxes[-1] < html.index(f'id="q{p}"')
+        for k in ("ct", "gu"):                                          # 앞 칸을 고르기 전에는 꺼져 있음
+            assert " disabled>" in re.search(rf'<select[^>]*id="{k}{p}"[^>]*>', html).group()
+    assert "/regions`" in html and "서울 전체" not in html and "gu_name" not in html
+
+
 def test_html_shows_data_info():
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     assert 'id="dataInfo"' in html and "${API_BASE}/data-info" in html
@@ -135,6 +148,13 @@ def test_html_has_no_example_place():
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     hints = re.findall(r'<input[^>]*class="search[^>]*placeholder="([^"]*)"', html)
     assert hints == ["주소·역·회사 이름", "건물명, 동·번지, 도로명 주소", "건물명, 동·번지, 도로명 주소"]
+
+
+def test_html_sends_workplace_in_body():
+    # 직장과 기준 위치는 주소창이 아니라 본문으로 (서버 접속 기록에 안 남게)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "/geocode`, {" in html and "/geocode?" not in html
+    assert "body: JSON.stringify({ query, ...near })" in html
 
 
 def test_html_map_menu():
@@ -232,7 +252,7 @@ def test_buildings_has_no_coordinates(tmp_path, monkeypatch):
     database.save_deals([deal(building_name="자이테스트", deal_month=12)], db)
     monkeypatch.setattr(api, "DB_PATH", db)
     [b] = TestClient(api.app).get("/buildings", params={"q": "자이"}).json()
-    assert set(b) == {"region_code", "house_type", "dong", "jibun", "building_name", "deal_count", "gu_name"}
+    assert set(b) == {"region_code", "house_type", "dong", "jibun", "building_name", "deal_count", "region"}
 
 
 def test_buildings_special_chars_are_plain_letters(tmp_path, monkeypatch):
@@ -314,6 +334,39 @@ VILLAS = [deal(house_type="연립다세대", region_code="11500", dong=dong, jib
 ])
 def test_search_by_dong_and_jibun(search, q, expected):
     assert [name for name, _, _ in search(VILLAS)(q=q)] == expected
+
+
+JAI = [deal(region_code=code, dong=dong, jibun=str(i), building_name=name) for i, (code, dong, name) in enumerate([
+    ("11680", "개포동", "개포자이"), ("41135", "정자동", "분당자이"), ("41131", "신흥동", "산성역자이"), ("41117", "이의동", "광교자이"),
+    ("28185", "송도동", "송도자이"), ("41131", "태평동", "수정빌라"), ("11500", "화곡동", "수정빌라")], 1)]
+
+
+@pytest.mark.parametrize("params, expected", [
+    ({"q": "강남 자이"}, ["개포자이"]),
+    ({"q": "성남 자이"}, ["분당자이", "산성역자이"]),
+    ({"q": "경기도 자이"}, ["광교자이", "분당자이", "산성역자이"]),
+    ({"q": "분당 자이"}, ["분당자이"]),
+    ({"q": "강남"}, []),                                                  # 하나만 치면 이름·동에서만
+    ({"q": "자이", "region_code": "41"}, ["광교자이", "분당자이", "산성역자이"]),
+    ({"q": "자이", "region_code": "4113"}, ["분당자이", "산성역자이"]),   # 성남시 전체
+    ({"q": "자이", "region_code": "41135"}, ["분당자이"]),
+    ({"q": "강남 자이", "region_code": "41"}, []),
+    ({"q": "자이", "region_code": "99999"}, []),
+])
+def test_search_by_region(search, params, expected):
+    assert [name for name, _, _ in search(JAI)(**params)] == expected
+
+
+def test_search_result_has_region_name(search):
+    search(JAI)
+    [b] = TestClient(api.app).get("/buildings", params={"q": "분당 자이"}).json()
+    assert b["region"] == "경기 성남시 분당구"
+
+
+def test_building_name_comes_before_region(search):
+    # '수정 빌라': 이름이 수정빌라인 곳이 모두 먼저, 성남시 수정구의 다른 빌라는 그다음
+    rows = [*JAI, deal(region_code="41131", dong="태평동", jibun="99", building_name="가나빌라")]
+    assert [name for name, _, _ in search(rows)(q="수정 빌라")] == ["수정빌라", "수정빌라", "가나빌라"]
 
 
 def test_name_matches_come_before_dong_matches(search):
@@ -466,7 +519,7 @@ def test_small_response_not_gzipped_and_cors_ok(client_with):
     assert "content-encoding" not in r.headers
     assert r.headers["access-control-allow-origin"] == "http://127.0.0.1:5500"
     r = c.get("/regions", headers={"Accept-Encoding": "gzip", "Origin": "http://localhost:5500"})
-    assert r.headers["access-control-allow-origin"] == "http://localhost:5500" and len(r.json()) == 25
+    assert r.headers["access-control-allow-origin"] == "http://localhost:5500" and len(r.json()) == 83
 
 
 # ---------- DB 파일이 없을 때 ----------
@@ -488,30 +541,58 @@ GANGNAM = {"name": "강남역 2호선", "address": "서울 강남구 강남대�
 
 def test_geocode_returns_results(client, monkeypatch):
     asked = []
-    monkeypatch.setattr(api, "find_workplace", lambda q: asked.append(q) or [GANGNAM])
-    r = client.get("/geocode", params={"address": "  강남역 "})
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: asked.append((q, near)) or [GANGNAM])
+    r = client.post("/geocode", json={"query": "  강남역 "})
     assert r.status_code == 200
     assert r.json() == {"results": [GANGNAM]}
-    assert asked == ["강남역"]                                        # 앞뒤 빈칸은 떼고 찾음
+    assert client.post("/geocode", json={"query": "강남역", "near": {"latitude": 37.36, "longitude": 127.1}}).status_code == 200
+    assert asked == [("강남역", None), ("강남역", (37.36, 127.1))]    # 앞뒤 빈칸은 떼고 찾음
+
+
+def test_geocode_near_region(client, monkeypatch):
+    # 매물이 아직 없으면 고른 지역의 한가운데가 기준. 모르는 지역 번호면 기준 없이 찾음
+    asked, regions = [], []
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: asked.append(near) or [GANGNAM])
+    monkeypatch.setattr(api, "region_center", lambda name: regions.append(name) or (37.42, 127.12))
+    for code in ("4113", "41135", "99999"):
+        assert client.post("/geocode", json={"query": "강남역", "region_code": code}).status_code == 200
+    assert regions == ["경기 성남시", "경기 성남시 분당구"]
+    assert asked == [(37.42, 127.12), (37.42, 127.12), None]
+    # 기준 위치를 직접 주면 그것이 먼저
+    client.post("/geocode", json={"query": "강남역", "region_code": "4113", "near": {"latitude": 37.5, "longitude": 127.0}})
+    assert asked[-1] == (37.5, 127.0) and len(regions) == 2
+
+
+def test_geocode_does_not_put_place_in_address_bar(client, monkeypatch, capsys):
+    # 주소창(GET)으로 받으면 직장·기준 위치가 서버 접속 기록에 남음 → POST 만. 오류 기록에도 안 남김
+    assert client.get("/geocode", params={"address": "강남역"}).status_code == 405
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: (_ for _ in ()).throw(api.KakaoRequestError("Status Code 500")))
+    client.post("/geocode", json={"query": "강남역", "near": {"latitude": 37.3612, "longitude": 127.1034}})
+    out = "".join(capsys.readouterr())
+    assert "Status Code 500" in out and not re.search("37.3612|127.1034|강남역", out)
 
 
 def test_geocode_404_when_nothing_found(client, monkeypatch):
-    monkeypatch.setattr(api, "find_workplace", lambda q: [])
-    r = client.get("/geocode", params={"address": "없는곳"})
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: [])
+    r = client.post("/geocode", json={"query": "없는곳"})
     assert r.status_code == 404
     assert r.json()["detail"] == "찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요."
 
 
 def test_geocode_404_for_blank_without_asking_kakao(client, monkeypatch):
-    monkeypatch.setattr(api, "find_workplace", lambda q: pytest.fail("빈칸인데 카카오에 물어봄"))
-    assert client.get("/geocode", params={"address": "   "}).status_code == 404
+    for name in ("find_workplace", "region_center"):
+        monkeypatch.setattr(api, name, lambda *a: pytest.fail("빈칸인데 카카오에 물어봄"))
+    assert client.post("/geocode", json={"query": "   ", "region_code": "41135"}).status_code == 404
 
 
-def test_geocode_502_when_kakao_fails(client, monkeypatch):
-    def boom(q):
+@pytest.mark.parametrize("name", ["find_workplace", "region_center"])
+def test_geocode_502_when_kakao_fails(client, monkeypatch, name):
+    def boom(*args):
         raise api.KakaoRequestError("Status Code 500")
-    monkeypatch.setattr(api, "find_workplace", boom)
-    r = client.get("/geocode", params={"address": "강남역"})
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: [GANGNAM])
+    monkeypatch.setattr(api, "region_center", lambda region: (37.42, 127.12))
+    monkeypatch.setattr(api, name, boom)                               # 둘 중 하나만 실패하게
+    r = client.post("/geocode", json={"query": "강남역", "region_code": "41135"})
     assert r.status_code == 502
     assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
 
@@ -523,11 +604,12 @@ HOME = {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-
 
 def test_address_returns_results(client, monkeypatch):
     asked = []
-    monkeypatch.setattr(api, "find_home", lambda q, gu: asked.append((q, gu)) or [HOME])
+    monkeypatch.setattr(api, "find_home", lambda q, region: asked.append((q, region)) or [HOME])
     r = client.get("/address", params={"q": " 화곡동 409-136 "})
     assert r.status_code == 200 and r.json() == {"results": [HOME]}
     assert client.get("/address", params={"q": "화곡동 409-136", "region_code": "11500"}).status_code == 200
-    assert asked == [("화곡동 409-136", ""), ("화곡동 409-136", "강서구")]      # 앞뒤 빈칸은 떼고, 구 코드는 이름으로
+    assert client.get("/address", params={"q": "정자동 6", "region_code": "4113"}).status_code == 200
+    assert asked == [("화곡동 409-136", ""), ("화곡동 409-136", "서울 강서구"), ("정자동 6", "경기 성남시")]     # 앞뒤 빈칸은 떼고, 지역 번호는 이름으로
 
 
 def test_address_404_when_nothing_found(client, monkeypatch):

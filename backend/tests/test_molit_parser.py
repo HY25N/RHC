@@ -1,5 +1,7 @@
-# molit_parser.py 시험: 국토부 응답(XML)에서 거래 칸 읽기, 집 종류마다 다른 API(https), 429면 기다렸다 다시, 끝까지 못 받으면 실패로 알림 (인터넷 안 씀, 가짜 XML)
+# molit_parser.py 시험: 국토부 응답(XML)에서 거래 칸 읽기, 집 종류마다 다른 API(https), 연결 이어 쓰기, 429면 기다렸다 다시, 끝까지 못 받으면 실패로 알림 (인터넷 안 씀, 가짜 XML)
 
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -65,7 +67,7 @@ def molit(monkeypatch):
     """가짜 국토부. answers 에 넣은 응답을 차례로 돌려주고, 부른 주소(urls)와 기다린 시간(waits)을 적어 둠"""
     fake = SimpleNamespace(answers=[], urls=[], waits=[])
     monkeypatch.setenv("MOLIT_API_KEY", "TESTKEY")
-    monkeypatch.setattr(molit_parser.requests, "get", lambda url, timeout: fake.urls.append(url) or fake.answers.pop(0))
+    monkeypatch.setattr(molit_parser.session, "get", lambda url, timeout: fake.urls.append(url) or fake.answers.pop(0))
     monkeypatch.setattr(molit_parser.time, "sleep", fake.waits.append)
     return fake
 
@@ -118,9 +120,24 @@ def test_no_answer_twice_is_not_complete(monkeypatch, capsys):
     def no_answer(url, timeout):
         raise molit_parser.requests.ConnectionError(url)                    # 오류 글에 키가 든 주소가 있어도
     monkeypatch.setenv("MOLIT_API_KEY", "TESTKEY")
-    monkeypatch.setattr(molit_parser.requests, "get", no_answer)
+    monkeypatch.setattr(molit_parser.session, "get", no_answer)
     assert fetch_real_estate_data("202612", "11110") == ([], False)
     assert "TESTKEY" not in capsys.readouterr().out                         # 화면에 키를 남기지 않음
+
+
+def test_no_answer_once_tries_again(monkeypatch, molit):
+    # 한 번 끊겨도 다시 불러서 받으면 실패가 아님
+    molit.answers = [molit_parser.requests.ConnectionError(), FakeResponse(text=xml(item()))]
+
+    def get(url, timeout):
+        answer = molit.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(molit_parser.session, "get", get)
+    deals, complete = fetch_real_estate_data("202612", "11110")
+    assert len(deals) == 1 and complete and molit.answers == []
 
 
 def test_second_page_failure_keeps_first_page(molit):
@@ -134,3 +151,50 @@ def test_month_without_deals_is_complete(molit):
     # 거래가 원래 0건인 달은 실패가 아님
     molit.answers = [FakeResponse(text=page(0))]
     assert fetch_real_estate_data("202612", "11110") == ([], True)
+
+
+# ---------- 연결 이어 쓰기 (요청마다 새로 연결하면 4배쯤 느림) ----------
+
+@pytest.fixture
+def web(monkeypatch):
+    """내 컴퓨터 안의 작은 서버. connections = 새로 맺은 연결 수, cut = True면 답한 뒤 말없이 연결을 끊음"""
+    state = SimpleNamespace(connections=0, cut=False)
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"                                       # 답한 뒤에도 연결을 열어 둠
+
+        def setup(self):
+            state.connections += 1
+            super().setup()
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+            self.close_connection = state.cut
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    state.url = f"http://127.0.0.1:{server.server_port}/"
+    yield state
+    molit_parser.session.close()                                            # 열어 둔 연결을 다음 시험에 남기지 않음
+    server.shutdown()
+    server.server_close()
+
+
+def test_requests_share_one_connection(web):
+    assert [molit_parser.request_with_retry(web.url).text for _ in range(5)] == ["ok"] * 5
+    assert web.connections == 1
+
+
+def test_cut_connection_is_made_again(web):
+    # 국토부가 쉬는 사이 연결을 끊어도 다음 요청은 새로 연결해서 됨
+    web.cut = True
+    assert [molit_parser.request_with_retry(web.url).text for _ in range(3)] == ["ok"] * 3
+    assert web.connections == 3

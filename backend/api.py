@@ -10,9 +10,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from database import DB_PATH
-from kakao_geocoder import KakaoRequestError, find_building_location, find_home, find_workplace
+from kakao_geocoder import KakaoRequestError, find_building_location, find_home, find_workplace, region_center
 from kakao_route import KakaoQuotaError, find_car_routes, find_transit_routes, find_walk_routes, next_workday_8am
-from regions import SEOUL_GU, gu_code, gu_name
+from regions import REGIONS, region_name, word_regions
 
 app = FastAPI(title="RHC API")
 
@@ -24,7 +24,7 @@ ALLOWED_ORIGINS = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_methods=["GET", "POST"],   # POST 는 /route (좌표를 주소창 대신 본문으로 받음)
+    allow_methods=["GET", "POST"],   # POST 는 /route·/geocode (좌표를 주소창 대신 본문으로 받음)
     allow_headers=["*"],
 )
 # 응답이 1KB를 넘으면 압축해서 보냄 (큰 단지 거래 목록 224KB → 약 11KB)
@@ -75,26 +75,27 @@ def health():
 
 @app.get("/regions")
 def regions():
-    """검색할 때 고를 수 있는 구 목록 (화면의 구 선택 칸을 채울 때 사용)"""
-    return [{"code": code, "name": name} for code, name in SEOUL_GU.items()]
+    """검색할 때 고를 수 있는 지역 목록 (화면의 지역 세 칸을 채울 때 사용). name 은 시·군·구: '강남구', '성남시 분당구'"""
+    return [{"code": code, "sido": sido, "name": name} for code, sido, name in REGIONS]
 
 
-def word_condition(word):
-    """검색어 낱말 하나의 조건: 이름이나 동에 들어 있거나, 지번이 그 글자로 시작하거나, 구 이름과 같음. (SQL, 값 목록)"""
+def word_condition(word, alone):
+    """검색어 낱말 하나의 조건: 이름이나 동에 들어 있거나, 지번이 그 글자로 시작하거나, 지역 이름임. alone = 낱말이 하나뿐인지. (SQL, 값 목록)"""
     pattern = like_pattern(word)
+    codes = word_regions(word, alone)
     sql = ("(building_name LIKE ? ESCAPE '!' OR dong LIKE ? ESCAPE '!' "
-           "OR jibun LIKE ? ESCAPE '!' OR region_code = ?)")
-    return sql, [pattern, pattern, pattern[1:], gu_code(word)]    # pattern[1:] = 앞의 % 를 뺀 것 → '글자로 시작'
+           f"OR jibun LIKE ? ESCAPE '!' OR region_code IN ({', '.join('?' * len(codes))}))")
+    return sql, [pattern, pattern, pattern[1:], *codes]    # pattern[1:] = 앞의 % 를 뺀 것 → '글자로 시작'
 
 
 @app.get("/buildings")
 def search_buildings(
     q: str = Query(..., min_length=1, max_length=100, description="건물명·동·지번"),
-    region_code: str | None = Query(None, description="구 코드 (예: 11680). 비우면 서울 전체"),
+    region_code: str | None = Query(None, description="지역 번호 (예: 11680 강남구). 앞자리만 보내면 그 전체 (41 경기, 4113 성남시). 비우면 모든 지역"),
     house_type: HouseType | None = Query(None, description="집 종류. 비우면 전체"),
 ):
     """
-    건물 목록 (건물 단위로 묶어서 반환). 검색어를 띄어쓰기로 나눠 모든 낱말이 이름·동·지번 중 어딘가에 맞는 건물을 찾음
+    건물 목록 (건물 단위로 묶어서 반환). 검색어를 띄어쓰기로 나눠 모든 낱말이 이름·동·지번·지역 중 어딘가에 맞는 건물을 찾음
     순서: 지번이 딱 맞는 건물 → 이름에 맞는 낱말이 많은 건물 → 이름순
     """
     words = q.split()
@@ -102,12 +103,12 @@ def search_buildings(
         return []
     where, params = [], []
     for word in words:
-        sql, values = word_condition(word)
+        sql, values = word_condition(word, alone=len(words) == 1)
         where.append(sql)
         params += values
     if region_code:
-        where.append("region_code = ?")
-        params.append(region_code)
+        where.append("region_code BETWEEN ? AND ?")
+        params += [region_code, region_code + "~"]         # '~'는 숫자보다 뒤 → 그 앞자리로 시작하는 번호 모두
     if house_type:
         where.append("house_type = ?")
         params.append(house_type)
@@ -127,8 +128,8 @@ def search_buildings(
         rows = conn.execute(sql, params).fetchall()
     finally:
         conn.close()
-    # 같은 동 이름이 여러 구에 있으므로(예: 신사동) 구 이름을 같이 보냄
-    return [{**dict(r), "gu_name": gu_name(r["region_code"])} for r in rows]
+    # 같은 동 이름이 여러 곳에 있으므로(예: 신사동) 지역 이름을 같이 보냄
+    return [{**dict(r), "region": region_name(r["region_code"])} for r in rows]
 
 @app.get("/deals")
 def building_deals(
@@ -160,14 +161,30 @@ def building_deals(
         conn.close()
     return [dict(r) for r in rows]
 
-@app.get("/geocode")
-def geocode(address: str = Query(..., min_length=1, description="직장 주소·역·회사 이름 (예: 강남역, 서울 중구 세종대로 110)")):
-    """직장 찾기 (수도권만). 정확한 주소면 1개, 아니면 장소 후보(최대 6개). 카카오 REST 키는 서버에만 두고 브라우저에는 결과만 보냄"""
-    query = address.strip()
+class Point(BaseModel):
+    """좌표 하나 (한국 안만: 위도 33~39, 경도 124~132)"""
+    latitude: float = Field(ge=33, le=39)
+    longitude: float = Field(ge=124, le=132)
+
+
+class WorkplaceRequest(BaseModel):
+    query: str = Field(description="직장 주소·역·회사 이름")
+    near: Point | None = None         # 이 자리에서 가까운 곳부터 (고른 매물이나 지도 한가운데)
+    region_code: str | None = None    # near 가 없을 때: 이 지역의 한가운데에서 가까운 곳부터 (41 경기, 4113 성남시)
+
+
+@app.post("/geocode")
+def geocode(body: WorkplaceRequest):
+    """
+    직장 찾기 (수도권만). 정확한 주소면 그 주소(같은 주소가 여러 도시에 있으면 최대 10개), 아니면 장소 후보
+    기준 위치가 있으면 가까운 곳부터. 카카오 REST 키는 서버에만 두고 브라우저에는 결과만 보냄
+    """
+    query, region = body.query.strip(), region_name(body.region_code) if body.region_code else ""
     results = []
     if query:
         try:
-            results = find_workplace(query)
+            near = (body.near.latitude, body.near.longitude) if body.near else region_center(region) if region else None
+            results = find_workplace(query, near)
         except KakaoRequestError as e:
             print(f"/geocode 카카오 오류: {e}")
             raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
@@ -179,14 +196,14 @@ def geocode(address: str = Query(..., min_length=1, description="직장 주소·
 @app.get("/address")
 def home_address(
     q: str = Query(..., min_length=1, max_length=100, description="집 주소 (동과 번지, 또는 도로명 주소)"),
-    region_code: str | None = Query(None, description="구 코드 (예: 11500). 비우면 수도권 전체"),
+    region_code: str | None = Query(None, description="지역 번호 (예: 11500 강서구). 앞자리만 보내면 그 전체 (41 경기). 비우면 모든 지역"),
 ):
     """집 주소로 위치 찾기 (실거래 검색에 없는 다가구 등). 정확한 주소만 최대 5개. 카카오에서 바로 찾아 돌려주고 저장하지 않음"""
-    query, gu = q.strip(), gu_name(region_code) if region_code else ""
+    query, region = q.strip(), region_name(region_code) if region_code else ""
     results = []
-    if query and (gu or not region_code):      # 모르는 구 코드면 카카오에 묻지 않음
+    if query and (region or not region_code):  # 모르는 지역 번호면 카카오에 묻지 않음
         try:
-            results = find_home(query, gu)
+            results = find_home(query, region)
         except KakaoRequestError as e:
             print(f"/address 카카오 오류: {str(e).split(':')[0]}")   # 상태 코드까지만 (카카오 응답 본문은 남기지 않음)
             raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
@@ -214,7 +231,7 @@ def data_info():
 
 @app.get("/location")
 def building_location(
-    region_code: str = Query(..., description="구 코드 (예: 11380)"),
+    region_code: str = Query(..., description="지역 번호 (예: 11380)"),
     dong: str = Query(..., description="동 이름"),
     jibun: str = Query(..., description="지번 (없으면 빈칸)"),
     building_name: str = Query(..., description="건물명"),
@@ -228,12 +245,6 @@ def building_location(
     if found is None:
         raise HTTPException(status_code=404, detail="건물 위치를 찾지 못했습니다.")
     return {"latitude": found[0], "longitude": found[1]}
-
-
-class Point(BaseModel):
-    """좌표 하나 (한국 안만: 위도 33~39, 경도 124~132)"""
-    latitude: float = Field(ge=33, le=39)
-    longitude: float = Field(ge=124, le=132)
 
 
 class RouteRequest(BaseModel):

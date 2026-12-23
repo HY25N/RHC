@@ -35,8 +35,8 @@ def fake(monkeypatch):
 
 def test_timeout_retried_once_then_ok(fake):
     log, plan = fake
-    plan += [requests.ConnectTimeout(), Resp(docs=[{"y": "37.6", "x": "126.9"}])]
-    assert kg.search_address("서울특별시 은평구 역촌동2-100") == (37.6, 126.9)
+    plan += [requests.ConnectTimeout(), Resp(docs=[addr("서울 은평구 역촌동 2-100")])]
+    assert kg.search_address("서울 은평구 역촌동2-100") == (37.54, 126.84)
     assert len(log) == 2
 
 
@@ -61,21 +61,28 @@ def test_not_found_returns_none(fake):
     assert kg.search_address("a") == (None, None)
 
 
+def test_whole_dong_is_not_a_building(fake):
+    # 번지가 빈칸인 새 아파트는 카카오가 동네 한가운데를 줌 → 건물 위치로 쓰지 않음
+    _, plan = fake
+    plan += [Resp(docs=[addr("경기 과천시 갈현동", "REGION")])]
+    assert kg.search_address("경기 과천시 갈현동") == (None, None)
+
+
 def test_keyword_requires_same_dong(fake):
     _, plan = fake
     other = {"place_name": "라움", "address_name": "서울 은평구 신사동 4-7",
              "category_name": "부동산 > 주거시설 > 아파트", "y": "37.5985", "x": "126.9121"}
     plan += [Resp(docs=[other])]
-    assert kg.get_coordinates_by_keyword("은평구", "역촌동", "라움") == (None, None)
+    assert kg.get_coordinates_by_keyword("서울 은평구", "역촌동", "라움") == (None, None)
     same = dict(other, address_name="서울 은평구 역촌동 2-100", y="37.6085", x="126.9194")
     plan += [Resp(docs=[other, same])]
-    assert kg.get_coordinates_by_keyword("은평구", "역촌동", "라움") == (37.6085, 126.9194)
+    assert kg.get_coordinates_by_keyword("서울 은평구", "역촌동", "라움") == (37.6085, 126.9194)
     # '양평동1가'처럼 숫자가 붙은 동을 '양평동'과 헷갈리지 않음
     p = dict(other, address_name="서울 영등포구 양평동1가 273")
     plan += [Resp(docs=[p])]
-    assert kg.get_coordinates_by_keyword("영등포구", "양평동", "x") == (None, None)
+    assert kg.get_coordinates_by_keyword("서울 영등포구", "양평동", "x") == (None, None)
     plan += [Resp(docs=[p])]
-    assert kg.get_coordinates_by_keyword("영등포구", "양평동1가", "x") != (None, None)
+    assert kg.get_coordinates_by_keyword("서울 영등포구", "양평동1가", "x") != (None, None)
 
 
 # ---------- 건물 위치 실시간 (find_building_location): 주소 → 없으면 키워드 ----------
@@ -85,9 +92,9 @@ RAUM = ("11380", "역촌동", "2-100", "라움")      # 은평구 역촌동 2-10
 
 def test_location_by_address(fake):
     log, plan = fake
-    plan += [Resp(docs=[{"y": "37.6", "x": "126.9"}])]
-    assert kg.find_building_location(*RAUM) == (37.6, 126.9)
-    assert log == [("address.json", "서울특별시 은평구 역촌동2-100")]     # 주소로 찾으면 키워드는 안 부름
+    plan += [Resp(docs=[addr("서울 은평구 역촌동 2-100")])]
+    assert kg.find_building_location(*RAUM) == (37.54, 126.84)
+    assert log == [("address.json", "서울 은평구 역촌동2-100")]     # 주소로 찾으면 키워드는 안 부름
 
 
 def test_location_keyword_fallback(fake):
@@ -95,7 +102,20 @@ def test_location_keyword_fallback(fake):
     plan += [Resp(docs=[]), Resp(docs=[{"place_name": "라움", "address_name": "서울 은평구 역촌동 2-100",
                                         "category_name": "아파트", "y": "37.61", "x": "126.92"}])]
     assert kg.find_building_location(*RAUM) == (37.61, 126.92)
-    assert log[1] == ("keyword.json", "은평구 라움")
+    assert log[1] == ("keyword.json", "서울 은평구 라움")
+
+
+def test_location_outside_seoul(fake):
+    # 읍·면·리 주소와, 번지가 빈칸이라 이름으로 찾는 새 아파트
+    log, plan = fake
+    plan += [Resp(docs=[addr("경기 화성시 만세구 향남읍 행정리 480")])]
+    assert kg.find_building_location("41591", "향남읍 행정리", "480", "가나아파트") == (37.54, 126.84)
+    plan += [Resp(docs=[addr("경기 과천시 갈현동", "REGION")]),
+             Resp(docs=[{"place_name": "과천자이엘라에디션오피스텔", "address_name": "경기 과천시 갈현동 1",
+                         "category_name": "오피스텔", "y": "37.41", "x": "126.98"}])]
+    assert kg.find_building_location("41290", "갈현동", "", "과천자이엘라 에디션") == (37.41, 126.98)
+    assert log == [("address.json", "경기 화성시 만세구 향남읍 행정리480"), ("address.json", "경기 과천시 갈현동"),
+                   ("keyword.json", "경기 과천시 과천자이엘라 에디션")]
 
 
 def test_location_not_found(fake):
@@ -121,8 +141,8 @@ def test_location_keyword_error_raises(fake):
 
 def place(name, road="서울 강남구 강남대로 396", jibun="서울 강남구 역삼동 858", group="지하철역",
           cat="교통,수송 > 지하철,전철 > 수도권2호선", code="SW8"):
-    """가짜 카카오 장소 하나"""
-    return {"place_name": name, "road_address_name": road, "address_name": jibun, "category_group_code": code,
+    """가짜 카카오 장소 하나 (이름이 같으면 같은 장소)"""
+    return {"id": name, "place_name": name, "road_address_name": road, "address_name": jibun, "category_group_code": code,
             "category_group_name": group, "category_name": cat, "y": "37.498", "x": "127.028"}
 
 
@@ -135,9 +155,56 @@ def test_workplace_exact_address_only(fake):
     assert len(log) == 1                                    # 정확한 주소면 장소 검색은 하지 않음
 
 
+CENTRAL_100 = [("서울 구로구 중앙로 100", "37.50", "126.85"), ("경기 파주시 중앙로 100", "37.76", "126.77"),
+               ("경기 평택시 중앙로 100", "36.99", "127.09"), ("충남 천안시 동남구 중앙로 100", "36.81", "127.15")]
+
+
+@pytest.mark.parametrize("near, first", [(None, "서울 구로구"), ((37.0, 127.1), "경기 평택시"), ((37.8, 126.8), "경기 파주시")])
+def test_workplace_same_address_in_many_cities(fake, near, first):
+    # '중앙로 100'은 여러 도시에 있음 → 하나로 정하지 않고 모두 보여 줌 (가까운 순, 수도권만)
+    log, plan = fake
+    plan += [Resp(docs=[{"address_type": "ROAD_ADDR", "address_name": a, "y": y, "x": x} for a, y, x in CENTRAL_100])]
+    r = kg.find_workplace("중앙로 100", near)
+    assert len(r) == 3 and r[0]["address"] == f"{first} 중앙로 100"
+    assert all(x["category"] == "주소" and not x["approx"] and "천안" not in x["name"] for x in r)
+    assert log == [("address.json", "중앙로 100")]
+
+
+def test_workplace_shows_at_most_ten_addresses(fake):
+    _, plan = fake
+    plan += [Resp(docs=[{"address_type": "ROAD_ADDR", "address_name": f"경기 가{i}시 중앙로 1", "y": "37", "x": "127"} for i in range(12)])]
+    assert len(kg.find_workplace("중앙로 1")) == 10
+
+
+def test_workplace_near_places_first(fake, monkeypatch):
+    # 기준 위치가 있으면: 가까운 곳 5개 + 지금 방식 5개. 두 묶음 모두 지하철역 먼저, 겹치는 곳은 한 번만
+    _, plan = fake
+    shop = lambda n: place(n, group="", code="", cat="가전")
+    plan += [Resp(), Resp(docs=[*map(shop, ["매장1", "매장2", "본사", "매장3"]), place("가까운역"), shop("매장4"), shop("매장5")]),
+             Resp(docs=[*map(shop, ["본사", "캠퍼스", "빌딩"]), place("먼역"), *map(shop, ["센터1", "센터2", "센터3"])])]
+    asked = []
+    get = kg.requests.get
+    def spy(url, headers=None, params=None, timeout=None):
+        if url.endswith("keyword.json"): asked.append((params.get("y"), params.get("x"), params["size"], params["rect"]))
+        return get(url, headers=headers, params=params, timeout=timeout)
+    monkeypatch.setattr(kg.requests, "get", spy)
+    r = kg.find_workplace("삼성전자", (37.36, 127.1))
+    assert [x["name"] for x in r] == ["가까운역", "매장1", "매장2", "본사", "매장3", "먼역", "캠퍼스", "빌딩", "센터1", "센터2"]
+    assert asked == [(37.36, 127.1, 15, kg.CAPITAL_RECT), (None, None, 15, kg.CAPITAL_RECT)]
+
+
+@pytest.mark.parametrize("docs, center", [
+    ([{"address_type": "REGION", "address_name": "경기 성남시", "y": "37.42", "x": "127.12"}], (37.42, 127.12)), ([], None)])
+def test_region_center(fake, docs, center):
+    log, plan = fake
+    plan += [Resp(docs=docs)]
+    assert kg.region_center("경기 성남시") == center
+    assert log == [("address.json", "경기 성남시")]
+
+
 def test_workplace_region_then_places(fake):
     log, plan = fake
-    plan += [Resp(docs=[{"address_type": "REGION", "address_name": "서울 용산구", "y": "37.53", "x": "126.98"}]),
+    plan += [Resp(docs=[{"address_type": "REGION", "address_name": a, "y": "37.53", "x": "126.98"} for a in ("서울 용산구", "서울 용산구 용산동1가")]),
              Resp(docs=[place("용산역"), place("용산전자상가"), place("용산공원")])]
     r = kg.find_workplace("용산")
     assert [x["name"] for x in r] == ["서울 용산구", "용산역", "용산전자상가", "용산공원"]
@@ -233,10 +300,12 @@ def test_home_exact_address(fake):
 
 
 @pytest.mark.parametrize("lot, expected", [
-    (lot_of("서울", "종로구", "홍파동", "199"), {"gu_name": "종로구", "dong": "홍파동", "jibun": "199"}),
-    (lot_of("서울", "강서구", "화곡동", "980", "16"), {"gu_name": "강서구", "dong": "화곡동", "jibun": "980-16"}),
-    (lot_of("서울", "강서구", "화곡동", "172", "4", "Y"), {"gu_name": "강서구", "dong": "화곡동", "jibun": "산172-4"}),
-    (lot_of("인천", "중구", "신흥동1가", "10"), None),       # 서울에도 중구가 있음 → 시 이름까지 봄
+    (lot_of("서울", "종로구", "홍파동", "199"), {"region": "서울 종로구", "dong": "홍파동", "jibun": "199"}),
+    (lot_of("서울", "강서구", "화곡동", "980", "16"), {"region": "서울 강서구", "dong": "화곡동", "jibun": "980-16"}),
+    (lot_of("서울", "강서구", "화곡동", "172", "4", "Y"), {"region": "서울 강서구", "dong": "화곡동", "jibun": "산172-4"}),
+    (lot_of("경기", "성남시 분당구", "정자동", "6"), {"region": "경기 성남시 분당구", "dong": "정자동", "jibun": "6"}),
+    (lot_of("경기", "가평군", "가평읍 읍내리", "481"), {"region": "경기 가평군", "dong": "가평읍 읍내리", "jibun": "481"}),
+    (lot_of("강원특별자치도", "춘천시", "조양동", "1"), None),    # 실거래 자료가 없는 지역
     (lot_of("서울", "종로구", "홍파동", ""), None),          # 번지가 비어 있음
     (None, None),                                            # 카카오가 지번 주소를 안 줌
 ])
@@ -278,7 +347,7 @@ def test_home_same_address_in_many_cities(fake):
 def test_home_adds_picked_gu(fake, typed):
     log, plan = fake
     plan += [Resp(docs=[addr("서울 강서구 화곡동 409-136")])]
-    assert len(kg.find_home(typed, "강서구")) == 1
+    assert len(kg.find_home(typed, "서울 강서구")) == 1
     assert log == [("address.json", "서울 강서구 화곡동 409-136")]
 
 
@@ -287,9 +356,24 @@ def test_home_only_in_picked_gu(fake):
     log, plan = fake
     plan += [Resp(docs=[addr("서울 양천구 화곡로 100", "ROAD_ADDR")]),
              Resp(docs=[addr("인천 중구 중앙로 10", "ROAD_ADDR"), addr("서울 중구 중앙로 10", "ROAD_ADDR")])]
-    assert kg.find_home("양천구 화곡로 100", "강서구") == []
+    assert kg.find_home("양천구 화곡로 100", "서울 강서구") == []
     assert log == [("address.json", "양천구 화곡로 100")]
-    assert [x["address"] for x in kg.find_home("중구 중앙로 10", "중구")] == ["서울 중구 중앙로 10"]
+    assert [x["address"] for x in kg.find_home("중구 중앙로 10", "서울 중구")] == ["서울 중구 중앙로 10"]
+
+
+@pytest.mark.parametrize("region, typed, asked", [
+    ("경기", "정자동 6", "경기 정자동 6"),                                    # 시·도까지만 고름
+    ("경기 성남시", "정자동 6", "경기 성남시 정자동 6"),                      # 시까지만 고름
+    ("경기 성남시 분당구", "경기도 정자동 6", "경기 성남시 분당구 정자동 6"),
+    ("경기 성남시 분당구", "성남시 정자동 6", "성남시 정자동 6"),             # 지역 이름을 직접 쳤으면 그대로
+    ("경기 성남시", "서울 정자동 6", "서울 정자동 6"),                        # 다른 시·도를 직접 쳤으면 그대로
+])
+def test_home_in_picked_region(fake, region, typed, asked):
+    log, plan = fake
+    plan += [Resp(docs=[addr("경기 성남시 분당구 정자동 6"), addr("경기 수원시 장안구 정자동 6"), addr("서울 중구 정자동 6")])]
+    found = [x["address"] for x in kg.find_home(typed, region)]
+    assert log == [("address.json", asked)]
+    assert found == ["경기 성남시 분당구 정자동 6"] + (["경기 수원시 장안구 정자동 6"] if region == "경기" else [])
 
 
 @pytest.mark.parametrize("address, name", [

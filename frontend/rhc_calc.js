@@ -275,33 +275,64 @@ function dealLeftovers(d, now) {
 }
 
 /* ── 지도 우클릭으로 고르기 ── */
-// 카카오 지번 주소 → 번지 { gu_name, dong, jibun } (실거래 자료와 같은 모양, 산 번지는 '산172-4')
-// 서울이 아니거나 번지를 모르면 null. 인천에도 '중구'가 있으므로 시 이름까지 봄
+// 카카오 지번 주소 → 번지 { region, dong, jibun } (실거래 자료와 같은 모양, 산 번지는 '산172-4'). 번지를 모르면 null
 function lotOf(address) {
-  if (address.region_1depth_name !== '서울' || !address.main_address_no) return null;
+  if (!address.main_address_no) return null;
   const sub = address.sub_address_no ? '-' + address.sub_address_no : '';
   return {
-    gu_name: address.region_2depth_name, dong: address.region_3depth_name,
+    region: `${address.region_1depth_name} ${address.region_2depth_name}`, dong: address.region_3depth_name,
     jibun: (address.mountain_yn === 'Y' ? '산' : '') + address.main_address_no + sub,
   };
 }
 
 // 건물 b 가 그 번지에 있는지 (서버 검색은 '70-2'에 '70-24'도 주므로 똑같은 것만 남길 때 씀)
 function sameLot(b, lot) {
-  return b.gu_name === lot.gu_name && b.dong === lot.dong && b.jibun === lot.jibun;
+  return b.region === lot.region && b.dong === lot.dong && b.jibun === lot.jibun;
 }
 
-// 지도에서 누른 자리 → 직장·매물로 고를 수 있는 장소 { name, address, latitude, longitude, lot }. 수도권 밖이면 null
+// 지도에서 누른 자리 → 직장·매물로 고를 수 있는 장소 { name, address, latitude, longitude, lot }
+// 실거래 자료가 있는 시·도(sidos) 밖이면 null. sidos 가 비어 있으면(지역 목록을 못 받음) 어디든 고를 수 있음
 // address 는 그 자리의 카카오 지번 주소. name 은 짧은 주소: '서울 종로구 홍파동 199' → '홍파동 199'
-function placeFromAddress(address, latitude, longitude) {
-  if (!['서울', '경기', '인천'].includes(address.region_1depth_name)) return null;
+function placeFromAddress(address, latitude, longitude, sidos) {
+  if (sidos.length && !sidos.includes(address.region_1depth_name)) return null;
   const name = address.address_name.match(/\S+( 산)? \S+$/)[0];
   return { name, address: address.address_name, latitude, longitude, lot: lotOf(address) };
+}
+
+/* ── 지역 세 칸 (시·도 → 시·군·구 → 구). regions 는 서버 /regions 의 [{ code, sido, name }], name 은 '강남구'·'성남시 분당구' ── */
+// 칸에 넣을 이름들: 시·도(표 순서) / sido 를 주면 그 시·군·구(가나다순) / city 까지 주면 그 구(없는 곳이면 빈 목록)
+function regionNames(regions, sido, city) {
+  if (!sido) return [...new Set(regions.map(r => r.sido))];
+  const parts = regions.filter(r => r.sido === sido).map(r => r.name.split(' '));
+  const names = city ? parts.filter(x => x[0] === city && x[1]).map(x => x[1]) : parts.map(x => x[0]);
+  return [...new Set(names)].sort((x, y) => x.localeCompare(y, 'ko'));
+}
+
+// 고른 지역 → 서버에 보낼 번호. 여러 곳이면 공통 앞자리 (경기 전체 '41', 성남시 전체 '4113'), 안 골랐으면 ''
+function regionCode(regions, sido, city, gu) {
+  if (!sido) return '';
+  const picked = [sido, city, gu].filter(Boolean).join(' ') + ' ';
+  const codes = regions.filter(r => `${r.sido} ${r.name} `.startsWith(picked)).map(r => r.code);
+  let n = codes[0].length;
+  while (!codes.every(c => c.startsWith(codes[0].slice(0, n)))) n--;
+  return codes[0].slice(0, n);
+}
+
+// 직장 후보를 가까운 곳부터 보여 줄 기준: 고른 매물 → 고른 지역 → 지도 한가운데. /geocode 본문에 같이 보냄
+// homes = 매물 A·B { latitude, longitude, … } (안 골랐거나 위치를 못 찾았으면 좌표 없음), codes = A·B 의 지역 번호, center = 지도 한가운데
+function workplaceNear(homes, codes, center) {
+  const near = c => ({ near: { latitude: c.latitude, longitude: c.longitude } });
+  const home = homes.find(h => h && h.latitude != null);
+  if (home) return near(home);
+  const code = codes.find(Boolean);
+  if (code) return { region_code: code };
+  const inKorea = center && center.latitude >= 33 && center.latitude <= 39 && center.longitude >= 124 && center.longitude <= 132;
+  return inKorea ? near(center) : {};                   // 우리나라 밖이면 서버가 거절하므로(422) 기준 없이 찾음
 }
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
   module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
-    lotOf, sameLot, placeFromAddress };
+    lotOf, sameLot, placeFromAddress, regionNames, regionCode, workplaceNear };
 }
