@@ -118,6 +118,15 @@ def test_location_outside_seoul(fake):
                    ("keyword.json", "경기 과천시 과천자이엘라 에디션")]
 
 
+def test_location_leaves_nothing_in_log(fake, capsys):
+    # 카카오가 준 장소 이름·주소는 서버 기록에도 남기지 않음 (카카오 정책: 저장 금지). 고른 집의 주소도 마찬가지
+    _, plan = fake
+    plan += [Resp(docs=[]), Resp(docs=[{"place_name": "라움아파트", "address_name": "서울 은평구 역촌동 2-100",
+                                        "category_name": "아파트", "y": "37.61", "x": "126.92"}])]
+    assert kg.find_building_location(*RAUM) == (37.61, 126.92)
+    assert "".join(capsys.readouterr()) == ""
+
+
 def test_location_not_found(fake):
     _, plan = fake
     plan += [Resp(docs=[]), Resp(docs=[])]

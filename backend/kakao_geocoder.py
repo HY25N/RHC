@@ -45,7 +45,6 @@ def search_address(address):
     if documents:
         # 첫 번째 검색 결과의 경도(x), 위도(y) 추출
         return float(documents[0]["y"]), float(documents[0]["x"])
-    print(f"주소 검색 결과 없음: {address}")
     return None, None
 
 # 직장 찾기 설정
@@ -169,8 +168,7 @@ def get_coordinates_by_keyword(region, dong, building_name):
 
     # 아파트로 분류된 장소를 우선 (관리사무소·상가보다 단지 자체가 정확)
     apartments = [d for d in places if "아파트" in d.get("category_name", "")]
-    best = (apartments or places)[0]
-    print(f"  [보완] 키워드로 찾음: {building_name} → {best.get('place_name', '')} ({best.get('address_name', '')})")
+    best = (apartments or places)[0]          # 카카오가 준 이름·주소는 서버 기록에도 남기지 않음 (카카오 정책: 저장 금지)
     return float(best["y"]), float(best["x"])
 
 def find_building_location(region_code, dong, jibun, building_name):
