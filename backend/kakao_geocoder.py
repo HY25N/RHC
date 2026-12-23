@@ -49,7 +49,9 @@ def search_address(address):
     return None, None
 
 # 직장 찾기 설정
-PLACE_RESULTS = 5          # 화면에 보여 줄 장소 후보 수
+PLACE_RESULTS = 5          # 화면에 보여 줄 장소 후보 수 (가까운 곳 5 + 기준 없이 찾은 곳 5)
+WORK_ADDRESSES = 10        # 같은 주소가 여러 도시에 있을 때 보여 줄 수
+ADDRESS_FETCH = 30         # 걸러 낼 것을 생각해 카카오에는 최대치(30개)를 받음
 PLACE_FETCH = 15           # 걸러 낼 것을 생각해 카카오에는 최대치(15개)를 받음
 CAPITAL_RECT = "124.5,36.8,127.9,38.3"       # 수도권을 덮는 사각형 (경도·위도: 왼쪽 아래 → 오른쪽 위). 강원·충청 일부도 걸려서 주소로 한 번 더 거름
 SKIP_CATEGORIES = ("AT4", "PK6")             # 관광명소, 주차장: 직장 후보로 쓸모없음
@@ -59,39 +61,54 @@ def in_capital_area(address):
     """지역 목록 표에 있는 시·도의 주소인지 (지금은 수도권)"""
     return address.startswith(SIDOS)
 
-def find_workplace(query):
+def region_center(region):
+    """지역 이름('경기 성남시') → 한가운데 (위도, 경도). 못 찾으면 None. 직장 후보를 가까운 곳부터 보여 줄 때 씀"""
+    docs = _kakao_documents("address", {"query": region})
+    return (float(docs[0]["y"]), float(docs[0]["x"])) if docs else None
+
+def search_places(query, near=None):
+    """장소 이름 검색 한 번 (수도권만, 관광명소·주차장 빼고, 지하철역 먼저). near(위도, 경도)를 주면 카카오가 가까운 곳을 앞에 줌"""
+    params = {"query": query, "size": PLACE_FETCH, "rect": CAPITAL_RECT}
+    if near:
+        params |= {"y": near[0], "x": near[1]}
+    places = [p for p in _kakao_documents("keyword", params)
+              if p.get("category_group_code") not in SKIP_CATEGORIES and in_capital_area(p.get("address_name", ""))]
+    return sorted(places, key=lambda p: p.get("category_group_code") != STATION)   # 지하철역 먼저 (나머지 순서는 카카오가 준 그대로)
+
+def find_workplace(query, near=None):
     """
     직장 찾기 (/geocode 에서 사용). 결과는 그대로 화면에 보내기만 하고 저장하지 않음 (카카오 정책: 실시간 호출만)
-    1. 주소로 정확히 찾으면 그것 하나만
-    2. 아니면 장소 이름 후보 최대 5개 (수도권만, 관광명소·주차장 빼고, 지하철역 먼저).
+    near = 기준 위치 (위도, 경도): 가까운 곳부터 보여 줌
+    1. 주소로 정확히 찾으면 그것만. 같은 주소가 여러 도시에 있으면('중앙로 100') 최대 10개, 가까운 순
+    2. 아니면 장소 이름 후보: near 에서 가까운 곳 5개 + 기준 없이 찾은 곳 5개 (겹치면 한 번만)
+       가까운 곳만 보여 주면 회사 이름을 쳤을 때 근처 매장에 본사가 밀림
        주소 검색이 동네·도로 단위로만 찾았으면 그 위치를 '대략' 후보로 맨 앞에
     결과: [{name, address, category, latitude, longitude, approx}], 못 찾으면 []
     카카오 연결·키·오류 응답이면 KakaoRequestError
     """
-    results = []
-    docs = [d for d in _kakao_documents("address", {"query": query}) if in_capital_area(d["address_name"])]
-    if docs:
-        d = docs[0]
-        exact = d.get("address_type") in EXACT_ADDRESS
-        item = {"name": d["address_name"], "address": d["address_name"], "category": "주소" if exact else "지역(대략)",
-                "latitude": float(d["y"]), "longitude": float(d["x"]), "approx": not exact}
-        if exact:
-            return [item]
-        results.append(item)
+    def item(d, name, address, category, approx=False):
+        return {"name": name, "address": address, "category": category,
+                "latitude": float(d["y"]), "longitude": float(d["x"]), "approx": approx}
 
-    places = _kakao_documents("keyword", {"query": query, "size": PLACE_FETCH, "rect": CAPITAL_RECT})
-    places = [p for p in places
-              if p.get("category_group_code") not in SKIP_CATEGORIES and in_capital_area(p.get("address_name", ""))]
-    places.sort(key=lambda p: p.get("category_group_code") != STATION)   # 지하철역 먼저 (나머지 순서는 카카오 정확도순 그대로)
-    for p in places[:PLACE_RESULTS]:
+    docs = [d for d in _kakao_documents("address", {"query": query, "size": ADDRESS_FETCH}) if in_capital_area(d["address_name"])]
+    exact = [d for d in docs if d.get("address_type") in EXACT_ADDRESS]
+    if exact:
+        if near:       # 가까운 순. 순서만 정하면 되므로 거리를 어림 (우리나라에서 경도 1도는 위도 1도의 약 0.8배)
+            exact.sort(key=lambda d: (float(d["y"]) - near[0]) ** 2 + ((float(d["x"]) - near[1]) * 0.8) ** 2)
+        return [item(d, d["address_name"], d["address_name"], "주소") for d in exact[:WORK_ADDRESSES]]
+
+    results = [item(d, d["address_name"], d["address_name"], "지역(대략)", approx=True) for d in docs[:1]]
+    places = []
+    for center in (near, None) if near else (None,):
+        shown = {p["id"] for p in places}
+        places += [p for p in search_places(query, center) if p["id"] not in shown][:PLACE_RESULTS]
+    for p in places:
         category = p.get("category_group_name") or p.get("category_name", "").split(" > ")[-1]   # '교통,수송 > … > 수도권2호선' → 마지막 칸
-        results.append({"name": p["place_name"], "address": p.get("road_address_name") or p.get("address_name", ""),
-                        "category": category, "latitude": float(p["y"]), "longitude": float(p["x"]), "approx": False})
+        results.append(item(p, p["place_name"], p.get("road_address_name") or p.get("address_name", ""), category))
     return results
 
 # 집 주소 찾기 설정
 HOME_RESULTS = 5           # 화면에 보여 줄 주소 후보 수 (이름이 같은 길이 여러 도시에 있을 때)
-HOME_FETCH = 30            # 걸러 낼 것을 생각해 카카오에는 최대치(30개)를 받음
 
 def short_address(address):
     """화면 이름 칸·지도 이름표에 쓸 짧은 주소: '서울 강서구 화곡동 409-136' → '화곡동 409-136' ('산 5-7', '지하 2'는 앞의 동·길 이름까지)"""
@@ -126,7 +143,7 @@ def find_home(query, region=""):
         elif typed == region.split()[0]:                       # '서울 화곡동 …' → '서울 강서구 화곡동 …'. 다른 시·도를 쳤으면 그대로 둠
             query = f"{region} {rest.strip()}"
     results = {}                                               # 주소 → 결과 (같은 주소는 한 번만)
-    for d in _kakao_documents("address", {"query": query, "size": HOME_FETCH}):
+    for d in _kakao_documents("address", {"query": query, "size": ADDRESS_FETCH}):
         address = d["address_name"]
         if d.get("address_type") not in EXACT_ADDRESS or not in_capital_area(address):
             continue

@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from database import DB_PATH
-from kakao_geocoder import KakaoRequestError, find_building_location, find_home, find_workplace
+from kakao_geocoder import KakaoRequestError, find_building_location, find_home, find_workplace, region_center
 from kakao_route import KakaoQuotaError, find_car_routes, find_transit_routes, find_walk_routes, next_workday_8am
 from regions import REGIONS, region_name, word_regions
 
@@ -24,7 +24,7 @@ ALLOWED_ORIGINS = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_methods=["GET", "POST"],   # POST 는 /route (좌표를 주소창 대신 본문으로 받음)
+    allow_methods=["GET", "POST"],   # POST 는 /route·/geocode (좌표를 주소창 대신 본문으로 받음)
     allow_headers=["*"],
 )
 # 응답이 1KB를 넘으면 압축해서 보냄 (큰 단지 거래 목록 224KB → 약 11KB)
@@ -161,14 +161,30 @@ def building_deals(
         conn.close()
     return [dict(r) for r in rows]
 
-@app.get("/geocode")
-def geocode(address: str = Query(..., min_length=1, description="직장 주소·역·회사 이름 (예: 강남역, 서울 중구 세종대로 110)")):
-    """직장 찾기 (수도권만). 정확한 주소면 1개, 아니면 장소 후보(최대 6개). 카카오 REST 키는 서버에만 두고 브라우저에는 결과만 보냄"""
-    query = address.strip()
+class Point(BaseModel):
+    """좌표 하나 (한국 안만: 위도 33~39, 경도 124~132)"""
+    latitude: float = Field(ge=33, le=39)
+    longitude: float = Field(ge=124, le=132)
+
+
+class WorkplaceRequest(BaseModel):
+    query: str = Field(description="직장 주소·역·회사 이름")
+    near: Point | None = None         # 이 자리에서 가까운 곳부터 (고른 매물이나 지도 한가운데)
+    region_code: str | None = None    # near 가 없을 때: 이 지역의 한가운데에서 가까운 곳부터 (41 경기, 4113 성남시)
+
+
+@app.post("/geocode")
+def geocode(body: WorkplaceRequest):
+    """
+    직장 찾기 (수도권만). 정확한 주소면 그 주소(같은 주소가 여러 도시에 있으면 최대 10개), 아니면 장소 후보
+    기준 위치가 있으면 가까운 곳부터. 카카오 REST 키는 서버에만 두고 브라우저에는 결과만 보냄
+    """
+    query, region = body.query.strip(), region_name(body.region_code) if body.region_code else ""
     results = []
     if query:
         try:
-            results = find_workplace(query)
+            near = (body.near.latitude, body.near.longitude) if body.near else region_center(region) if region else None
+            results = find_workplace(query, near)
         except KakaoRequestError as e:
             print(f"/geocode 카카오 오류: {e}")
             raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
@@ -229,12 +245,6 @@ def building_location(
     if found is None:
         raise HTTPException(status_code=404, detail="건물 위치를 찾지 못했습니다.")
     return {"latitude": found[0], "longitude": found[1]}
-
-
-class Point(BaseModel):
-    """좌표 하나 (한국 안만: 위도 33~39, 경도 124~132)"""
-    latitude: float = Field(ge=33, le=39)
-    longitude: float = Field(ge=124, le=132)
 
 
 class RouteRequest(BaseModel):
