@@ -111,31 +111,59 @@ const kakao = (sido, gu, dong, main, sub = '', mountain = 'N') => ({
   main_address_no: main, sub_address_no: sub, mountain_yn: mountain,
 });
 
-test('lotOf: same shape as deal data, Seoul only', () => {
-  assert.deepEqual(calc.lotOf(kakao('서울', '종로구', '홍파동', '199')), { gu_name: '종로구', dong: '홍파동', jibun: '199' });
+test('lotOf: same shape as deal data', () => {
+  assert.deepEqual(calc.lotOf(kakao('서울', '종로구', '홍파동', '199')), { region: '서울 종로구', dong: '홍파동', jibun: '199' });
   assert.equal(calc.lotOf(kakao('서울', '강서구', '화곡동', '980', '16')).jibun, '980-16');
   assert.equal(calc.lotOf(kakao('서울', '강서구', '화곡동', '172', '4', 'Y')).jibun, '산172-4');
-  assert.equal(calc.lotOf(kakao('인천', '중구', '신흥동1가', '10')), null);     // 서울에도 중구가 있음 → 시 이름까지 봄
+  assert.deepEqual(calc.lotOf(kakao('경기', '가평군', '가평읍 읍내리', '481')), { region: '경기 가평군', dong: '가평읍 읍내리', jibun: '481' });
   assert.equal(calc.lotOf(kakao('서울', '종로구', '홍파동', '')), null);        // 번지를 모름
 });
 
 test('sameLot: exact lot only', () => {
-  const lot = { gu_name: '강서구', dong: '화곡동', jibun: '70-2' };
-  const b = (gu_name, dong, jibun) => ({ gu_name, dong, jibun, building_name: '현대빌라' });
-  assert.equal(calc.sameLot(b('강서구', '화곡동', '70-2'), lot), true);
-  for (const x of [b('강서구', '화곡동', '70-24'), b('강서구', '화곡동', '370-2'), b('강서구', '등촌동', '70-2'), b('양천구', '화곡동', '70-2')])
-    assert.equal(calc.sameLot(x, lot), false, `${x.gu_name} ${x.dong} ${x.jibun}`);
+  const lot = { region: '서울 강서구', dong: '화곡동', jibun: '70-2' };
+  const b = (region, dong, jibun) => ({ region, dong, jibun, building_name: '현대빌라' });
+  assert.equal(calc.sameLot(b('서울 강서구', '화곡동', '70-2'), lot), true);
+  for (const x of [b('서울 강서구', '화곡동', '70-24'), b('서울 강서구', '화곡동', '370-2'), b('서울 강서구', '등촌동', '70-2'),
+    b('서울 양천구', '화곡동', '70-2'), b('부산 강서구', '화곡동', '70-2')])   // 이름이 같은 구가 여러 도시에 있음 → 시·도까지 봄
+    assert.equal(calc.sameLot(x, lot), false, `${x.region} ${x.dong} ${x.jibun}`);
 });
 
-test('placeFromAddress: clicked spot with short name, capital area only', () => {
-  assert.deepEqual(calc.placeFromAddress(kakao('서울', '종로구', '홍파동', '199'), 37.57, 126.96), {
+test('placeFromAddress: clicked spot with short name, only in collected sido', () => {
+  const sidos = ['서울', '경기', '인천'];
+  assert.deepEqual(calc.placeFromAddress(kakao('서울', '종로구', '홍파동', '199'), 37.57, 126.96, sidos), {
     name: '홍파동 199', address: '서울 종로구 홍파동 199', latitude: 37.57, longitude: 126.96,
-    lot: { gu_name: '종로구', dong: '홍파동', jibun: '199' },
+    lot: { region: '서울 종로구', dong: '홍파동', jibun: '199' },
   });
-  assert.equal(calc.placeFromAddress(kakao('경기', '고양시 덕양구', '북한동', '1', '1', 'Y'), 37.6, 126.9).name, '북한동 산 1-1');
-  assert.equal(calc.placeFromAddress(kakao('경기', '성남시 분당구', '백현동', '532', '1'), 37.3, 127.1).lot, null);   // 서울 밖: 실거래 자료 없음
-  assert.equal(calc.placeFromAddress(kakao('인천', '남동구', '구월동', '1138'), 37.4, 126.7).name, '구월동 1138');
-  assert.equal(calc.placeFromAddress(kakao('부산', '연제구', '연산동', '1000'), 35.1, 129.0), null);                  // 수도권 밖
+  assert.equal(calc.placeFromAddress(kakao('경기', '고양시 덕양구', '북한동', '1', '1', 'Y'), 37.6, 126.9, sidos).name, '북한동 산 1-1');
+  assert.equal(calc.placeFromAddress(kakao('경기', '성남시 분당구', '백현동', '532', '1'), 37.3, 127.1, sidos).lot.region, '경기 성남시 분당구');
+  assert.equal(calc.placeFromAddress(kakao('인천', '남동구', '구월동', '1138'), 37.4, 126.7, sidos).name, '구월동 1138');
+  assert.equal(calc.placeFromAddress(kakao('부산', '연제구', '연산동', '1000'), 35.1, 129.0, sidos), null);           // 자료가 없는 시·도
+  assert.equal(calc.placeFromAddress(kakao('서울', '종로구', '홍파동', '199'), 37.57, 126.96, []).name, '홍파동 199');   // 지역 목록을 못 받아도 고를 수 있음
+});
+
+/* ── 지역 세 칸 (시·도 → 시·군·구 → 구) ── */
+const REGIONS = [['11680', '서울', '강남구'], ['11110', '서울', '종로구'], ['41131', '경기', '성남시 수정구'], ['41135', '경기', '성남시 분당구'],
+  ['41360', '경기', '남양주시'], ['41570', '경기', '김포시'], ['41630', '경기', '양주시'], ['41820', '경기', '가평군'], ['28710', '인천', '강화군'], ['28125', '인천', '제물포구']]
+  .map(([code, sido, name]) => ({ code, sido, name }));
+
+test('regionNames: what each box shows', () => {
+  assert.deepEqual(calc.regionNames(REGIONS), ['서울', '경기', '인천']);                    // 표에 적힌 순서 그대로
+  assert.deepEqual(calc.regionNames(REGIONS, '경기'), ['가평군', '김포시', '남양주시', '성남시', '양주시']);   // 가나다순, 성남시는 한 번만
+  assert.deepEqual(calc.regionNames(REGIONS, '경기', '성남시'), ['분당구', '수정구']);
+  assert.deepEqual(calc.regionNames(REGIONS, '경기', '김포시'), []);                         // 구가 없는 시 → 셋째 칸은 꺼짐
+  assert.deepEqual(calc.regionNames(REGIONS, '서울', '강남구'), []);
+  assert.deepEqual(calc.regionNames([]), []);                                                // 목록을 못 받음
+});
+
+test('regionCode: code for the picked boxes, first digits when several places', () => {
+  assert.equal(calc.regionCode(REGIONS, '', '', ''), '');                                    // 전체
+  assert.equal(calc.regionCode(REGIONS, '경기', '', ''), '41');
+  assert.equal(calc.regionCode(REGIONS, '인천', '', ''), '28');
+  assert.equal(calc.regionCode(REGIONS, '경기', '성남시', ''), '4113');                      // 성남시 전체
+  assert.equal(calc.regionCode(REGIONS, '경기', '성남시', '분당구'), '41135');
+  assert.equal(calc.regionCode(REGIONS, '경기', '김포시', ''), '41570');
+  assert.equal(calc.regionCode(REGIONS, '경기', '양주시', ''), '41630');                      // '남양주시'와 헷갈리지 않음
+  assert.equal(calc.regionCode(REGIONS, '서울', '강남구', ''), '11680');
 });
 
 test('listedDeals: drops deals in areas the list does not show', () => {
