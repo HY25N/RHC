@@ -584,7 +584,7 @@ function renderResult(A, B, ready) {
   const cmp = compareListings(A, B), text = verdictText(A, B, cmp);
   $('verdict').textContent = both ? text.verdict : '두 매물의 보증금·월세를 넣으면 어느 쪽이 덜 드는지 알려 드려요.';
   $('breakeven').textContent = both ? text.breakeven : '';
-  const noFare = ['A', 'B'].filter(p => $('cm' + p).value === 'car' && $('f' + p).value === '');   // 자가용인데 교통비가 빈칸 (0을 넣으면 넣은 것으로 봄)
+  const noFare = ['A', 'B'].filter(p => $('cm' + p).value !== 'walk' && $('f' + p).value === '');   // 도보가 아닌데 교통비가 빈칸 (0을 넣으면 넣은 것으로 봄)
   $('fareWarn').textContent = both ? fareMissingText(noFare) : '';
   $('areaWarn').textContent = both ? text.areaWarning : '';
   const max = Math.max(ready.A ? A.total : 0, ready.B ? B.total : 0);
@@ -806,7 +806,8 @@ function setupSearch(p) {
     list.replaceChildren();
     status.textContent = `${buildingLabel(b)} · 거래 불러오는 중…`;
     setMarker(p, b);                                  // 예전 이름표를 지움 (새 이름표는 위치가 오면)
-    updateCommute(p);                                 // 위치가 아직 없으니 예전 추정 문구도 지움
+    clearDeals(p);                                    // 앞 건물의 거래로 채운 값은 비움 (새 거래를 못 받아도 남지 않게)
+    clearCommute(p);                                  // 앞 건물의 자동 통근 시간·교통비도 비움 (위치를 못 찾아도 남지 않게)
     render();
     fillFromDeals(p, b);                              // 거래 목록과 위치는 동시에 불러옴 (서로 기다리지 않음)
     locateBuilding(p, b);
