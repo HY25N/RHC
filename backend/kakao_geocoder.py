@@ -8,6 +8,7 @@ load_dotenv()
 # backend/.env 에 있는 경우: load_dotenv(dotenv_path='backend/.env')
 
 KAKAO_REST_API_KEY = os.getenv("KAKAO_REST_API_KEY")
+KAKAO_TIMEOUT = 5          # 카카오의 답을 기다리는 시간(초). 한 번 더 시도하므로 많아야 10초 (kakao_route.py 도 씀)
 
 class KakaoRequestError(Exception):
     """카카오에 연결하지 못하거나(시간 초과) 오류 응답을 받음 → '주소 없음'과 구별"""
@@ -25,14 +26,17 @@ def _kakao_documents(kind, params):
 
     for attempt in (1, 2):   # 연결이 끊기는 경우 한 번 더
         try:
-            response = requests.get(url, headers=headers, params=params, timeout=10)
+            response = requests.get(url, headers=headers, params=params, timeout=KAKAO_TIMEOUT)
         except requests.RequestException as e:
             if attempt == 2:
                 raise KakaoRequestError(f"연결 실패: {type(e).__name__}") from e
             continue
         if response.status_code != 200:
             raise KakaoRequestError(f"Status Code {response.status_code}")   # 서버 기록에 찍히므로 응답 본문은 넣지 않음
-        return response.json().get("documents") or []
+        try:
+            return response.json().get("documents") or []
+        except ValueError as e:                        # 200 인데 JSON 이 아님 (점검 안내 화면 등)
+            raise KakaoRequestError("JSON 이 아닌 응답") from e
 
 EXACT_ADDRESS = ("REGION_ADDR", "ROAD_ADDR")   # 지번 주소·도로명 주소 = 정확한 위치 (REGION·ROAD 는 동네·도로 전체)
 
@@ -45,7 +49,6 @@ def search_address(address):
     if documents:
         # 첫 번째 검색 결과의 경도(x), 위도(y) 추출
         return float(documents[0]["y"]), float(documents[0]["x"])
-    print(f"주소 검색 결과 없음: {address}")
     return None, None
 
 # 직장 찾기 설정
@@ -169,8 +172,7 @@ def get_coordinates_by_keyword(region, dong, building_name):
 
     # 아파트로 분류된 장소를 우선 (관리사무소·상가보다 단지 자체가 정확)
     apartments = [d for d in places if "아파트" in d.get("category_name", "")]
-    best = (apartments or places)[0]
-    print(f"  [보완] 키워드로 찾음: {building_name} → {best.get('place_name', '')} ({best.get('address_name', '')})")
+    best = (apartments or places)[0]          # 카카오가 준 이름·주소는 서버 기록에도 남기지 않음 (카카오 정책: 저장 금지)
     return float(best["y"]), float(best["x"])
 
 def find_building_location(region_code, dong, jibun, building_name):

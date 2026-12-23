@@ -150,6 +150,41 @@ def test_html_has_no_example_place():
     assert hints == ["주소·역·회사 이름", "건물명, 동·번지, 도로명 주소", "건물명, 동·번지, 도로명 주소"]
 
 
+def test_html_search_boxes_stop_at_100():
+    # 서버가 검색어를 100글자까지만 받으므로 화면에서도 더 못 넣음
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    boxes = re.findall(r'<input[^>]*type="search"[^>]*>', html)
+    assert len(boxes) == 3 and all('maxlength="100"' in box for box in boxes)
+
+
+def test_html_shows_server_message_when_limit_is_used_up():
+    # 하루 횟수를 다 쓰면(429) 직장 찾기와 주소로 찾기 모두 서버의 안내 글자를 보여 줌 ('서버에 연결하지 못했습니다'가 아니라)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert html.count("[404, 429, 502].includes(res.status)") == 2
+
+
+def test_html_has_no_words_for_developers():
+    # 이용자가 할 수 없는 일(서버 켜기, 키 확인)은 화면에 띄우지 않고 주석에만 적음
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    shown = re.sub(r"<!--.*?-->|/\*.*?\*/|//[^\n]*", "", html, flags=re.S)      # 주석을 뺀 나머지
+    for word in ("uvicorn", "backend", "서버 상태", "JavaScript 키", "도메인"):
+        assert word not in shown
+
+
+def test_html_choosing_stops_waiting_search():
+    # 검색어를 치자마자 목록을 누르면, 0.3초 뒤에 시작하려던 검색을 그만둠 (그대로 두면 '거래로 채움' 안내가 지워짐)
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    for name in ("choose(b)", "chooseAddress(r)", "clearHome()"):
+        start = html.index(f"  function {name} {{")
+        assert "clearTimeout(timer);\n    lastQuery = '';" in html[start:start + 200], name
+
+
+def test_html_tells_blank_commute_from_zero():
+    # 통근 시간 빈칸은 0분이 아니라 '아직 모름'으로 계산 함수에 알려 줌 (0을 넣으면 넣은 것으로 봄). 판정 규칙은 rhc_calc.js
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "noCommute: $('t' + p).value === ''," in html
+
+
 def test_html_sends_workplace_in_body():
     # 직장과 기준 위치는 주소창이 아니라 본문으로 (서버 접속 기록에 안 남게)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
@@ -585,6 +620,14 @@ def test_geocode_404_for_blank_without_asking_kakao(client, monkeypatch):
     assert client.post("/geocode", json={"query": "   ", "region_code": "41135"}).status_code == 404
 
 
+def test_geocode_too_long_without_asking_kakao(client, monkeypatch):
+    # 아주 긴 글자를 카카오에 그대로 보내지 않음 (/address 와 같은 100글자)
+    asked = []
+    monkeypatch.setattr(api, "find_workplace", lambda q, near: asked.append(q) or [GANGNAM])
+    assert client.post("/geocode", json={"query": "가" * 101}).status_code == 422 and asked == []
+    assert client.post("/geocode", json={"query": "가" * 100}).status_code == 200
+
+
 @pytest.mark.parametrize("name", ["find_workplace", "region_center"])
 def test_geocode_502_when_kakao_fails(client, monkeypatch, name):
     def boom(*args):
@@ -665,6 +708,12 @@ def test_location_502(client, monkeypatch):
     r = client.get("/location", params=LOC)
     assert r.status_code == 502
     assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
+
+
+@pytest.mark.parametrize("name", ["dong", "jibun", "building_name"])
+def test_location_too_long_without_asking_kakao(client, monkeypatch, name):
+    monkeypatch.setattr(api, "find_building_location", lambda *a: pytest.fail("카카오에 물어봄"))
+    assert client.get("/location", params={**LOC, name: "가" * 101}).status_code == 422
 
 
 def test_location_does_not_touch_db(client, monkeypatch):
