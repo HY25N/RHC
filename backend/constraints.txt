@@ -1,0 +1,26 @@
+# 따라 설치되는 라이브러리의 버전 (requirements.txt 가 맨 위에서 불러 씀)
+# 여기 적지 않으면 배포할 때마다 그날의 새 버전이 깔려서, 코드를 안 고쳐도 어느 날 갑자기 고장 날 수 있음
+# 고칠 때: 새 venv 에 '-c constraints.txt' 줄 없이 설치 → pytest 통과 → pip freeze 에 나온 버전으로 바꿈
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+colorama==0.4.6
+greenlet==3.5.6
+h11==0.16.0
+httpcore2==2.18.1
+idna==3.22
+iniconfig==2.3.1
+opentelemetry-api==1.45.2
+packaging==26.4
+pluggy==1.7.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+pygments==2.21.1
+starlette==1.11.2
+truststore==0.10.5
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+urllib3==2.8.1
