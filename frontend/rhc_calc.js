@@ -31,6 +31,9 @@ const SAVING_RATE_NOTE = '기준금리 3.25% + 0.25%p';
 // 숫자를 '1,234.5' 처럼 (소수 최대 1자리)
 const fmt = n => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
 
+// 입력칸 글자를 숫자로. 빈칸·글자·음수는 0
+const numberOf = text => Math.max(0, parseFloat(text) || 0);
+
 // 적용 시급(만원/시간): 월급 / 시급 두 가지 방식
 // wage 는 원 단위, income 은 만원 단위
 function hourlyWage({ mode, income = 0, wage = 0, hours = 0, days = 0 }) {
@@ -335,7 +338,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
     lotOf, sameLot, placeFromAddress, regionNames, regionCode, workplaceNear };
 }

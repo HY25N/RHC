@@ -168,7 +168,7 @@ pytest
 node --test "frontend/tests/*.test.js"
 ```
 
-pytest 370개, Node 61개입니다. 가짜 DB와 가짜 API 응답을 써서 진짜 DB·키·인터넷이 필요 없습니다. PR마다, 그리고 `main`·`develop`에 병합될 때 GitHub Actions가 자동으로 돌립니다.
+pytest 376개, Node 63개입니다. 가짜 DB와 가짜 API 응답을 써서 진짜 DB·키·인터넷이 필요 없습니다. PR마다, 그리고 `main`·`develop`에 병합될 때 GitHub Actions가 자동으로 돌립니다.
 
 ## API
 
@@ -269,6 +269,7 @@ Render 무료 웹 서비스(Singapore)가 `main` 브랜치를 배포합니다. �
 | v1.11 | 전세/월세 골라 보기, 건물을 바꿀 때 앞 건물 값이 남던 오류 수정 |
 | v1.12 | 경기·인천으로 확대, 지역 세 칸 고르기와 지역 이름 검색, 가까운 직장 먼저 |
 | v1.12.1 | 서버 기록에서 검색어 지우기, 한 사람의 하루 횟수 제한, 한쪽 통근 시간이 비었을 때의 판정 고침 |
+| v1.12.2 | 같은 낱말을 되풀이한 검색이 느려지던 것과 음수 입력을 고침, 보안 헤더 추가 |
 | 예정 | 전국으로 확대, 모바일 화면 |
 
 v1.0부터의 자세한 변경 내용은 [Releases](https://github.com/HY25N/RHC/releases)에 있습니다.
