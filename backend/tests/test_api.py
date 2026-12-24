@@ -372,6 +372,7 @@ VILLAS = [deal(house_type="연립다세대", region_code="11500", dong=dong, jib
     ("현대 화곡", ["현대빌라"]),                              # 순서가 바뀌어도, 동 이름을 덜 쳐도
     ("강서구 화곡동 5", ["우성 1차"]),                        # 화면에 보이는 주소를 그대로 쳐도 (구 이름)
     ("우성 1차", ["우성 1차"]),                               # 띄어쓰기가 든 이름
+    ("우성1차", ["우성 1차"]),                                # 붙여 쳐도 찾음
     ("  현대  ", ["현대빌라"]),
     ("종로구 현대", []),
     ("화곡동 없는집", []),                                    # 모든 낱말이 맞아야 함
@@ -416,11 +417,11 @@ def test_building_name_comes_before_region(search):
 
 
 def test_name_matches_come_before_dong_matches(search):
-    # '신사' 를 치면 이름이 신사인 건물이 먼저, 신사동에 있는 건물은 그 뒤 (50개 제한에 이름이 밀려나지 않게)
+    # '신사' 를 치면 이름이 신사인 건물이 먼저, 신사동에 있는 건물은 그 뒤 (50개 제한에 이름이 밀려나지 않게). 이름의 띄어쓰기는 안 봄
     find = search([deal(dong="신사동", jibun=str(i), building_name=f"가나{i:02d}") for i in range(60)]
-                  + [deal(dong="무악동", jibun="1", building_name="하늘신사")])
+                  + [deal(dong="무악동", jibun="1", building_name="하늘신사"), deal(dong="무악동", jibun="2", building_name="하늘 신 사옥")])
     names = [n for n, _, _ in find(q="신사")]
-    assert len(names) == 50 and names[:2] == ["하늘신사", "가나00"]
+    assert len(names) == 50 and names[:3] == ["하늘 신 사옥", "하늘신사", "가나00"]
 
 
 def test_same_name_and_dong_order(search):
@@ -609,13 +610,13 @@ def test_geocode_near_region(client, monkeypatch):
     assert asked[-1] == (37.5, 127.0) and len(regions) == 2
 
 
-def test_geocode_does_not_put_place_in_address_bar(client, monkeypatch, capsys):
+def test_geocode_does_not_put_place_in_address_bar(client, monkeypatch, caplog):
     # 주소창(GET)으로 받으면 직장·기준 위치가 서버 접속 기록에 남음 → POST 만. 오류 기록에도 안 남김
     assert client.get("/geocode", params={"address": "강남역"}).status_code == 405
     monkeypatch.setattr(api, "find_workplace", lambda q, near: (_ for _ in ()).throw(api.KakaoRequestError("Status Code 500")))
     client.post("/geocode", json={"query": "강남역", "near": {"latitude": 37.3612, "longitude": 127.1034}})
-    out = "".join(capsys.readouterr())
-    assert "Status Code 500" in out and not re.search("37.3612|127.1034|강남역", out)
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "Status Code 500" in caplog.text and not re.search("37.3612|127.1034|강남역", caplog.text)
 
 
 def test_geocode_404_when_nothing_found(client, monkeypatch):
@@ -680,15 +681,15 @@ def test_address_without_asking_kakao(client, monkeypatch):
     assert client.get("/address", params={"q": "가" * 101}).status_code == 422                            # 너무 긴 검색어
 
 
-def test_address_502_without_kakao_body_in_log(client, monkeypatch, capsys):
+def test_address_502_without_kakao_body_in_log(client, monkeypatch, caplog):
     def boom(q, gu):
         raise api.KakaoRequestError("Status Code 500: 카카오 응답 본문")
     monkeypatch.setattr(api, "find_home", boom)
     r = client.get("/address", params={"q": "화곡동 1"})
     assert r.status_code == 502
     assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
-    out = capsys.readouterr().out
-    assert "Status Code 500" in out and "본문" not in out
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "Status Code 500" in caplog.text and "본문" not in caplog.text
 
 
 # ---------- 건물 위치 (/location): 카카오에서 실시간으로, DB는 안 씀 ----------
@@ -712,13 +713,15 @@ def test_location_404(client, monkeypatch):
     assert r.json()["detail"] == "건물 위치를 찾지 못했습니다."
 
 
-def test_location_502(client, monkeypatch):
+def test_location_502(client, monkeypatch, caplog):
     def boom(*a):
         raise api.KakaoRequestError("Status Code 500")
     monkeypatch.setattr(api, "find_building_location", boom)
     r = client.get("/location", params=LOC)
     assert r.status_code == 502
     assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "/location 카카오 오류" in caplog.text and "역촌동" not in caplog.text                  # 고른 집은 서버 로그에 남지 않음
 
 
 @pytest.mark.parametrize("name", ["dong", "jibun", "building_name"])
@@ -783,7 +786,7 @@ def test_route_429(client, monkeypatch):
     assert r.json()["detail"] == "오늘 경로 조회 한도를 다 썼습니다. 직선거리로 추정합니다."
 
 
-def test_route_502_and_no_coordinates_in_log(client, monkeypatch, capsys):
+def test_route_502_and_no_coordinates_in_log(client, monkeypatch, caplog):
     def boom(*a):
         raise api.KakaoRequestError("Status Code 500")
     monkeypatch.setattr(api, "find_transit_routes", boom)
@@ -791,8 +794,8 @@ def test_route_502_and_no_coordinates_in_log(client, monkeypatch, capsys):
                                     "end": {"latitude": 37.56, "longitude": 126.97}})
     assert r.status_code == 502
     assert r.json()["detail"] == "경로 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
-    out = capsys.readouterr().out
-    assert "/route 카카오 오류" in out and "126.9123" not in out and "37.5123" not in out   # 서버 로그에 좌표가 남지 않음
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "/route 카카오 오류" in caplog.text and "126.9123" not in caplog.text and "37.5123" not in caplog.text   # 서버 로그에 좌표가 남지 않음
 
 
 @pytest.mark.parametrize("body", [

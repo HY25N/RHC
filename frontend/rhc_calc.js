@@ -89,9 +89,14 @@ function walkGaps(r, start, end) {
   return [[from, first], [last, to]].filter(([a, b]) => distanceKm(a.latitude, a.longitude, b.latitude, b.longitude) > 0.03);
 }
 
-// 대중교통·자가용 교통비가 빈칸인 매물 안내: 0원으로 계산돼 실제보다 싸게 보이는 것을 알려 줌. list 는 ['A'], ['A', 'B'] 처럼
-function fareMissingText(list) {
-  return list.length ? `매물 ${list.join('·')}는 교통비가 빠져 있어요 (빈칸은 0원으로 계산)` : '';
+// 아직 안 넣은 값 안내: 빠진 채로 계산돼 실제보다 싸게 보이는 것을 알려 줌. 다 넣었으면 ''
+// noCommute 는 두 매물 모두 통근 시간이 빈칸인지, blank 는 빈칸인 매물 { 관리비: ['A', 'B'], 공과금: [], 교통비: ['B'] }
+function missingText(noCommute, blank) {
+  const costs = Object.keys(blank).filter(name => blank[name].length).map(name => `${name}(${blank[name].join('·')})`);
+  return [
+    noCommute ? '아직 출퇴근 시간이 빠져 있어요. 직장 주소나 편도 통근 시간을 넣으면 더해서 비교해요.' : '',
+    costs.length ? `빈칸은 0원으로 계산했어요: ${costs.join(' · ')}` : '',
+  ].filter(Boolean).join(' ');
 }
 
 // 월 교통비(만원): 편도 요금(원) × 왕복 2 × 월 근무일, 소수 한 자리 반올림 (1,550원 × 2 × 22일 = 6.8). 요금이 없으면 null
@@ -338,7 +343,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, fareMissingText, monthlyFare,
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, missingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
     lotOf, sameLot, placeFromAddress, regionNames, regionCode, workplaceNear };
 }
