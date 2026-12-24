@@ -168,6 +168,28 @@ test('zero commute that was typed in is a real value', () => {
   assert.notEqual(calc.compareListings(home, b).breakeven, null);
 });
 
+test('breakeven wage makes both sides cost the same', () => {
+  // 무작위 두 집 5,000쌍 (늘 같은 순서): 손익분기 시급이면 두 집 비용이 같고, 그보다 비싸면 통근이 짧은 쪽(fast)이 덜 들어야 함
+  let seed = 1;
+  const rnd = max => { seed = seed * 48271 % 2147483647; return seed % (max + 1); };
+  const home = () => ({ name: '집', deposit: rnd(50000), loanAmount: rnd(50000), loanRate: rnd(60) / 10, rent: rnd(300), mgmt: rnd(40), util: rnd(30), commuteMin: rnd(120), fare: rnd(30) });
+  let checked = 0;
+  for (let i = 0; i < 5000; i++) {
+    const a = home(), b = home();
+    const be = calc.compareListings(calc.calcListing(a, ctx50), calc.calcListing(b, ctx50)).breakeven;
+    if (!be || be.wonPerHour === null) continue;           // 손익분기가 없는 쌍 (통근이 짧은 쪽이 돈도 덜 듦)
+    const gap = wage => {                                  // 내 시간이 시간당 wage 원일 때 fast 가 더 내는 돈
+      const ctx = { ...ctx50, timeValue: 100, hourly: calc.hourlyWage({ mode: 'wage', wage }) };
+      const d = calc.calcListing(a, ctx).total - calc.calcListing(b, ctx).total;
+      return be.fast === 'A' ? d : -d;
+    };
+    near(gap(be.wonPerHour), 0, be.hoursSaved * 0.5 / 10000 + 1e-6);   // 원 단위 반올림만큼만 다름
+    assert.ok(gap(be.wonPerHour + 1000) < 0);
+    checked++;
+  }
+  assert.ok(checked > 2000, `확인한 쌍 ${checked}`);
+});
+
 test('default names no parentheses', () => {
   const a = calc.calcListing({ ...A, name: '매물 A' }, ctx50), b = calc.calcListing({ ...B, name: '매물 B' }, ctx50);
   assert.match(calc.verdictText(a, b, calc.compareListings(a, b)).verdict, /^매물 B가 한 달에/);
@@ -276,6 +298,14 @@ test('monthlyFare: one-way fare x 2 x days, in 10,000 won, 1 decimal', () => {
   assert.equal(calc.monthlyFare(1650, 22), 7.3);
   assert.equal(calc.monthlyFare(1550, 0), 0);
   assert.equal(calc.monthlyFare(null, 22), null);
+});
+
+test('numberOf: 입력칸 글자를 숫자로. 빈칸·글자·음수는 0', () => {
+  assert.equal(calc.numberOf('80'), 80);
+  assert.equal(calc.numberOf('6.5'), 6.5);
+  assert.equal(calc.numberOf(''), 0);
+  assert.equal(calc.numberOf('-'), 0);
+  assert.equal(calc.numberOf('-500'), 0);   // 월세 -500 이면 비용이 음수가 되고 엉뚱한 판정이 나왔음
 });
 
 test('listingReady: 보증금이나 월세가 있어야 계산할 매물로 봄 (빈 매물은 결과·판정을 숨김)', () => {

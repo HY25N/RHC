@@ -90,6 +90,16 @@ def test_screen_files_not_cached(client):
     assert client.get("/rhc_calc.js").headers["cache-control"] == "no-cache"
 
 
+@pytest.mark.parametrize("path, status", [("/", 200), ("/rhc_calc.js", 200), ("/health", 200), ("/deals", 422), ("/nowhere", 404)])
+def test_security_headers(client, path, status):
+    # 화면·데이터·오류 응답 모두에 붙어야 함
+    r = client.get(path)
+    assert r.status_code == status
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+
+
 def test_html_loads_calc_js():
     # 화면 파일이 계산 함수 파일을 불러오는 줄 (주소가 바뀌면 /rhc_calc.js 와 함께 고쳐야 함)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
@@ -382,6 +392,7 @@ JAI = [deal(region_code=code, dong=dong, jibun=str(i), building_name=name) for i
     ({"q": "경기도 자이"}, ["광교자이", "분당자이", "산성역자이"]),
     ({"q": "분당 자이"}, ["분당자이"]),
     ({"q": "강남"}, []),                                                  # 하나만 치면 이름·동에서만
+    ({"q": "강남 강남"}, []),                                             # 같은 낱말은 한 번만 찾음 (되풀이할수록 검색이 느려졌음)
     ({"q": "자이", "region_code": "41"}, ["광교자이", "분당자이", "산성역자이"]),
     ({"q": "자이", "region_code": "4113"}, ["분당자이", "산성역자이"]),   # 성남시 전체
     ({"q": "자이", "region_code": "41135"}, ["분당자이"]),
