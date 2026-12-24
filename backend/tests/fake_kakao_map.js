@@ -1,0 +1,48 @@
+// 화면 시험(test_screen.py)용 가짜 카카오 지도. 이름표와 선을 놓고 우클릭을 알려 주는 것만 흉내 냄 (키와 인터넷 없이 시험하려고)
+window.kakao = (() => {
+  const lines = new Set();                                // 지금 지도에 그려진 선
+  const listeners = {};
+
+  class LatLng {
+    constructor(lat, lng) { this.lat = lat; this.lng = lng; }
+    getLat() { return this.lat; }
+    getLng() { return this.lng; }
+  }
+  class LatLngBounds { extend() {} }
+
+  class Map {
+    constructor(box, { center }) {
+      this.box = box;
+      this.center = center;
+      box.style.position = 'relative';                    // 진짜 카카오 지도도 이렇게 바꿔서, 자리가 모자라면 옆 칸 위에 그려짐
+      box.style.overflow = 'hidden';
+      box.style.background = '#dfe8df';
+      box.addEventListener('contextmenu', e => listeners.rightclick({ latLng: center, point: { x: e.offsetX, y: e.offsetY } }));
+    }
+    getCenter() { return this.center; }
+    getLevel() { return 8; }
+    setCenter() {}
+    setBounds() {}
+    setLevel() {}
+    relayout() {}
+  }
+  class CustomOverlay {                                   // 이름표: 자리는 맞추지 않고 지도 칸 안에 차례로 놓음
+    constructor({ content }) { this.content = content; content.style.display = 'inline-block'; }
+    setMap(map) { map ? map.box.append(this.content) : this.content.remove(); }
+  }
+  class Polyline {
+    constructor() { lines.add(this); }
+    setMap() { lines.delete(this); }                      // 화면은 선을 지울 때만 부름 (setMap(null))
+  }
+
+  const Status = { OK: 'OK', ZERO_RESULT: 'ZERO_RESULT', ERROR: 'ERROR' };
+  class Geocoder {                                        // 어디를 눌러도 '하늘아파트'가 있는 번지
+    coord2Address(lng, lat, done) {
+      const address = { address_name: '서울 종로구 무악동 89', region_1depth_name: '서울', region_2depth_name: '종로구',
+        region_3depth_name: '무악동', mountain_yn: 'N', main_address_no: '89', sub_address_no: '' };
+      setTimeout(() => done([{ address }], Status.OK));
+    }
+  }
+  const event = { addListener: (map, type, listener) => { listeners[type] = listener; } };
+  return { lines, maps: { LatLng, LatLngBounds, Map, CustomOverlay, Polyline, event, services: { Geocoder, Status } } };
+})();
