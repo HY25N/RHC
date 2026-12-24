@@ -18,6 +18,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>RHC · 실질 주거비 계산기</title>
+  <!-- 메신저나 SNS 에 주소를 보냈을 때 같이 나오는 제목과 설명 -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rhc-mznd.onrender.com/">
+  <meta property="og:title" content="RHC · 실질 주거비 계산기">
+  <meta property="og:description" content="월세뿐 아니라 보증금 이자와 출퇴근 시간까지 돈으로 바꿔, 두 집의 한 달 실제 주거비를 비교합니다.">
   <!-- 탭 아이콘(집 모양): 파일을 따로 두지 않고 여기에 넣음. %23 은 # -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4e89'/%3E%3Cpath d='M16 6 26 15h-3v10H9V15H6z' fill='%23fff'/%3E%3Cpath d='M14 18h4v7h-4z' fill='%231d4e89'/%3E%3C/svg%3E">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
@@ -80,9 +85,9 @@
     .top { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
     .top .title { display: flex; align-items: center; gap: 18px; min-width: 0; }
     .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(760px, 43vw, 820px); gap: 16px; }   /* 오른쪽은 화면 폭에 따라 760~820px */
-    .side { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+    .side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }   /* 창이 아주 낮으면 이 칸도 스크롤 */
     .side > *, .inputs-col > * { flex-shrink: 0; }    /* 줄이 눌려 사라지지 않게 (지도만 늘었다 줄었다) */
-    .mapsec { position: relative; flex: 1 1 auto !important; min-height: 0; display: flex; flex-direction: column; padding: 10px; }   /* position: 우클릭 메뉴의 기준 */
+    .mapsec { position: relative; flex: 1 1 auto !important; display: flex; flex-direction: column; padding: 10px; }   /* position: 우클릭 메뉴의 기준 */
     .result { display: flex; flex-direction: column; gap: 10px; }        /* 위 = 판정 띠, 아래 = 결과 A | B */
     .result section { padding: 14px 16px; }
     .verdict { border-left: 4px solid var(--ok); padding: 10px 16px !important;
@@ -113,6 +118,7 @@
     @media (max-width: 1439px) {
       main { height: auto; }
       .layout { grid-template-columns: 1fr; }
+      .side { overflow: visible; }
       .inputs-col { order: -1; overflow: visible; padding-right: 0; }
       .mapsec { min-height: 360px; }
       .top { flex-wrap: wrap; }
@@ -146,8 +152,8 @@
     #verdict   { flex-basis: 100%; font-size: 16px; line-height: 1.45; font-weight: 700; margin: 0; }
     #breakeven { color: var(--mute); font-size: 13px; line-height: 1.5; margin: 0; }
     #breakeven:empty { display: none; }
-    #areaWarn, #fareWarn { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 0; }
-    #areaWarn:empty, #fareWarn:empty { display: none; }
+    #areaWarn, #missing { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 0; }
+    #areaWarn:empty, #missing:empty { display: none; }
 
     .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .card .tbls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }   /* 실제 지출비 | 암묵적 비용 */
@@ -223,7 +229,7 @@
     .deals select[id^="area"] { flex: 1 1 auto; width: auto; min-width: 0; font-size: 13px; padding: 8px 4px; }   /* '135㎡ · 40.8평 (신규 123 · 갱신 123)' 까지 잘리지 않게 남은 너비를 다 씀 */
 
     /* ── 2-8 지도 ─────────────────────────────────────── */
-    .mapbox { flex: 1; min-height: 300px; border: 1px solid var(--line); border-radius: 6px; }   /* 남은 높이를 다 씀 */
+    .mapbox { flex: 1; min-height: 140px; border: 1px solid var(--line); border-radius: 6px; }   /* 남은 높이를 다 씀. 창이 낮으면 140px 까지 줄어 판정을 덮지 않음 */
     .pin { position: relative; transform: translateY(-6px);      /* 꼬리 끝이 건물 위치를 가리키도록 위로 올림 */
            padding: 3px 9px; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700;
            white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
@@ -300,7 +306,7 @@
         <section class="verdict">
           <p id="verdict"></p>
           <p id="breakeven"></p>
-          <p id="fareWarn"></p>
+          <p id="missing"></p>
           <p id="areaWarn"></p>
         </section>
         <!-- 3-6 결과 카드 (매물마다 '실제 지출비'와 '암묵적 비용', 내용은 JS 가 채움) -->
@@ -599,8 +605,8 @@ function renderResult(A, B, ready) {
   const cmp = compareListings(A, B), text = verdictText(A, B, cmp);
   $('verdict').textContent = both ? text.verdict : '두 매물의 보증금·월세를 넣으면 어느 쪽이 덜 드는지 알려 드려요.';
   $('breakeven').textContent = both ? text.breakeven : '';
-  const noFare = ['A', 'B'].filter(p => $('cm' + p).value !== 'walk' && $('f' + p).value === '');   // 도보가 아닌데 교통비가 빈칸 (0을 넣으면 넣은 것으로 봄)
-  $('fareWarn').textContent = both ? fareMissingText(noFare) : '';
+  const blank = box => ['A', 'B'].filter(p => $(box + p).value === '' && !(box === 'f' && $('cm' + p).value === 'walk'));   // 그 칸이 빈칸인 매물 (0을 넣으면 넣은 것으로 봄. 도보는 교통비가 원래 없음)
+  $('missing').textContent = both ? missingText(A.noCommute && B.noCommute, { 관리비: blank('m'), 공과금: blank('u'), 교통비: blank('f') }) : '';
   $('areaWarn').textContent = both ? text.areaWarning : '';
   const max = Math.max(ready.A ? A.total : 0, ready.B ? B.total : 0);
   [['A', A], ['B', B]].forEach(([p, r]) =>
@@ -1207,7 +1213,7 @@ function fitMarkers() {
     if (!drawn[p] || drawn[p].r !== pickedRoute(p)) return;
     drawn[p].r.lines.forEach(l => l.points.forEach(([lat, lng]) => bounds.extend(new kakao.maps.LatLng(lat, lng))));
   });
-  map.setBounds(bounds, 60, 60, 60, 60);              // 네 방향 여백 60px: 이름표가 잘리지 않게
+  map.setBounds(bounds, 60, 60, 20, 60);              // 위·오른쪽·아래·왼쪽 여백(px): 이름표가 잘리지 않게. 이름표는 위로 그려지므로 아래는 조금만
   if (map.getLevel() < 3) map.setLevel(3);            // 너무 가까우면 지나치게 확대되지 않게
 }
 
@@ -1478,6 +1484,8 @@ document.addEventListener('keydown', e => {
   SEARCH_LISTS.forEach(([list]) => { $(list).hidden = true; });
   closeMapMenu();
 });
+// 숫자 칸을 누른 채 휠을 굴리면 브라우저가 숫자를 바꾸므로, 칸에서 빠져나와 화면만 움직이게 함
+document.addEventListener('wheel', () => { if (document.activeElement.type === 'number') document.activeElement.blur(); }, { passive: true });
 // 지도 우클릭 메뉴: 단추를 누르면 고르고, 메뉴 바깥을 누르면 닫음 (카카오 지도가 누름을 가로채도 닫히게 capture 로 먼저 받음)
 $('mapMenuBtns').addEventListener('click', e => { if (e.target.dataset.pick) pickFromMap(e.target.dataset.pick); });
 document.addEventListener('mousedown', e => { if (!$('mapMenu').contains(e.target)) closeMapMenu(); }, true);

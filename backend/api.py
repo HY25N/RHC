@@ -65,6 +65,10 @@ def get_connection():
     return conn
 
 
+# 건물 이름은 띄어쓰기를 빼고 맞춰 봄: '우성 1차'를 '우성1차'로 붙여 쳐도 찾게 (검색어는 띄어쓰기로 나누므로 낱말에는 띄어쓰기가 없음)
+NAME = "REPLACE(building_name, ' ', '')"
+
+
 def like_pattern(text):
     """검색어를 LIKE 패턴으로 바꿈. %·_ 를 '아무 글자'가 아니라 글자 그대로 찾게 앞에 ! 를 붙임 (SQL의 ESCAPE '!' 와 짝)"""
     escaped = text.replace("!", "!!").replace("%", "!%").replace("_", "!_")
@@ -99,7 +103,7 @@ def word_condition(word, alone):
     """검색어 낱말 하나의 조건: 이름이나 동에 들어 있거나, 지번이 그 글자로 시작하거나, 지역 이름임. alone = 낱말이 하나뿐인지. (SQL, 값 목록)"""
     pattern = like_pattern(word)
     codes = word_regions(word, alone)
-    sql = ("(building_name LIKE ? ESCAPE '!' OR dong LIKE ? ESCAPE '!' "
+    sql = (f"({NAME} LIKE ? ESCAPE '!' OR dong LIKE ? ESCAPE '!' "
            f"OR jibun LIKE ? ESCAPE '!' OR region_code IN ({', '.join('?' * len(codes))}))")
     return sql, [pattern, pattern, pattern[1:], *codes]    # pattern[1:] = 앞의 % 를 뺀 것 → '글자로 시작'
 
@@ -129,7 +133,7 @@ def search_buildings(
         where.append("house_type = ?")
         params.append(house_type)
     marks = ", ".join("?" * len(words))
-    name_hits = " + ".join(["(building_name LIKE ? ESCAPE '!')"] * len(words))    # 맞으면 1, 아니면 0 을 더함
+    name_hits = " + ".join([f"({NAME} LIKE ? ESCAPE '!')"] * len(words))    # 맞으면 1, 아니면 0 을 더함
     sql = f"""
         SELECT region_code, house_type, dong, jibun, building_name,
                (SELECT COUNT(*) FROM deals WHERE building_id = buildings.id) AS deal_count
