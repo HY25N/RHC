@@ -372,6 +372,7 @@ VILLAS = [deal(house_type="연립다세대", region_code="11500", dong=dong, jib
     ("현대 화곡", ["현대빌라"]),                              # 순서가 바뀌어도, 동 이름을 덜 쳐도
     ("강서구 화곡동 5", ["우성 1차"]),                        # 화면에 보이는 주소를 그대로 쳐도 (구 이름)
     ("우성 1차", ["우성 1차"]),                               # 띄어쓰기가 든 이름
+    ("우성1차", ["우성 1차"]),                                # 붙여 쳐도 찾음
     ("  현대  ", ["현대빌라"]),
     ("종로구 현대", []),
     ("화곡동 없는집", []),                                    # 모든 낱말이 맞아야 함
@@ -416,11 +417,11 @@ def test_building_name_comes_before_region(search):
 
 
 def test_name_matches_come_before_dong_matches(search):
-    # '신사' 를 치면 이름이 신사인 건물이 먼저, 신사동에 있는 건물은 그 뒤 (50개 제한에 이름이 밀려나지 않게)
+    # '신사' 를 치면 이름이 신사인 건물이 먼저, 신사동에 있는 건물은 그 뒤 (50개 제한에 이름이 밀려나지 않게). 이름의 띄어쓰기는 안 봄
     find = search([deal(dong="신사동", jibun=str(i), building_name=f"가나{i:02d}") for i in range(60)]
-                  + [deal(dong="무악동", jibun="1", building_name="하늘신사")])
+                  + [deal(dong="무악동", jibun="1", building_name="하늘신사"), deal(dong="무악동", jibun="2", building_name="하늘 신 사옥")])
     names = [n for n, _, _ in find(q="신사")]
-    assert len(names) == 50 and names[:2] == ["하늘신사", "가나00"]
+    assert len(names) == 50 and names[:3] == ["하늘 신 사옥", "하늘신사", "가나00"]
 
 
 def test_same_name_and_dong_order(search):
