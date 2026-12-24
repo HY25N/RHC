@@ -36,6 +36,16 @@ app.add_middleware(
 # 응답이 1KB를 넘으면 압축해서 보냄 (큰 단지 거래 목록 224KB → 약 11KB)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
+
+# 모든 응답에 보안 머리글을 붙임. GZipMiddleware 보다 아래에 둘 것 (위에 두면 작은 응답까지 압축됨)
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"                         # 파일 종류를 브라우저가 마음대로 짐작하지 않게
+    response.headers["X-Frame-Options"] = "DENY"                                   # 다른 사이트가 우리 화면을 자기 안에 끼워 넣지 못하게
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"        # 다른 사이트에는 우리 주소의 앞부분만 알려 줌
+    return response
+
 # 계산기 화면 파일 (backend 옆의 frontend 폴더)
 FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calculator.html"
 CALC_FILE = FRONTEND_FILE.parent / "rhc_calc.js"     # 화면이 불러 쓰는 계산 함수 파일
@@ -104,7 +114,7 @@ def search_buildings(
     건물 목록 (건물 단위로 묶어서 반환). 검색어를 띄어쓰기로 나눠 모든 낱말이 이름·동·지번·지역 중 어딘가에 맞는 건물을 찾음
     순서: 지번이 딱 맞는 건물 → 이름에 맞는 낱말이 많은 건물 → 이름순
     """
-    words = q.split()
+    words = list(dict.fromkeys(q.split()))     # 같은 낱말은 한 번만 찾음 (되풀이할수록 느려졌음)
     if not words:                  # 빈칸만 보낸 경우
         return []
     where, params = [], []
