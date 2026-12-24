@@ -286,10 +286,12 @@ test('walkGaps: nothing within 30m or without points', () => {
   assert.deepEqual(calc.walkGaps({ lines: [] }, start, end), []);
 });
 
-test('fareMissingText: which listings lack the fare', () => {
-  assert.equal(calc.fareMissingText([]), '');
-  assert.equal(calc.fareMissingText(['B']), '매물 B는 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
-  assert.equal(calc.fareMissingText(['A', 'B']), '매물 A·B는 교통비가 빠져 있어요 (빈칸은 0원으로 계산)');
+test('missingText: what is still missing', () => {
+  const commute = '아직 출퇴근 시간이 빠져 있어요. 직장 주소나 편도 통근 시간을 넣으면 더해서 비교해요.';
+  assert.equal(calc.missingText(false, { 관리비: [], 공과금: [], 교통비: [] }), '');
+  assert.equal(calc.missingText(true, { 관리비: [], 공과금: [], 교통비: [] }), commute);
+  assert.equal(calc.missingText(false, { 관리비: ['A', 'B'], 공과금: [], 교통비: ['B'] }), '빈칸은 0원으로 계산했어요: 관리비(A·B) · 교통비(B)');
+  assert.equal(calc.missingText(true, { 관리비: ['A'], 공과금: [], 교통비: [] }), `${commute} 빈칸은 0원으로 계산했어요: 관리비(A)`);
 });
 
 test('monthlyFare: one-way fare x 2 x days, in 10,000 won, 1 decimal', () => {
