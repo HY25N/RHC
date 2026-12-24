@@ -20,6 +20,7 @@ from regions import REGIONS, region_name, word_regions
 # 배포 서버(Render 가 환경 변수 RENDER 를 넣어 줌)에서는 /docs 를 끔: 아무나 눌러 보면서 카카오 한도를 쓰지 않게
 app = FastAPI(title="RHC API", openapi_url=None if os.getenv("RENDER") else "/openapi.json")
 logging.getLogger("uvicorn.access").addFilter(HideQuery())     # 접속 기록에 검색어·집 주소가 남지 않게
+log = logging.getLogger("uvicorn.error")                       # 서버 기록: uvicorn 이 쓰는 곳에 같이 남겨서 앞에 WARNING 이 붙음 (이름과 달리 오류만 남기는 곳이 아님)
 KAKAO = [Depends(kakao_limit)]                                 # 카카오를 부르는 주소 네 곳에 붙임: 한 사람의 하루 횟수 제한
 
 # 로컬 개발용: 계산기 HTML을 Live Server로 열 때의 주소만 허용 (그 외 주소는 브라우저가 막음)
@@ -206,7 +207,7 @@ def geocode(body: WorkplaceRequest):
             near = (body.near.latitude, body.near.longitude) if body.near else region_center(region) if region else None
             results = find_workplace(query, near)
         except KakaoRequestError as e:
-            print(f"/geocode 카카오 오류: {e}")
+            log.warning("/geocode 카카오 오류: %s", e)
             raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
     if not results:
         raise HTTPException(status_code=404, detail="찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요.")
@@ -225,7 +226,7 @@ def home_address(
         try:
             results = find_home(query, region)
         except KakaoRequestError as e:
-            print(f"/address 카카오 오류: {str(e).split(':')[0]}")   # 상태 코드까지만 (카카오 응답 본문은 남기지 않음)
+            log.warning("/address 카카오 오류: %s", str(e).split(":")[0])   # 상태 코드까지만 (카카오 응답 본문은 남기지 않음)
             raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
     if not results:
         raise HTTPException(status_code=404, detail="주소를 찾지 못했습니다. 동과 번지나 도로명 주소로 입력해 보세요.")
@@ -260,7 +261,7 @@ def building_location(
     try:
         found = find_building_location(region_code, dong, jibun, building_name)
     except KakaoRequestError as e:
-        print(f"/location 카카오 오류: {e}")
+        log.warning("/location 카카오 오류: %s", e)
         raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
     if found is None:
         raise HTTPException(status_code=404, detail="건물 위치를 찾지 못했습니다.")
@@ -292,7 +293,7 @@ def commute_route(body: RouteRequest):
     except KakaoQuotaError:
         raise HTTPException(status_code=429, detail="오늘 경로 조회 한도를 다 썼습니다. 직선거리로 추정합니다.")
     except KakaoRequestError as e:
-        print(f"/route 카카오 오류: {e}")   # e 에는 상태 코드만 있음 (좌표 없음)
+        log.warning("/route 카카오 오류: %s", e)   # e 에는 상태 코드만 있음 (좌표 없음)
         raise HTTPException(status_code=502, detail="경로 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
     if not routes:
         raise HTTPException(status_code=404, detail="경로를 찾지 못했습니다.")
