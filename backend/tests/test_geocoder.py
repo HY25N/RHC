@@ -1,5 +1,5 @@
 # kakao_geocoder.py 시험: 시간 초과 재시도, 오류와 '주소 없음' 구별, 긴 시·도 이름 줄이기, 같은 동만 인정, 건물 위치(주소 → 키워드), 직장 찾기(주소 → 장소 후보), 집 주소 찾기
-# 카카오 요청(requests.get)은 미리 정한 응답을 순서대로 돌려주는 가짜로 바꿈
+# 카카오 요청(session.get)은 미리 정한 응답을 순서대로 돌려주는 가짜로 바꿈
 
 import json
 
@@ -31,7 +31,7 @@ def fake(monkeypatch):
         return r
 
     monkeypatch.setattr(kg, "KAKAO_REST_API_KEY", "x")
-    monkeypatch.setattr(kg.requests, "get", get)
+    monkeypatch.setattr(kg.session, "get", get)
     return log, plan
 
 
@@ -58,7 +58,7 @@ def test_waits_5_seconds_at_most(monkeypatch):
         raise requests.Timeout()
 
     monkeypatch.setattr(kg, "KAKAO_REST_API_KEY", "x")
-    monkeypatch.setattr(kg.requests, "get", get)
+    monkeypatch.setattr(kg.session, "get", get)
     with pytest.raises(kg.KakaoRequestError):
         kg.search_address("화곡동 1")
     assert waited == [5, 5]
@@ -253,11 +253,11 @@ def test_workplace_near_places_first(fake, monkeypatch):
     plan += [Resp(), Resp(docs=[*map(shop, ["매장1", "매장2", "본사", "매장3"]), place("가까운역"), shop("매장4"), shop("매장5")]),
              Resp(docs=[*map(shop, ["본사", "캠퍼스", "빌딩"]), place("먼역"), *map(shop, ["센터1", "센터2", "센터3"])])]
     asked = []
-    get = kg.requests.get
+    get = kg.session.get
     def spy(url, headers=None, params=None, timeout=None):
         if url.endswith("keyword.json"): asked.append(params)
         return get(url, headers=headers, params=params, timeout=timeout)
-    monkeypatch.setattr(kg.requests, "get", spy)
+    monkeypatch.setattr(kg.session, "get", spy)
     r = kg.find_workplace("삼성전자", (37.36, 127.1))
     assert [x["name"] for x in r] == ["가까운역", "매장1", "매장2", "본사", "매장3", "먼역", "캠퍼스", "빌딩", "센터1", "센터2"]
     assert asked == [{"query": "삼성전자", "size": 15, "y": 37.36, "x": 127.1}, {"query": "삼성전자", "size": 15}]     # 지역을 막지 않음

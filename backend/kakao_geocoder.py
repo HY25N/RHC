@@ -10,6 +10,7 @@ load_dotenv()
 
 KAKAO_REST_API_KEY = os.getenv("KAKAO_REST_API_KEY")
 KAKAO_TIMEOUT = 5          # 카카오의 답을 기다리는 시간(초). 한 번 더 시도하므로 많아야 10초 (kakao_route.py 도 씀)
+session = requests.Session()    # 카카오와 한 번 맺은 연결을 이어 씀 (kakao_route.py 도 씀). 요청마다 새로 맺으면 싱가포르에 있는 배포 서버에서 느림
 
 class KakaoRequestError(Exception):
     """카카오에 연결하지 못하거나(시간 초과) 오류 응답을 받음 → '주소 없음'과 구별"""
@@ -34,7 +35,7 @@ def _kakao_documents(kind, params):
 
     for attempt in (1, 2):   # 연결이 끊기는 경우 한 번 더
         try:
-            response = requests.get(url, headers=headers, params=params, timeout=KAKAO_TIMEOUT)
+            response = session.get(url, headers=headers, params=params, timeout=KAKAO_TIMEOUT)
         except requests.RequestException as e:
             if attempt == 2:
                 raise KakaoRequestError(f"연결 실패: {type(e).__name__}") from e
