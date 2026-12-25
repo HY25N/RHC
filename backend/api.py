@@ -1,7 +1,9 @@
 import logging
 import os
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -119,6 +121,7 @@ def search_buildings(
     건물 목록 (건물 단위로 묶어서 반환). 검색어를 띄어쓰기로 나눠 모든 낱말이 이름·동·지번·지역 중 어딘가에 맞는 건물을 찾음
     순서: 지번이 딱 맞는 건물 → 이름에 맞는 낱말이 많은 건물 → 이름순
     """
+    q = re.sub(r"전남\s+(?=광주(시|광역시)?(\s|$))", "전남", q)     # '전남 광주' → '전남광주' (2026-07에 합쳐진 이름을 띄어 친 것)
     words = list(dict.fromkeys(q.split()))     # 같은 낱말은 한 번만 찾음 (되풀이할수록 느려졌음)
     if not words:                  # 빈칸만 보낸 경우
         return []
@@ -161,7 +164,7 @@ def building_deals(
     building_name: str = Query(..., description="건물명"),
 ):
     """
-    건물 하나의 거래 목록 (최신 계약일 순, 최대 2000건). 건물은 /buildings 결과의 값으로 지정
+    건물 하나의 거래 목록 (최신 계약일 순, 최대 10,000건. 가장 많은 단지가 약 3,000건). 건물은 /buildings 결과의 값으로 지정
     같은 날 계약이 여러 건이면 월세가 큰 것 → 보증금이 큰 것 순서 (화면은 맨 앞 거래로 값을 채움)
     """
     sql = """
@@ -173,7 +176,7 @@ def building_deals(
         WHERE building_id = (SELECT id FROM buildings WHERE region_code = ? AND house_type = ? AND dong = ?
                              AND jibun = ? AND building_name = ?)
         ORDER BY deal_ymd DESC, monthly_rent DESC, deposit DESC, exclusive_area DESC, deals.floor DESC
-        LIMIT 2000
+        LIMIT 10000
     """
     conn = get_connection()
     try:
@@ -197,7 +200,7 @@ class WorkplaceRequest(BaseModel):
 @app.post("/geocode", dependencies=KAKAO)
 def geocode(body: WorkplaceRequest):
     """
-    직장 찾기 (수도권만). 정확한 주소면 그 주소(같은 주소가 여러 도시에 있으면 최대 10개), 아니면 장소 후보
+    직장 찾기. 정확한 주소면 그 주소(같은 주소가 여러 도시에 있으면 최대 10개), 아니면 장소 후보
     기준 위치가 있으면 가까운 곳부터. 카카오 REST 키는 서버에만 두고 브라우저에는 결과만 보냄
     """
     query, region = body.query.strip(), region_name(body.region_code) if body.region_code else ""
@@ -210,7 +213,7 @@ def geocode(body: WorkplaceRequest):
             log.warning("/geocode 카카오 오류: %s", e)
             raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
     if not results:
-        raise HTTPException(status_code=404, detail="찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요.")
+        raise HTTPException(status_code=404, detail="찾지 못했습니다. 주소, 역 이름, 회사 이름으로 입력해 보세요.")
     return {"results": results}
 
 
@@ -219,7 +222,7 @@ def home_address(
     q: str = Query(..., min_length=1, max_length=100, description="집 주소 (동과 번지, 또는 도로명 주소)"),
     region_code: str | None = Query(None, description="지역 번호 (예: 11500 강서구). 앞자리만 보내면 그 전체 (41 경기). 비우면 모든 지역"),
 ):
-    """집 주소로 위치 찾기 (실거래 검색에 없는 다가구 등). 정확한 주소만 최대 5개. 카카오에서 바로 찾아 돌려주고 저장하지 않음"""
+    """집 주소로 위치 찾기 (실거래 검색에 없는 다가구 등). 정확한 주소만 최대 10개. 카카오에서 바로 찾아 돌려주고 저장하지 않음"""
     query, region = q.strip(), region_name(region_code) if region_code else ""
     results = []
     if query and (region or not region_code):  # 모르는 지역 번호면 카카오에 묻지 않음
@@ -233,9 +236,9 @@ def home_address(
     return {"results": results}
 
 
-@app.get("/data-info")
-def data_info():
-    """데이터 기준일: 마지막으로 수집한 날(한국 시간)과 가장 늦은 계약일, 거래 수. 거래가 없으면 날짜는 null"""
+@lru_cache(maxsize=1)
+def read_data_info(path, changed):
+    """/data-info 의 답. 거래를 모두 세느라 느려서 한 번만 하고 기억함. DB 파일 path 와 바뀐 시각 changed 가 달라지면 다시 셈 (오류는 기억하지 않음)"""
     conn = get_connection()
     try:
         count, latest = conn.execute("SELECT COUNT(*), MAX(deal_ymd) FROM deals").fetchone()
@@ -248,6 +251,12 @@ def data_info():
     if latest:      # 20261212 → 2026-12-12
         latest_deal = f"{latest // 10000:04d}-{latest // 100 % 100:02d}-{latest % 100:02d}"
     return {"collected_at": collected_at, "latest_deal": latest_deal, "deal_count": count}
+
+
+@app.get("/data-info")
+def data_info():
+    """데이터 기준일: 마지막으로 수집한 날(한국 시간)과 가장 늦은 계약일, 거래 수. 거래가 없으면 날짜는 null"""
+    return read_data_info(DB_PATH, DB_PATH.stat().st_mtime_ns if DB_PATH.exists() else None)
 
 
 @app.get("/location", dependencies=KAKAO)

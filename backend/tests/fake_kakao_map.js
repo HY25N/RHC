@@ -36,13 +36,16 @@ window.kakao = (() => {
   }
 
   const Status = { OK: 'OK', ZERO_RESULT: 'ZERO_RESULT', ERROR: 'ERROR' };
-  class Geocoder {                                        // 어디를 눌러도 '하늘아파트'가 있는 번지
-    coord2Address(lng, lat, done) {
-      const address = { address_name: '서울 종로구 무악동 89', region_1depth_name: '서울', region_2depth_name: '종로구',
-        region_3depth_name: '무악동', mountain_yn: 'N', main_address_no: '89', sub_address_no: '' };
-      setTimeout(() => done([{ address }], Status.OK));
-    }
+  const fake = {
+    lines,
+    // 어디를 눌러도 나오는 번지. 처음은 '하늘아파트'가 있는 곳이고, 시험에서 kakao.spot 을 바꿀 수 있음
+    spot: { address_name: '서울 종로구 무악동 89', region_1depth_name: '서울', region_2depth_name: '종로구',
+      region_3depth_name: '무악동', mountain_yn: 'N', main_address_no: '89', sub_address_no: '' },
+  };
+  class Geocoder {
+    coord2Address(lng, lat, done) { setTimeout(() => done([{ address: fake.spot }], Status.OK)); }
   }
   const event = { addListener: (map, type, listener) => { listeners[type] = listener; } };
-  return { lines, maps: { LatLng, LatLngBounds, Map, CustomOverlay, Polyline, event, services: { Geocoder, Status } } };
+  fake.maps = { LatLng, LatLngBounds, Map, CustomOverlay, Polyline, event, services: { Geocoder, Status } };
+  return fake;
 })();

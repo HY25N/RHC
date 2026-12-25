@@ -2,7 +2,7 @@ from datetime import timedelta, timezone
 
 import requests
 
-from kakao_geocoder import KAKAO_REST_API_KEY, KAKAO_TIMEOUT, KakaoRequestError
+from kakao_geocoder import KAKAO_REST_API_KEY, KAKAO_TIMEOUT, KakaoRequestError, session
 
 # 카카오 경로 조회: 대중교통(v1.3.0), 도보·자가용(v1.6.0)
 # - 화면이 POST /route 로 건물·직장 좌표를 보내면, 여기서 카카오를 한 번 불러 경로를 골라 돌려줌
@@ -44,7 +44,7 @@ def kakao_get(url, params):
     headers = {"Authorization": f"KakaoAK {KAKAO_REST_API_KEY}"}
     for attempt in (1, 2):   # 연결이 끊기는 경우 한 번 더
         try:
-            response = requests.get(url, headers=headers, params=params, timeout=KAKAO_TIMEOUT)
+            response = session.get(url, headers=headers, params=params, timeout=KAKAO_TIMEOUT)
         except requests.RequestException as e:
             if attempt == 2:
                 raise KakaoRequestError(f"연결 실패: {type(e).__name__}") from e

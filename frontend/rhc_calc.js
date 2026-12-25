@@ -286,12 +286,19 @@ function dealLeftovers(d, now) {
 }
 
 /* ── 지도 우클릭으로 고르기 ── */
+// 시·도 이름을 지역 목록처럼 짧게 (서버의 short_sido 와 같은 규칙): '전북특별자치도 전주시 …' → '전북 전주시 …'. 이미 짧으면 그대로
+function shortSido(address) {
+  return address.replace(/^(\S+?)(특별자치도|특별자치시|통합특별시)(?=\s|$)/, '$1');
+}
+
 // 카카오 지번 주소 → 번지 { region, dong, jibun } (실거래 자료와 같은 모양, 산 번지는 '산172-4'). 번지를 모르면 null
+// region 은 주소 글자에서 동 이름의 앞부분. 카카오의 지역 칸을 이어 붙이면 세종이 '세종특별자치시 세종시'가 되어 자료와 달라짐
 function lotOf(address) {
   if (!address.main_address_no) return null;
+  const full = shortSido(address.address_name), dong = address.region_3depth_name;
   const sub = address.sub_address_no ? '-' + address.sub_address_no : '';
   return {
-    region: `${address.region_1depth_name} ${address.region_2depth_name}`, dong: address.region_3depth_name,
+    region: full.slice(0, full.indexOf(` ${dong} `)), dong,
     jibun: (address.mountain_yn === 'Y' ? '산' : '') + address.main_address_no + sub,
   };
 }
@@ -302,19 +309,17 @@ function sameLot(b, lot) {
 }
 
 // 지도에서 누른 자리 → 직장·매물로 고를 수 있는 장소 { name, address, latitude, longitude, lot }
-// 실거래 자료가 있는 시·도(sidos) 밖이면 null. sidos 가 비어 있으면(지역 목록을 못 받음) 어디든 고를 수 있음
 // address 는 그 자리의 카카오 지번 주소. name 은 짧은 주소: '서울 종로구 홍파동 199' → '홍파동 199'
-function placeFromAddress(address, latitude, longitude, sidos) {
-  if (sidos.length && !sidos.includes(address.region_1depth_name)) return null;
-  const name = address.address_name.match(/\S+( 산)? \S+$/)[0];
-  return { name, address: address.address_name, latitude, longitude, lot: lotOf(address) };
+function placeFromAddress(address, latitude, longitude) {
+  const full = shortSido(address.address_name);
+  return { name: full.match(/\S+( 산)? \S+$/)[0], address: full, latitude, longitude, lot: lotOf(address) };
 }
 
-/* ── 지역 세 칸 (시·도 → 시·군·구 → 구). regions 는 서버 /regions 의 [{ code, sido, name }], name 은 '강남구'·'성남시 분당구' ── */
+/* ── 지역 세 칸 (시·도 → 시·군·구 → 구). regions 는 서버 /regions 의 [{ code, sido, name }], name 은 '강남구'·'성남시 분당구', 세종은 '' ── */
 // 칸에 넣을 이름들: 시·도(표 순서) / sido 를 주면 그 시·군·구(가나다순) / city 까지 주면 그 구(없는 곳이면 빈 목록)
 function regionNames(regions, sido, city) {
   if (!sido) return [...new Set(regions.map(r => r.sido))];
-  const parts = regions.filter(r => r.sido === sido).map(r => r.name.split(' '));
+  const parts = regions.filter(r => r.sido === sido && r.name).map(r => r.name.split(' '));
   const names = city ? parts.filter(x => x[0] === city && x[1]).map(x => x[1]) : parts.map(x => x[0]);
   return [...new Set(names)].sort((x, y) => x.localeCompare(y, 'ko'));
 }
@@ -345,5 +350,5 @@ function workplaceNear(homes, codes, center) {
 if (typeof module !== 'undefined') {
   module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, missingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
-    lotOf, sameLot, placeFromAddress, regionNames, regionCode, workplaceNear };
+    shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, workplaceNear };
 }

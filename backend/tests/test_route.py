@@ -1,5 +1,5 @@
 # kakao_route.py 테스트: 카카오 대중교통 경로 요청 값, 경로 고르기(가장 빠른 것 + 추천 순서 3개), 시간 나누기·요약·요금, 오류 구별
-# 카카오 요청(requests.get)은 미리 정한 응답을 돌려주는 가짜로 바꿈. 가짜 경로 모양은 12-18 사용자 PC 실측 응답을 줄인 것
+# 카카오 요청(session.get)은 미리 정한 응답을 돌려주는 가짜로 바꿈. 가짜 경로 모양은 12-18 사용자 PC 실측 응답을 줄인 것
 
 from datetime import datetime, timedelta, timezone
 
@@ -52,7 +52,7 @@ def fake(monkeypatch):
         return r
 
     monkeypatch.setattr(kr, "KAKAO_REST_API_KEY", "x")
-    monkeypatch.setattr(kr.requests, "get", get)
+    monkeypatch.setattr(kr.session, "get", get)
     return log, plan
 
 
@@ -357,7 +357,7 @@ def test_waits_5_seconds_at_most(monkeypatch):
         raise requests.Timeout()
 
     monkeypatch.setattr(kr, "KAKAO_REST_API_KEY", "x")
-    monkeypatch.setattr(kr.requests, "get", get)
+    monkeypatch.setattr(kr.session, "get", get)
     with pytest.raises(kr.KakaoRequestError):
         kr.find_walk_routes(37.5, 126.9, 37.56, 126.97)
     assert waited == [5, 5]

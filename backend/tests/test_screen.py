@@ -17,13 +17,16 @@ FAKE_MAP = (Path(__file__).parent / "fake_kakao_map.js").read_text(encoding="utf
 
 SKY = dict(building_name="하늘아파트", dong="무악동", jibun="89", exclusive_area=59.9)
 SEA = dict(building_name="바다 오피스텔", house_type="오피스텔", region_code="41135", dong="정자동", jibun="5", exclusive_area=25.2)
+SEJONG = dict(building_name="가온마을", region_code="36110", dong="보람동", jibun="718")
+JEONJU = dict(building_name="한옥마을", region_code="52111", dong="서노송동", jibun="568-1")
 DEALS = [
     deal(**SKY, deal_month=12, deposit=10000, monthly_rent=80),
     deal(**SKY, deal_month=11, deposit=9000, monthly_rent=70, contract_type="갱신"),
     deal(**SKY, deal_month=10, deposit=50000, monthly_rent=0),
     deal(**SEA, deal_month=12, deposit=1000, monthly_rent=60),
+    deal(**SEJONG, deposit=7000), deal(**JEONJU, deposit=3000),
 ]
-SPOTS = {"하늘아파트": (37.57, 126.96), "바다 오피스텔": (37.36, 127.11)}
+SPOTS = {"하늘아파트": (37.57, 126.96), "바다 오피스텔": (37.36, 127.11), "가온마을": (36.48, 127.29), "한옥마을": (35.82, 127.15)}
 WORK = dict(name="우리회사", address="서울 중구 태평로1가 31", category="회사", latitude=37.566, longitude=126.978, approx=False)
 
 
@@ -204,6 +207,61 @@ def test_pick_home_on_map(page):
     expect(page.locator("#nA")).to_have_value("무악동 89")
     page.click("#resA li >> text=하늘아파트")
     expect(page.locator("#dA")).to_have_value("10000")
+
+
+@pytest.mark.parametrize("sido, gu, dong, main, sub, shown, code, name, deposit", [
+    ("세종특별자치시", "세종시", "보람동", "718", "", "세종 보람동 718", "36110", "가온마을", "7000"),
+    ("전북특별자치도", "전주시 완산구", "서노송동", "568", "1", "전북 전주시 완산구 서노송동 568-1", "52111", "한옥마을", "3000"),
+])
+def test_pick_home_on_map_where_sido_name_is_long(page, sido, gu, dong, main, sub, shown, code, name, deposit):
+    # 카카오가 시·도 이름을 길게 주는 곳(세종·전북 등)을 눌러도 그 번지의 실거래 건물을 찾음. 세종은 주소 글자에 '세종시'가 없음
+    city = "" if gu == "세종시" else f"{gu} "
+    page.evaluate("spot => { kakao.spot = spot; }", dict(
+        address_name=f"{sido} {city}{dong} {main}{sub and '-' + sub}", region_1depth_name=sido, region_2depth_name=gu,
+        region_3depth_name=dong, mountain_yn="N", main_address_no=main, sub_address_no=sub))
+    page.click("#map", button="right")
+    expect(page.locator("#mapMenuMsg")).to_have_text(shown)
+    with page.expect_request(lambda r: "/buildings?" in r.url and f"region_code={code}" in r.url):     # 그 지역 안에서만 찾음
+        page.click("#mapMenu >> text=매물 A로")
+    page.click(f"#resA li >> text={name}")
+    expect(page.locator("#dA")).to_have_value(deposit)
+
+
+def test_sejong_has_no_city_boxes(page):
+    # 세종은 시·군·구가 없으므로 둘째·셋째 칸을 '-'로 꺼 둠. 고르면 세종의 건물만 나옴
+    page.select_option("#sdA", "세종")
+    for box in ("#ctA", "#guA"):
+        expect(page.locator(box)).to_be_disabled()
+        expect(page.locator(f"{box} option")).to_have_text(["-"])
+    page.fill("#qA", "마을")
+    expect(page.locator("#resA li")).to_have_text(["가온마을아파트 · 세종 보람동 718 · 거래 1건"])
+    page.select_option("#sdA", "경기")                    # 다른 시·도로 바꾸면 다시 켜짐
+    expect(page.locator("#ctA")).to_be_enabled()
+    expect(page.locator("#guA option")).to_have_text(["구"])
+
+
+def test_long_sido_name_fits_in_one_line(page):
+    # 한 화면 배치에서 가장 좁은 창에서도 '전남광주'와 '전남광주 전체'가 두 줄로 꺾이지 않음 (꺾이면 칸이 높아짐)
+    page.set_viewport_size({"width": 1440, "height": 790})
+    heights = []
+    for sido in ("서울", "전남광주"):
+        page.select_option("#sdA", sido)
+        heights.append(page.evaluate("document.getElementById('sdA').offsetHeight"))
+    assert heights[0] == heights[1]
+
+
+@pytest.mark.parametrize("count, hint", [(9, ""), (10, " · 시·구 이름도 넣으면 더 좁혀져요")])
+def test_hint_when_ten_places(page, monkeypatch, count, hint):
+    # 직장이나 집 주소의 후보가 10곳까지 나오면(더 있을 수 있음) 좁히는 방법을 알려 줌
+    places = [dict(WORK, name=f"중앙로 {i}", lot=None) for i in range(count)]
+    monkeypatch.setattr(api, "find_workplace", lambda query, near: places)
+    monkeypatch.setattr(api, "find_home", lambda query, region: places)
+    page.fill("#work", "중앙로 100")
+    page.click("#workBtn")
+    expect(page.locator("#workMsg")).to_have_text(f"후보 {count}개 · 클릭해서 선택{hint}")
+    page.fill("#qA", "중앙로 100")
+    page.click("#resA li.addr")
+    expect(page.locator("#sA")).to_have_text(f"주소 {count}곳 · 클릭해서 선택{hint}")
 
 
 def test_find_home_by_address(page):
