@@ -184,7 +184,7 @@
     .qrow select, .qrow input { flex: 1 1 0; width: 100%; min-width: 0; }   /* 너비는 flex 가 정함. 100% 는 좁은 화면에서 칸이 줄어들게 */
     .qrow select { padding: 7px 6px; font-size: 13px; }
     .qrow select:disabled { color: var(--mute); }
-    .qrow select[id^="sd"] { flex: 0 0 64px; }
+    .qrow select[id^="sd"] { flex: 0 0 88px; }          /* '전남광주'가 한 줄에 들어가는 너비 */
     .qrow select[id^="ht"] { flex: 0 0 106px; }
     .qrow input  { padding: 7px 8px; }
     /* 지역·집 종류 선택 목록이 항상 아래로 열리게 (최신 크롬·엣지에서만 적용, 다른 브라우저는 원래 모양) */
@@ -502,7 +502,7 @@
       </div>
 
       <p class="note">시간 비용 = 시급 × 시간 가치 × 왕복 통근 × 근무일 · 대출 이자 = 대출 × 금리 ÷ 12 · 예치 이자 손실 = (보증금 − 대출) × 예금리 ÷ 12<br>
-        거래: 국토교통부 실거래가 (갱신 계약은 시세보다 낮을 수 있음) · 통근은 대기시간·주차·정기권 할인 제외(버스가 드문 곳은 실제로 더 걸릴 수 있음) · 주소·장소 검색, 대중교통·도보 경로: 카카오맵 오픈 API · 자가용 경로: 카카오모빌리티</p>
+        거래: 국토교통부 실거래가 (갱신 계약은 시세보다 낮을 수 있음) · 통근은 대기시간·주차·정기권 할인, KTX 등 기차와 고속버스 제외(시외버스는 일부만 나오고, 버스가 드문 곳은 실제로 더 걸릴 수 있음) · 주소·장소 검색, 대중교통·도보 경로: 카카오맵 오픈 API · 자가용 경로: 카카오모빌리티</p>
     </div>
   </div>
 </main>
@@ -657,15 +657,16 @@ function fillBox(box, first, names) {
   box.disabled = names.length === 0;
 }
 
-// 앞 칸을 바꾸면 뒤 칸을 다시 채움. 구가 없는 곳(강남구, 김포시)이면 셋째 칸은 '-' 로 꺼 둠
+// 앞 칸을 바꾸면 뒤 칸을 다시 채움. 더 고를 것이 없으면 '-' 로 꺼 둠: 구가 없는 곳(강남구, 김포시)은 셋째 칸, 시·군·구가 없는 세종은 두 칸 모두
 function fillCities(p) {
-  const sido = $('sd' + p).value;
-  fillBox($('ct' + p), sido ? `${sido} 전체` : '시·군·구', sido ? regionNames(regions, sido) : []);
+  const sido = $('sd' + p).value, names = sido ? regionNames(regions, sido) : [];
+  fillBox($('ct' + p), names.length ? `${sido} 전체` : sido ? '-' : '시·군·구', names);
   fillGus(p);
 }
 function fillGus(p) {
-  const city = $('ct' + p).value, names = city ? regionNames(regions, $('sd' + p).value, city) : [];
-  fillBox($('gu' + p), names.length ? '구 전체' : city ? '-' : '구', names);
+  const sido = $('sd' + p).value, city = $('ct' + p).value, names = city ? regionNames(regions, sido, city) : [];
+  const last = city || sido && $('ct' + p).disabled;    // 여기까지 고르면 끝인 곳
+  fillBox($('gu' + p), names.length ? '구 전체' : last ? '-' : '구', names);
 }
 
 // 고른 지역 { code: 서버에 보낼 번호('41', '4113', '41135', 전체면 ''), name: '경기 성남시' }
@@ -689,7 +690,8 @@ async function loadDataInfo() {
 }
 
 const MAX_RESULTS = 50;                                 // 서버 /buildings 의 LIMIT 50 과 같은 값
-const MAX_ADDRESSES = 5;                                // 서버 /address 가 주는 최대 개수 (HOME_RESULTS) 와 같은 값
+const MAX_ADDRESSES = 10;                               // 서버 /address 가 주는 최대 개수 (HOME_RESULTS) 와 같은 값
+const NARROW_HINT = ' · 시·구 이름도 넣으면 더 좁혀져요';   // 후보가 최대 개수까지 나와서 더 있을 수 있을 때
 const placeOf = b => `${b.region} ${b.dong} ${b.jibun}`.trim();   // '서울 강남구 신사동 123' (같은 동 이름이 여러 곳에 있어서 지역까지)
 
 // 검색어를 치고 잠깐 멈추면 백엔드에 건물 목록을 요청합니다. p 는 'A' 또는 'B'
@@ -777,8 +779,7 @@ function setupSearch(p) {
       }
       if (!res.ok) { status.textContent = data.detail; return; }   // 카카오 문제(502), 하루 횟수를 다 씀(429)
       if (data.results.length === 1) { chooseAddress(data.results[0]); return; }
-      status.textContent = `주소 ${data.results.length}곳 · 클릭해서 선택`
-        + (data.results.length === MAX_ADDRESSES ? ' · 시·구 이름도 넣으면 더 좁혀져요' : '');
+      status.textContent = `주소 ${data.results.length}곳 · 클릭해서 선택` + (data.results.length >= MAX_ADDRESSES ? NARROW_HINT : '');
       data.results.forEach(r => addRow(r.name, r.address, () => chooseAddress(r)));
     } catch (err) {
       if (key !== lastQuery) return;
@@ -808,7 +809,7 @@ function setupSearch(p) {
   // 고른 자리의 번지 lot 에 실거래 건물이 있으면 목록으로 보여 줌 (누르면 보증금·월세까지 채움). 없거나 못 받으면 그대로 둠
   async function showLotBuildings(lot, b) {
     const key = lastQuery = `번지|${lot.region}|${lot.dong}|${lot.jibun}`;
-    const region = regions.find(r => `${r.sido} ${r.name}` === lot.region);
+    const region = regions.find(r => `${r.sido} ${r.name}`.trim() === lot.region);   // 세종은 r.name 이 빈칸
     const params = new URLSearchParams({ q: `${lot.dong} ${lot.jibun}` });
     if (region) params.set('region_code', region.code);   // 지역 목록을 못 받았으면 전체에서 찾음
     try {
@@ -1078,8 +1079,8 @@ function openMapMenu(lat, lng, x, y) {
     if (clicked !== spot) return;                     // 그 사이 메뉴를 닫았거나 다른 곳을 눌렀으면 버림
     if (status === Status.ERROR) { showMapMenu('주소를 가져오지 못했어요'); return; }
     if (status !== Status.OK || !found[0].address) { showMapMenu('주소가 없는 곳이에요'); return; }
-    spot.place = placeFromAddress(found[0].address, lat, lng, regionNames(regions));
-    showMapMenu(spot.place ? spot.place.address : `${regionNames(regions).join('·')}만 고를 수 있어요`);
+    spot.place = placeFromAddress(found[0].address, lat, lng);
+    showMapMenu(spot.place.address);
   });
 }
 
@@ -1087,7 +1088,7 @@ function openMapMenu(lat, lng, x, y) {
 function showMapMenu(text) {
   const menu = $('mapMenu'), box = $('map');
   $('mapMenuMsg').textContent = text;
-  $('mapMenuBtns').hidden = !clicked.place;           // 고를 수 있는 곳일 때만 단추를 보임
+  $('mapMenuBtns').hidden = !clicked.place;           // 주소를 받았을 때만 단추를 보임
   menu.hidden = false;
   menu.style.left = box.offsetLeft + Math.max(0, Math.min(clicked.x, box.offsetWidth - menu.offsetWidth)) + 'px';
   menu.style.top = box.offsetTop + Math.max(0, Math.min(clicked.y, box.offsetHeight - menu.offsetHeight)) + 'px';
@@ -1238,6 +1239,7 @@ function setWorkplace(w) {
 // 후보는 가까운 곳(고른 매물 → 고른 지역 → 지도 한가운데)부터. 서버가 1개 주면 바로 선택, 여러 개면 목록에서 고름. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
 let workplace = null;                                 // 고른 직장 { address, latitude, longitude }, 아직 없으면 null
 const WORK_HINT = $('workMsg').textContent;           // 처음 안내 글자 (직장을 지우면 다시 보여 줌)
+const MAX_WORKPLACES = 10;                            // 서버 /geocode 가 주는 주소의 최대 개수 (WORK_ADDRESSES) 와 같은 값
 
 async function findWorkplace() {
   const query = $('work').value.trim(), msg = $('workMsg'), btn = $('workBtn'), list = $('workRes');
@@ -1277,7 +1279,7 @@ async function findWorkplace() {
 // 후보 목록 (건물 검색 목록과 같은 모양). r = { name, address, category, latitude, longitude, approx }
 function showWorkplaces(results) {
   const list = $('workRes');
-  $('workMsg').textContent = `후보 ${results.length}개 · 클릭해서 선택`;
+  $('workMsg').textContent = `후보 ${results.length}개 · 클릭해서 선택` + (results.length >= MAX_WORKPLACES ? NARROW_HINT : '');
   results.forEach(r => {
     const li = document.createElement('li');
     li.tabIndex = 0;
