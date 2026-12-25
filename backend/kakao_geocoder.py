@@ -1,7 +1,7 @@
 import os
 import requests
 from dotenv import load_dotenv
-from regions import REGIONS, SIDOS, region_codes, region_name, sido_name
+from regions import REGIONS, region_codes, region_name, sido_name
 
 # .env 파일에서 환경변수 로드 (.env 위치에 맞게 설정)
 load_dotenv()
@@ -61,8 +61,8 @@ SKIP_CATEGORIES = ("AT4", "PK6")             # 관광명소, 주차장: 직장 �
 STATION = "SW8"                              # 지하철역: 출퇴근 기준으로 가장 흔해서 맨 앞에
 
 def in_capital_area(address):
-    """지역 목록 표에 있는 시·도의 주소인지 (지금은 수도권)"""
-    return address.startswith(SIDOS)
+    """수도권 주소인지. 수집은 전국이지만 직장·집 주소 찾기는 아직 수도권만"""
+    return address.startswith(("서울", "경기", "인천"))
 
 def region_center(region):
     """지역 이름('경기 성남시') → 한가운데 (위도, 경도). 못 찾으면 None. 직장 후보를 가까운 곳부터 보여 줄 때 씀"""
