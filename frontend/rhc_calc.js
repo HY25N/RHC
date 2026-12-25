@@ -57,21 +57,31 @@ function estimateCommute(km, mode) {
 }
 
 // 대중교통 경로 요금 글자: '1,550원', 범위면 '1,500~2,500원', 요금이 없으면 ''
-// r 은 서버 /route 의 경로 하나 { minutes, ride_minutes, walk_minutes, summary, fare, fare_max }
+// r 은 서버 /route 의 경로 하나 { minutes, rides: [{ name, minutes }], walk_minutes, fare, fare_max }
 function fareText(r) {
   if (r.fare == null) return '';
   const won = n => n.toLocaleString('ko-KR');
   return r.fare_max == null ? `${won(r.fare)}원` : `${won(r.fare)}~${won(r.fare_max)}원`;
 }
 
-// 경로 고르기 칸 글자: '33분 · 1호선 · 1,550원' (요금이 없으면 요금 부분은 뺌)
-function routeLabel(r) {
-  return [`${r.minutes}분`, r.summary, fareText(r)].filter(Boolean).join(' · ');
+// 내 조건을 접었을 때 보여 줄 한 줄. workplace 는 고른 직장 이름 (없으면 null)
+function conditionText(c) {
+  const pay = c.mode === 'wage' ? `시급 ${fmt(c.wage)}원` : `월급 ${fmt(c.income)}만원`;
+  return `${pay} · 하루 ${c.hours}시간 · 월 ${c.days}일 · 예금리 ${c.savingRate}% · 직장 ${c.workplace || '없음'}`;
+}
+
+// 경로 고르기 칸의 글자 두 가지. 전체: '33분 · 1,550원' (요금이 없으면 요금은 뺌), 탈것마다: '버스 33(5분) · 1호선(15분) · 도보(13분)'
+function routeTotal(r) {
+  return [`${r.minutes}분`, fareText(r)].filter(Boolean).join(' · ');
+}
+function routeLegs(r) {
+  const legs = r.walk_minutes ? [...r.rides, { name: '도보', minutes: r.walk_minutes }] : r.rides;
+  return legs.map(leg => `${leg.name}(${leg.minutes}분)`);
 }
 
 // 통근 칸 아래 근거 문구. r 은 서버 /route 의 경로 하나(distance 는 m), departure 는 자가용 출발 시각 '2026-12-22T08:00'
 function routeNote(mode, r, departure) {
-  if (mode === 'transit') return `승차 ${r.ride_minutes}분 + 도보 ${r.walk_minutes}분 (대기 제외)`;
+  if (mode === 'transit') return '대기 시간 제외';
   const km = `${fmt(r.distance / 1000)}km`;
   if (mode === 'walk') return `카카오 도보 경로 ${km}`;
   const [y, m, d, h] = departure.split(/[-T:]/).map(Number);
@@ -265,6 +275,12 @@ function buildingLabel(b) {
   return onlyJibun ? `${b.dong} ${b.jibun}`.trim() : b.building_name;
 }
 
+// 고른 거래 한 줄: '2026.12.23 · 80,000 / 200 · 1층' (보증금 / 월세, 만원), 전세면 '전세 80,000'
+function dealText(d) {
+  const money = d.monthly_rent ? `${fmt(d.deposit)} / ${fmt(d.monthly_rent)}` : `전세 ${fmt(d.deposit)}`;
+  return `${d.deal_year}.${d.deal_month}.${d.deal_day} · ${money} · ${d.floor}층`;
+}
+
 // 계약한 달이 오늘부터 몇 개월 전인지 (날짜는 안 보고 달만 셈)
 function monthsAgoText(year, month, today = new Date()) {
   const months = (today.getFullYear() - year) * 12 + today.getMonth() + 1 - month;
@@ -278,10 +294,10 @@ function hasNumber(q) {
 }
 
 // 거래 d 로 채운 뒤 고치지 않은 칸의 이름 (주소로 집을 바꾸면 이 칸만 비움: 앞 건물의 값이 새 집 값으로 남지 않게)
-// now 는 지금 입력칸의 글자 { deposit, area, rent }. d 가 null 이면(거래로 채운 적 없음) 빈 목록
+// now 는 지금 입력칸의 글자 { deposit, rent }. d 가 null 이면(거래로 채운 적 없음) 빈 목록
 function dealLeftovers(d, now) {
   if (!d) return [];
-  const filled = { deposit: d.deposit, area: areaKey(d), rent: d.monthly_rent };
+  const filled = { deposit: d.deposit, rent: d.monthly_rent };
   return Object.keys(filled).filter(k => now[k] !== '' && Number(now[k]) === filled[k]);
 }
 
@@ -348,7 +364,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, missingText, monthlyFare,
-    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
+  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, conditionText, fareText, routeTotal, routeLegs, routeNote, walkGaps, missingText, monthlyFare,
+    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, dealText, monthsAgoText, hasNumber, dealLeftovers,
     shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, workplaceNear };
 }

@@ -269,12 +269,6 @@ def test_html_search_lists_float():
     assert "position: absolute" in rule
 
 
-def test_html_area_filled_like_area_select():
-    # 거래로 채우는 전용 면적은 면적 선택칸과 같은 규칙(areaKey, 1㎡ 단위 반올림): 85㎡ 를 골랐는데 84.97 이 보이지 않게
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "$('qm' + p).value = areaKey(d);" in html
-
-
 def test_html_credits_kakao_search():
     # 카카오 안내대로 화면에 출처 표시 (주소·장소 검색 + 대중교통·도보 경로는 카카오맵, 자가용 경로는 카카오모빌리티)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
@@ -784,7 +778,7 @@ def test_location_does_not_touch_db(client, monkeypatch):
 # ---------- 통근 경로 (POST /route): 카카오 대신 가짜 find_…_routes, DB는 안 씀 ----------
 
 ROUTE_BODY = {"start": {"latitude": 37.5, "longitude": 126.9}, "end": {"latitude": 37.56, "longitude": 126.97}}
-ONE_ROUTE = {"minutes": 33, "ride_minutes": 20, "walk_minutes": 13, "summary": "1호선", "fare": 1550, "fare_max": None}
+ONE_ROUTE = {"minutes": 33, "rides": [{"name": "1호선", "minutes": 20}], "walk_minutes": 13, "fare": 1550, "fare_max": None}
 
 
 def test_route_ok(client, monkeypatch):

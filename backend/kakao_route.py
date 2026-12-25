@@ -114,16 +114,21 @@ def transit_lines(route):
 def summarize(route):
     """
     경로 하나 → 화면에 보낼 값
-    minutes = 전체 시간(카카오 totalTime: 승차 + 도보, 대기시간 제외), ride_minutes = 걷기를 뺀 구간 시간 합, walk_minutes = 나머지
+    minutes = 전체 시간(카카오 totalTime: 승차 + 도보, 대기시간 제외), rides = 타는 구간마다 { name, minutes }, walk_minutes = 나머지
     fare = 요금 value, 없으면 min(최소 요금), 둘 다 없으면 None. fare_max = max 가 있고 fare 와 다를 때만
     distance = 전체 거리(m), toll = 통행료(자가용만 씀), lines = 지도에 그릴 선
     """
     props = route.get("properties", {})
-    rides = [s.get("properties", {}) for s in route.get("steps") or []]
-    rides = [p for p in rides if p.get("type") != "WALKING"]
-
     minutes = to_minutes(props.get("totalTime", 0))
-    ride_minutes = to_minutes(sum(p.get("time", 0) for p in rides))
+
+    rides, seconds, ride_minutes = [], 0, 0          # 앞에서부터 더해 가며 반올림: 구간의 분을 더하면 늘 전체와 맞음 (하나씩 반올림하면 1~2분 어긋남)
+    for step in route.get("steps") or []:
+        p = step.get("properties", {})
+        if p.get("type") == "WALKING":
+            continue
+        seconds += p.get("time", 0)
+        rides.append({"name": ride_name(p), "minutes": to_minutes(seconds) - ride_minutes})
+        ride_minutes = to_minutes(seconds)
 
     fare_info = props.get("fare") or {}
     fare = fare_info.get("value", fare_info.get("min"))
@@ -133,9 +138,8 @@ def summarize(route):
 
     return {
         "minutes": minutes,
-        "ride_minutes": ride_minutes,
+        "rides": rides,
         "walk_minutes": max(0, minutes - ride_minutes),
-        "summary": " → ".join(ride_name(p) for p in rides) or "걷기",
         "fare": fare,
         "fare_max": fare_max,
         "distance": props.get("totalDistance"),
@@ -150,7 +154,7 @@ def find_transit_routes(start_lat, start_lng, end_lat, end_lng):
     return [summarize(r) for r in pick_routes(routes)]
 
 
-def one_route(summary, seconds, distance, parts, walk, toll=None):
+def one_route(seconds, distance, parts, walk, toll=None):
     """도보·자가용 경로 1개를 대중교통(summarize)과 같은 모양으로. parts = 구간별 좌표 목록 → 선 하나로 이음 (구간이 만나는 점은 한 번만)"""
     points = []
     for part in parts:
@@ -160,9 +164,8 @@ def one_route(summary, seconds, distance, parts, walk, toll=None):
     minutes = to_minutes(seconds)
     return {
         "minutes": minutes,
-        "ride_minutes": 0 if walk else minutes,
+        "rides": [],
         "walk_minutes": minutes if walk else 0,
-        "summary": summary,
         "fare": None,
         "fare_max": None,
         "distance": distance,
@@ -179,7 +182,7 @@ def find_walk_routes(start_lat, start_lng, end_lat, end_lng):
         return []
     props = route.get("properties", {})
     parts = [(s.get("path") or {}).get("points") or [] for leg in route.get("legs") or [] for s in leg.get("steps") or []]
-    return [one_route("도보", props.get("totalTime", 0), props.get("totalDistance"), parts, walk=True)]
+    return [one_route(props.get("totalTime", 0), props.get("totalDistance"), parts, walk=True)]
 
 
 def next_workday_8am(now):
@@ -206,5 +209,5 @@ def find_car_routes(start_lat, start_lng, end_lat, end_lng, departure):
         for road in section.get("roads") or []:
             v = road.get("vertexes") or []           # [경도, 위도, 경도, 위도, …] 한 줄 → 두 개씩 묶음
             parts.append(list(zip(v[0::2], v[1::2])))
-    return [one_route("자가용", summary.get("duration", 0), summary.get("distance"), parts, walk=False,
+    return [one_route(summary.get("duration", 0), summary.get("distance"), parts, walk=False,
                       toll=(summary.get("fare") or {}).get("toll"))]

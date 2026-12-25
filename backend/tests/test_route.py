@@ -1,4 +1,4 @@
-# kakao_route.py 테스트: 카카오 대중교통 경로 요청 값, 경로 고르기(가장 빠른 것 + 추천 순서 3개), 시간 나누기·요약·요금, 오류 구별
+# kakao_route.py 테스트: 카카오 대중교통 경로 요청 값, 경로 고르기(가장 빠른 것 + 추천 순서 3개), 탈것마다 걸리는 시간·요금, 오류 구별
 # 카카오 요청(session.get)은 미리 정한 응답을 돌려주는 가짜로 바꿈. 가짜 경로 모양은 12-18 사용자 PC 실측 응답을 줄인 것
 
 from datetime import datetime, timedelta, timezone
@@ -99,37 +99,41 @@ def test_pick_tie_keeps_order():
     assert kr.pick_routes([a, b]) == [a, b]                             # 시간이 같으면 추천 순서가 앞선 것이 먼저
 
 
-# ---------- 시간 나누기 · 요약 · 요금 ----------
+# ---------- 탈것마다 걸리는 시간 · 요금 ----------
+
+def rides(summary):
+    """타는 구간을 짧게: [('버스 171', 6), …]"""
+    return [(r["name"], r["minutes"]) for r in summary["rides"]]
+
 
 GANGNAM = route(2411, [step("BUS", 346, "171"), step("WALKING", 262), step("SUBWAY", 1110, "3호선"),
                        step("WALKING", 128), step("SUBWAY", 309, "신분당선")], fare={"value": 2350})
 
 
 def test_summarize_subway_bus_walk():
-    # 경희궁자이 → 강남역 실측 2번 경로: 승차 = 걷기를 뺀 346 + 1110 + 309 = 1765초 → 29분
-    assert kr.summarize(GANGNAM) == {"minutes": 40, "ride_minutes": 29, "walk_minutes": 11,
-                                     "summary": "버스 171 → 3호선 → 신분당선", "fare": 2350, "fare_max": None,
-                                     "distance": 1000, "toll": None, "lines": []}
+    # 경희궁자이 → 강남역 실측 2번 경로: 346 + 1110 + 309 = 1765초 → 29분. 하나씩 반올림하면 6 + 19 + 5 = 30분이 되어 전체(40분)와 어긋남
+    assert kr.summarize(GANGNAM) == {"minutes": 40, "walk_minutes": 11, "fare": 2350, "fare_max": None, "distance": 1000, "toll": None, "lines": [],
+                                     "rides": [{"name": "버스 171", "minutes": 6}, {"name": "3호선", "minutes": 18}, {"name": "신분당선", "minutes": 5}]}
 
 
 def test_minutes_round_half_up():
     s = kr.summarize(route(150, [step("SUBWAY", 90, "1호선")]))     # 2.5분 → 3분, 1.5분 → 2분 (파이썬 round 는 2.5 → 2)
-    assert (s["minutes"], s["ride_minutes"], s["walk_minutes"]) == (3, 2, 1)
+    assert (s["minutes"], rides(s), s["walk_minutes"]) == (3, [("1호선", 2)], 1)
 
 
 def test_walk_minutes_never_negative():
     s = kr.summarize(route(100, [step("SUBWAY", 100, "1호선")]))
-    assert (s["minutes"], s["ride_minutes"], s["walk_minutes"]) == (2, 2, 0)
+    assert (s["minutes"], rides(s), s["walk_minutes"]) == (2, [("1호선", 2)], 0)
 
 
 def test_walk_only_route():
     s = kr.summarize(route(300, [step("WALKING", 300)], fare={}))
-    assert (s["summary"], s["ride_minutes"], s["walk_minutes"], s["fare"]) == ("걷기", 0, 5, None)
+    assert (rides(s), s["walk_minutes"], s["fare"]) == ([], 5, None)
 
 
-def test_summary_without_vehicle_name():
-    s = kr.summarize(route(600, [step("BUS", 300), step("SUBWAY", 200)]))
-    assert s["summary"] == "버스 → 지하철"
+def test_ride_without_vehicle_name():
+    s = kr.summarize(route(600, [step("BUS", 300), step("SUBWAY", 240)]))
+    assert rides(s) == [("버스", 5), ("지하철", 4)]
 
 
 def test_fare_value():
@@ -173,7 +177,7 @@ def test_lines_skip_steps_without_enough_points():
     r = route(600, [step("BUS", 100, "1"), step("BUS", 100, "2", points=[]), step("BUS", 100, "3", points=[[126.9, 37.5]]),
                     {"properties": {"type": "BUS", "time": 60}, "path": None}])
     s = kr.summarize(r)
-    assert s["lines"] == [] and s["ride_minutes"] == 6
+    assert s["lines"] == [] and sum(minutes for _, minutes in rides(s)) == 6
 
 
 def test_find_transit_routes_end_to_end(fake):
@@ -181,7 +185,7 @@ def test_find_transit_routes_end_to_end(fake):
     plan += [ok(route(3265, [step("BUS", 2284, "470")], fare={"value": 1500}), GANGNAM)]
     found = kr.find_transit_routes(37.569, 126.966, 37.498, 127.028)
     assert [r["minutes"] for r in found] == [40, 54]
-    assert [r["summary"] for r in found] == ["버스 171 → 3호선 → 신분당선", "버스 470"]
+    assert [rides(r)[0] for r in found] == [("버스 171", 6), ("버스 470", 38)]
 
 
 # ---------- 도보 ----------
@@ -200,7 +204,7 @@ def test_walk_request_and_result(fake):
     url, _, params = log[0]
     assert url == "https://dapi.kakao.com/v2/routing/walk"
     assert params == {"start_x": 126.966, "start_y": 37.569, "end_x": 126.977, "end_y": 37.566}
-    assert found == [{"minutes": 27, "ride_minutes": 0, "walk_minutes": 27, "summary": "도보", "fare": None, "fare_max": None,
+    assert found == [{"minutes": 27, "rides": [], "walk_minutes": 27, "fare": None, "fare_max": None,
                       "distance": 1800, "toll": None,          # 1590초 = 26.5분 → 27분. 구간이 만나는 점은 한 번만
                       "lines": [{"walk": True, "points": [[37.569, 126.966], [37.57, 126.967], [37.566, 126.977]]}]}]
 
@@ -258,7 +262,7 @@ def test_car_request_and_result(fake):
     assert url == "https://apis-navi.kakaomobility.com/v1/future/directions"
     assert headers == {"Authorization": "KakaoAK x"}
     assert params == {"origin": "126.966,37.569", "destination": "127.028,37.498", "departure_time": "202612220800"}   # 경도,위도 순서
-    assert found == [{"minutes": 31, "ride_minutes": 31, "walk_minutes": 0, "summary": "자가용", "fare": None, "fare_max": None,
+    assert found == [{"minutes": 31, "rides": [], "walk_minutes": 0, "fare": None, "fare_max": None,
                       "distance": 12345, "toll": 1500,         # 택시 요금은 쓰지 않음
                       "lines": [{"walk": False, "points": [[37.569, 126.966], [37.57, 126.967], [37.56, 126.98], [37.498, 127.028]]}]}]
 

@@ -81,7 +81,7 @@
 
     /* ── 2-3 레이아웃: 데스크탑 한 화면 ─────────────────
        위 = 제목 줄, 아래 = 왼쪽(.side: 지도 · 판정 · 결과 카드) | 오른쪽(.inputs-col: 내 조건 · 매물 A·B, 이 칸만 스크롤) */
-    section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+    section, .cond { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
     .top { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
     .top .title { display: flex; align-items: center; gap: 18px; min-width: 0; }
     .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(760px, 43vw, 820px); gap: 16px; }   /* 오른쪽은 화면 폭에 따라 760~820px */
@@ -94,10 +94,17 @@
                display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }   /* 1줄 = 판정, 2줄 = 손익분기 · 면적 경고 */
     .inputs-col { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 6px; }
     .cond { padding: 14px 18px; }
-    .cond h2 { margin-bottom: 4px; }
+    .condhead { display: flex; align-items: center; gap: 12px; cursor: pointer; }   /* 누르면 접히고 펼쳐지는 제목 줄. 펼치면 제목 옆에 월급/시급 고르기, 접으면 넣은 값 한 줄 */
+    .condhead::after { content: '▲'; margin-left: auto; color: var(--mute); font-size: 12px; }
+    .cond:not([open]) .condhead::after { content: '▼'; }
+    .condhead::-webkit-details-marker { display: none; }                          /* 사파리의 기본 세모는 지움 */
+    .cond:not([open]) #mode, .cond[open] #condText { display: none; }
+    .condhead h2 { margin: 0; white-space: nowrap; }
+    #condText { color: var(--mute); font-size: 13px; word-break: keep-all; }
     .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }          /* 내 조건 2칸 */
     .inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }   /* 매물 A | B */
-    .inputs h2 { display: flex; align-items: center; gap: 8px; }
+    .inputs section { padding-top: 12px; }              /* 거래 고르기까지 한 화면에 들어오게 위쪽 여백을 줄임 */
+    .inputs h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
     .inputs h2::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c1); }   /* 지도 이름표 색 */
     .inputs section + section h2::before { background: var(--c4); }
     /* 매물 A·B 의 같은 칸을 늘 같은 높이에: 한쪽만 거래 목록이나 경로 칸이 생겨도 두 매물이 줄을 맞춰 같이 내려감
@@ -107,7 +114,7 @@
         .inputs { gap: 0 14px; align-items: stretch; }
         .inputs section { grid-row: 1 / span 30; display: grid; grid-template: subgrid / minmax(0, 1fr); align-content: start; }
         .inputs section > * { grid-row: var(--row); grid-column: 1; }
-        .inputs section > label { margin: 4px 0; }
+        .inputs section > label, .inputs section > .trio { margin: 4px 0; }
         .inputs section > .status { margin: 4px 0; }
         .inputs section > .est, .inputs section > .hint { margin: 0 0 4px; }
         .inputs section > .deals { margin: -4px 0 4px; }
@@ -136,17 +143,20 @@
     }
     input, select {
       width: 120px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px;
-      background: var(--bg); color: var(--ink); font: inherit; text-align: right;
+      background: var(--bg); color: var(--ink); font: inherit; text-align: center;
     }
-    input:focus-visible, select:focus-visible { outline: 2px solid var(--c1); outline-offset: 1px; }
-    select       { text-align: center; }                    /* 선택 글자 가운데 정렬 */
-    input.name   { width: 150px; text-align: center; }
-    select#mode  { width: 190px; text-align: center; text-align-last:center;}
-    select#mode option {text-align:center;}
+    input[type="number"] { padding-left: 24px; }         /* 오른쪽의 위아래 화살표 자리만큼 왼쪽도 비워서 숫자가 한가운데에 오게 */
+    input:focus-visible, select:focus-visible, .pick:focus-visible { outline: 2px solid var(--c1); outline-offset: 1px; }
+    select#mode  { width: 140px; padding: 4px 8px; font-size: 13px; }
     select#tv    { width: 190px; }                       /* 시간 가치 단계 이름이 길어서 넓게 */
     input.readonly { background: transparent; border-style: dashed; }
+    .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }   /* 세 칸을 한 줄에. 너비가 같아서 위아래 줄이 맞음 */
+    .trio label { flex-direction: column; align-items: stretch; gap: 3px; margin: 0; font-size: 13px; text-align: center; white-space: nowrap; }   /* 이름은 칸 위에 */
+    .trio .wide { grid-column: span 2; }                /* 두 칸 너비 (매물 이름) */
+    .trio input, .trio select { width: 100%; height: 37px; }
     .hint { color: var(--mute); font-size: 13px; margin: -4px 0 8px; text-align: right; }   /* 입력칸 아래 작은 안내 글씨 */
     .hint:empty { display: none; }
+    .inputs .hint, .inputs .est, .inputs .status { text-align: center; word-break: keep-all; }   /* 매물 칸의 안내 글씨는 가운데 */
 
     /* ── 2-5 판정 · 결과 카드 · 표 ───────────────────── */
     #verdict   { flex-basis: 100%; font-size: 16px; line-height: 1.45; font-weight: 700; margin: 0; }
@@ -179,7 +189,7 @@
 
     /* ── 2-6 건물 검색 ────────────────────────────────── */
     input.search { width: 150px; text-align: left; }
-    label.q { display: block; }                         /* '건물 검색' 글자 아래에 두 줄 */
+    label.q { display: block; }                         /* 지역 세 칸, 그 아래에 집 종류와 검색어 */
     .qrow { display: flex; gap: 6px; margin-top: 5px; }   /* 윗줄: 지역 세 칸(시·도, 시·군·구, 구), 아랫줄: 집 종류 + 검색어 입력칸 */
     .qrow select, .qrow input { flex: 1 1 0; width: 100%; min-width: 0; }   /* 너비는 flex 가 정함. 100% 는 좁은 화면에서 칸이 줄어들게 */
     .qrow select { padding: 7px 6px; font-size: 13px; }
@@ -189,6 +199,10 @@
     .qrow input  { padding: 7px 8px; }
     /* 지역·집 종류 선택 목록이 항상 아래로 열리게 (최신 크롬·엣지에서만 적용, 다른 브라우저는 원래 모양) */
     select.gu, select.gu::picker(select) { appearance: base-select; }
+    @supports (appearance: base-select) {               /* 글자는 가운데, 화살표는 오른쪽 끝에 (화살표 자리는 비워 둠) */
+      select.gu { position: relative; justify-content: center; padding-right: 18px; }
+      select.gu::picker-icon { position: absolute; right: 6px; }
+    }
     select.gu::picker(select) {
       position-try-fallbacks: none;                     /* 아래 공간이 모자라도 위로 뒤집지 않음 */
       max-height: min(240px, 100%);                     /* 최대 약 10줄, 화면 아래가 좁으면 남은 만큼만 (안에서 스크롤) */
@@ -212,16 +226,22 @@
     #workMsg { margin: 0; text-align: right; }          /* 직장 주소 칸 아래 한 줄 */
     
     /* ── 2-7 거래 목록 ────────────────────────────────── */
-    .deals { margin: 0 0 8px; }
-    .dealbox { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; margin-top: 4px; }
+    .deals { position: relative; margin: 0 0 8px; }
+    .pick { flex: 1; min-width: 0; position: relative; padding: 8px 24px; border: 1px solid var(--line); border-radius: 6px;
+            background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }   /* 고른 거래 한 줄 */
+    .pick::after { content: '▼'; font-size: 10px; line-height: 2.1; position: absolute; right: 10px; }
+    .dealbox { position: absolute; top: 100%; left: -8px; right: -8px; z-index: 20;    /* 고른 거래 줄 바로 아래에 떠서 펼쳐짐 (직장 목록처럼 아래 칸을 밀어내지 않음) */
+               max-height: 460px; overflow-y: auto; padding: 0 8px 4px; scroll-margin-bottom: 8px;
+               border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: 0 8px 20px rgba(20, 33, 43, .14); }
     .dealbox table { font-size: 13px; }
     .dealbox th, .dealbox td { padding: 5px 6px; }
     .dealbox thead th { position: sticky; top: 0; background: var(--panel); }
     .dealbox tbody tr { cursor: pointer; }
     .dealbox tbody tr:hover { background: var(--bg); }
     .dealbox tbody tr.on { background: var(--bg); font-weight: 700; }
-    .kindrow { display: flex; justify-content: space-between; align-items: center;   /* '계약 구분' 줄 (label 과 같은 모양) */
-               gap: 10px; margin: 8px 0; color: var(--mute); font-size: 14px; }
+    .kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 8px 0; }   /* 계약 유형 · 계약 구분을 한 줄에 */
+    .kindrow { display: flex; justify-content: space-between; align-items: center;   /* '계약 구분' 이름과 단추 (label 과 같은 모양) */
+               gap: 10px; color: var(--mute); font-size: 14px; white-space: nowrap; }
     .kindrow[hidden] { display: none; }
     .kind { width: 120px; padding: 7px 9px; border: 1px solid var(--c1); border-radius: 6px; background: var(--bg);
             color: var(--c1); font: inherit; font-weight: 700; cursor: pointer; }   /* 신규/갱신 바꾸기 버튼 */
@@ -258,13 +278,20 @@
     .pin.W { background: #1f7a5a; }  .pin.W::after { border-top-color: #1f7a5a; }   /* 직장 이름표: 초록 (다크 모드에서도 흰 글자가 보이게 고정색) */
 
     /* ── 2-10 통근 시간 ───────────────────────────────── */
-    .est { color: var(--mute); font-size: 13px; margin: -4px 0 8px; text-align: right; }   /* 편도 통근 칸 아래 근거 문구 */
-    .est:empty { display: none; }
-    label.cm { white-space: nowrap; }                   /* '편도 통근 (분)' 글자가 줄바꿈되지 않게 */
-    .cmrow { display: flex; gap: 6px; min-width: 0; }   /* 자동/직접 선택칸과 분 입력칸을 한 줄에 */
-    .cmrow select { width: 105px; min-width: 0; }
-    .cmrow input { width: 80px; min-width: 0; }
-    label.rt select { flex: 1; width: auto; min-width: 0; text-align: left; text-align-last: left; }   /* 경로 이름이 길어서 남은 너비를 다 씀 */
+    .est { color: var(--mute); font-size: 13px; margin: -4px 0 8px; }   /* 통근 칸 아래 근거 문구: 교통비 · 시간 */
+    .est:not(:has(span:not(:empty))) { display: none; }
+    .est span:not(:empty) + span:not(:empty)::before { content: ' · '; }
+    label.rt select { flex: 1; width: auto; min-width: 0; padding: 6px 8px; font-size: 13px; line-height: 1.45; text-align-last: center; word-break: keep-all; }   /* 경로 이름이 길어서 남은 너비를 다 씀 */
+    /* 경로 칸: 접혔을 때는 탈것마다 걸리는 시간(길면 여러 줄), 펼치면 줄마다 전체 시간과 요금을 먼저 (최신 크롬·엣지에서만 적용, 다른 브라우저는 한 줄로 이어서) */
+    label.rt select, label.rt select::picker(select) { appearance: base-select; }
+    label.rt select::picker(select) { max-width: anchor-size(width); border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+    label.rt selectedcontent { flex: 1; }               /* 접힌 칸의 글자가 남은 너비를 다 쓰게 (가운데 정렬) */
+    label.rt option { display: block; padding: 6px 10px; line-height: 1.5; white-space: normal; }
+    label.rt option:hover, label.rt option:checked { background: var(--bg); }
+    label.rt option::checkmark { display: none; }
+    label.rt option b { display: block; }
+    label.rt span { white-space: nowrap; }              /* 탈것 이름과 시간이 두 줄로 갈라지지 않게 */
+    label.rt option i, label.rt selectedcontent b { display: none; }
   </style>
 </head>
 
@@ -322,26 +349,28 @@
     <div class="inputs-col">
 
       <!-- 3-2 내 조건 -->
-      <section class="cond">
-        <h2>내 조건</h2>
+      <details class="cond" id="cond" open>
+        <summary class="condhead">
+          <h2>내 조건</h2>
+          <select id="mode" aria-label="소득 입력 방식">
+            <option value="income">월급으로 계산</option>
+            <option value="wage">시급으로 계산</option>
+          </select>
+          <span id="condText"></span>
+        </summary>
         <div class="cols">
           <div>
-            <label>소득 입력 방식
-              <select id="mode">
-                <option value="income">월급으로 계산</option>
-                <option value="wage">시급으로 계산</option>
-              </select>
-            </label>
-            <label id="rowInc">월 소득 (만원)<input id="inc" type="number" value="330" min="0"></label>
-            <label id="rowWage" hidden>시급 (원)<input id="wage" type="number" value="12000" min="0" step="100"></label>
-            <p class="hint">세후 실수령액</p>
+            <div class="trio">
+              <label id="rowInc">세후 월급 (만원)<input id="inc" type="number" value="330" min="0"></label>
+              <label id="rowWage" hidden>세후 시급 (원)<input id="wage" type="number" value="12000" min="0" step="100"></label>
+              <label>하루 근무 (시간)<input id="hrs" type="number" value="8" min="1" step="0.5"></label>
+              <label>월 근무일 (일)<input id="days" type="number" value="22" min="1"></label>
+            </div>
             <label id="rowCalc" hidden>월 소득 (만원, 자동 계산)<input id="incCalc" class="readonly" readonly tabindex="-1"></label>
-            <label id="rowHrs">하루 근무 시간 (시간)<input id="hrs" type="number" value="8" min="1" step="0.5"></label>
-            <label>월 근무일 (일)<input id="days" type="number" value="22" min="1"></label>
-          </div>
-          <div>
             <label>통근 시간 가치<select id="tv"></select></label>
             <p class="hint" id="hv"></p>
+          </div>
+          <div>
             <label>예금리 (연 %)<input id="sv" type="number" step="0.05" min="0"></label>
             <p class="hint" id="svNote"></p>
             <label class="addr">직장 주소
@@ -354,16 +383,16 @@
             <ul class="results" id="workRes" hidden></ul>
           </div>
         </div>
-      </section>
+      </details>
 
       <div class="inputs">
         <!-- 3-3 매물 A / B
              입력칸 id 규칙: 접두어 + A 또는 B
-             n 이름 · qm 전용면적(㎡) · d 보증금 · l 대출비율 · a 대출금액 · y 대출금리
+             n 이름 · d 보증금 · l 대출비율 · a 대출금액 · y 대출금리
              r 월세 · m 관리비 · u 공과금 · t 편도통근(분) · f 월교통비 -->
         <section>
           <h2>매물 A</h2>
-          <label class="q" for="qA">건물 검색
+          <label class="q" for="qA">
             <span class="qrow">
               <select class="search gu" id="sdA" aria-label="시·도 선택"><option value="">전체</option></select>
               <select class="search gu" id="ctA" aria-label="시·군·구 선택" disabled><option value="">시·군·구</option></select>
@@ -376,63 +405,62 @@
                 <option value="오피스텔">오피스텔</option>
                 <option value="연립다세대">연립다세대</option>
               </select>
-              <input class="search" id="qA" type="search" maxlength="100" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
+              <input class="search" id="qA" type="search" aria-label="건물 검색" maxlength="100" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
             </span>
           </label>
           <p class="status" id="sA"></p>
           <ul class="results" id="resA" hidden></ul>
           <div class="deals" id="dealsA" hidden>
-            <div class="kindrow">계약 유형<button class="kind" id="typeA" type="button">월세 ⇄</button></div>
-            <div class="kindrow" id="kindRowA" hidden>계약 구분<button class="kind" id="kindA" type="button">신규 ⇄</button></div>
+            <div class="kinds">
+              <div class="kindrow">계약 유형<button class="kind" id="typeA" type="button">월세 ⇄</button></div>
+              <div class="kindrow" id="kindRowA" hidden>계약 구분<button class="kind" id="kindA" type="button">신규 ⇄</button></div>
+            </div>
             <label>면적 (전용)<select id="areaA"></select></label>
-            <label>정렬<select id="sortA">
-              <option value="recent">최근 계약순</option>
-              <option value="depDesc">보증금 높은순</option>
-              <option value="depAsc">보증금 낮은순</option>
-              <option value="rentDesc">월세 높은순</option>
-              <option value="rentAsc">월세 낮은순</option>
-            </select></label>
-            <div class="dealbox">
+            <label>거래<button class="pick" id="pickA" type="button"></button></label>
+            <div class="dealbox" id="dealBoxA" hidden>
+              <label>정렬<select id="sortA">
+                <option value="recent">최근 계약순</option>
+                <option value="depDesc">보증금 높은순</option>
+                <option value="depAsc">보증금 낮은순</option>
+                <option value="rentDesc">월세 높은순</option>
+                <option value="rentAsc">월세 낮은순</option>
+              </select></label>
               <table>
                 <thead><tr><th>계약일</th><th>유형</th><th>보증금</th><th>월세</th><th>층</th></tr></thead>
                 <tbody id="dealRowsA"></tbody>
               </table>
             </div>
           </div>
-          <label>이름<input class="name" id="nA" placeholder="예: 역세권 오피스텔"></label>
-          <label>전용 면적 (㎡)<input id="qmA" type="number" min="0" step="0.01" placeholder="모르면 비움"></label>
-          <label>보증금 (만원)<input id="dA" type="number" placeholder="예: 5000"></label>
-          <label>보증금 대출 비율 (%)<input id="lA" type="number" value="50" min="0" max="100"></label>
-          <label>대출 금액 (만원)<input id="aA" type="number" min="0" placeholder="자동 계산"></label>
-          <label>대출 금리 (%)<input id="yA" type="number" value="3.5" step="0.1" min="0"></label>
+          <div class="trio">
+            <label class="wide">이름<input id="nA" placeholder="예: 역세권 오피스텔"></label>
+            <label>보증금 (만원)<input id="dA" type="number" placeholder="예: 5000"></label>
+          </div>
+          <div class="trio">
+            <label>대출 비율 (%)<input id="lA" type="number" value="50" min="0" max="100"></label>
+            <label>대출 금액 (만원)<input id="aA" type="number" min="0" placeholder="자동 계산"></label>
+            <label>대출 금리 (%)<input id="yA" type="number" value="3.5" step="0.1" min="0"></label>
+          </div>
           <p class="hint" id="dcA"></p>
-          <label>월세 (만원)<input id="rA" type="number" placeholder="예: 80"></label>
-          <label>관리비 (만원)<input id="mA" type="number" placeholder="예: 10"></label>
-          <label>공과금 (만원)<input id="uA" type="number" step="0.5" placeholder="예: 12"></label>
-          <label>통근 수단<select id="cmA">
-            <option value="transit">대중교통</option>
-            <option value="car">자가용</option>
-            <option value="walk">도보</option>
-          </select></label>
-          <label class="cm" for="tA">편도 통근 (분)
-            <span class="cmrow">
-              <select id="tmA"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
-              <input id="tA" type="number" placeholder="예: 30">
-            </span>
-          </label>
-          <label class="rt" id="rtRowA" hidden>경로<select id="rtA"></select></label>
-          <p class="est" id="estA"></p>
-          <label class="cm" for="fA">월 교통비 (만원)
-            <span class="cmrow">
-              <select id="fmA"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
-              <input id="fA" type="number" step="0.1" placeholder="예: 6.5">
-            </span>
-          </label>
-          <p class="est" id="feA"></p>
+          <div class="trio">
+            <label>월세 (만원)<input id="rA" type="number" placeholder="예: 80"></label>
+            <label>관리비 (만원)<input id="mA" type="number" placeholder="예: 10"></label>
+            <label>공과금 (만원)<input id="uA" type="number" step="0.5" placeholder="예: 12"></label>
+          </div>
+          <div class="trio">
+            <label>통근 수단<select id="cmA">
+              <option value="transit">대중교통</option>
+              <option value="car">자가용</option>
+              <option value="walk">도보</option>
+            </select></label>
+            <label>편도 통근 (분)<input id="tA" type="number" placeholder="예: 30"></label>
+            <label>월 교통비 (만원)<input id="fA" type="number" step="0.1" placeholder="예: 6.5"></label>
+          </div>
+          <label class="rt" id="rtRowA" hidden>경로<select id="rtA"><button><selectedcontent></selectedcontent></button></select></label>
+          <p class="est"><span id="feA"></span><span id="estA"></span></p>
         </section>
         <section>
           <h2>매물 B</h2>
-          <label class="q" for="qB">건물 검색
+          <label class="q" for="qB">
             <span class="qrow">
               <select class="search gu" id="sdB" aria-label="시·도 선택"><option value="">전체</option></select>
               <select class="search gu" id="ctB" aria-label="시·군·구 선택" disabled><option value="">시·군·구</option></select>
@@ -445,59 +473,58 @@
                 <option value="오피스텔">오피스텔</option>
                 <option value="연립다세대">연립다세대</option>
               </select>
-              <input class="search" id="qB" type="search" maxlength="100" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
+              <input class="search" id="qB" type="search" aria-label="건물 검색" maxlength="100" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
             </span>
           </label>
           <p class="status" id="sB"></p>
           <ul class="results" id="resB" hidden></ul>
           <div class="deals" id="dealsB" hidden>
-            <div class="kindrow">계약 유형<button class="kind" id="typeB" type="button">월세 ⇄</button></div>
-            <div class="kindrow" id="kindRowB" hidden>계약 구분<button class="kind" id="kindB" type="button">신규 ⇄</button></div>
+            <div class="kinds">
+              <div class="kindrow">계약 유형<button class="kind" id="typeB" type="button">월세 ⇄</button></div>
+              <div class="kindrow" id="kindRowB" hidden>계약 구분<button class="kind" id="kindB" type="button">신규 ⇄</button></div>
+            </div>
             <label>면적 (전용)<select id="areaB"></select></label>
-            <label>정렬<select id="sortB">
-              <option value="recent">최근 계약순</option>
-              <option value="depDesc">보증금 높은순</option>
-              <option value="depAsc">보증금 낮은순</option>
-              <option value="rentDesc">월세 높은순</option>
-              <option value="rentAsc">월세 낮은순</option>
-            </select></label>
-            <div class="dealbox">
+            <label>거래<button class="pick" id="pickB" type="button"></button></label>
+            <div class="dealbox" id="dealBoxB" hidden>
+              <label>정렬<select id="sortB">
+                <option value="recent">최근 계약순</option>
+                <option value="depDesc">보증금 높은순</option>
+                <option value="depAsc">보증금 낮은순</option>
+                <option value="rentDesc">월세 높은순</option>
+                <option value="rentAsc">월세 낮은순</option>
+              </select></label>
               <table>
                 <thead><tr><th>계약일</th><th>유형</th><th>보증금</th><th>월세</th><th>층</th></tr></thead>
                 <tbody id="dealRowsB"></tbody>
               </table>
             </div>
           </div>
-          <label>이름<input class="name" id="nB" placeholder="예: 역세권 오피스텔"></label>
-          <label>전용 면적 (㎡)<input id="qmB" type="number" min="0" step="0.01" placeholder="모르면 비움"></label>
-          <label>보증금 (만원)<input id="dB" type="number" placeholder="예: 5000"></label>
-          <label>보증금 대출 비율 (%)<input id="lB" type="number" value="50" min="0" max="100"></label>
-          <label>대출 금액 (만원)<input id="aB" type="number" min="0" placeholder="자동 계산"></label>
-          <label>대출 금리 (%)<input id="yB" type="number" value="3.5" step="0.1" min="0"></label>
+          <div class="trio">
+            <label class="wide">이름<input id="nB" placeholder="예: 역세권 오피스텔"></label>
+            <label>보증금 (만원)<input id="dB" type="number" placeholder="예: 5000"></label>
+          </div>
+          <div class="trio">
+            <label>대출 비율 (%)<input id="lB" type="number" value="50" min="0" max="100"></label>
+            <label>대출 금액 (만원)<input id="aB" type="number" min="0" placeholder="자동 계산"></label>
+            <label>대출 금리 (%)<input id="yB" type="number" value="3.5" step="0.1" min="0"></label>
+          </div>
           <p class="hint" id="dcB"></p>
-          <label>월세 (만원)<input id="rB" type="number" placeholder="예: 80"></label>
-          <label>관리비 (만원)<input id="mB" type="number" placeholder="예: 10"></label>
-          <label>공과금 (만원)<input id="uB" type="number" step="0.5" placeholder="예: 12"></label>
-          <label>통근 수단<select id="cmB">
-            <option value="transit">대중교통</option>
-            <option value="car">자가용</option>
-            <option value="walk">도보</option>
-          </select></label>
-          <label class="cm" for="tB">편도 통근 (분)
-            <span class="cmrow">
-              <select id="tmB"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
-              <input id="tB" type="number" placeholder="예: 30">
-            </span>
-          </label>
-          <label class="rt" id="rtRowB" hidden>경로<select id="rtB"></select></label>
-          <p class="est" id="estB"></p>
-          <label class="cm" for="fB">월 교통비 (만원)
-            <span class="cmrow">
-              <select id="fmB"><option value="auto">자동</option><option value="manual">직접 입력</option></select>
-              <input id="fB" type="number" step="0.1" placeholder="예: 6.5">
-            </span>
-          </label>
-          <p class="est" id="feB"></p>
+          <div class="trio">
+            <label>월세 (만원)<input id="rB" type="number" placeholder="예: 80"></label>
+            <label>관리비 (만원)<input id="mB" type="number" placeholder="예: 10"></label>
+            <label>공과금 (만원)<input id="uB" type="number" step="0.5" placeholder="예: 12"></label>
+          </div>
+          <div class="trio">
+            <label>통근 수단<select id="cmB">
+              <option value="transit">대중교통</option>
+              <option value="car">자가용</option>
+              <option value="walk">도보</option>
+            </select></label>
+            <label>편도 통근 (분)<input id="tB" type="number" placeholder="예: 30"></label>
+            <label>월 교통비 (만원)<input id="fB" type="number" step="0.1" placeholder="예: 6.5"></label>
+          </div>
+          <label class="rt" id="rtRowB" hidden>경로<select id="rtB"><button><selectedcontent></selectedcontent></button></select></label>
+          <p class="est"><span id="feB"></span><span id="estB"></span></p>
         </section>
       </div>
 
@@ -528,7 +555,8 @@ function readListing(p) {
     name: $('n' + p).value || ('매물 ' + p),
     deposit: num('d' + p), loanAmount: num('a' + p), loanRate: num('y' + p),
     rent: num('r' + p), mgmt: num('m' + p), util: num('u' + p),
-    commuteMin: num('t' + p), noCommute: $('t' + p).value === '', fare: num('f' + p), area: num('qm' + p),   // noCommute: 빈칸(아직 모름)과 0분을 구별
+    commuteMin: num('t' + p), noCommute: $('t' + p).value === '', fare: num('f' + p),   // noCommute: 빈칸(아직 모름)과 0분을 구별
+    area: usedDeal[p] ? areaKey(usedDeal[p]) : 0,     // 고른 거래의 면적. 거래가 없으면 모름(0): 평당 비용과 면적 안내가 안 나옴
   };
 }
 
@@ -536,10 +564,9 @@ function readListing(p) {
 
 // 내 조건: 선택한 방식에 따라 입력칸 보이기/숨기기
 function renderIncomeUI(mode, hourly, days, hrs, timeValue) {
-  // 1. 월급/시급 입력칸 전환. 하루 근무 시간은 두 방식 모두 시급 계산에 쓰이므로 항상 표시
+  // 1. 월급/시급 입력칸 전환
   $('rowInc').hidden  = mode !== 'income';
   $('rowWage').hidden = mode !== 'wage';
-  $('rowHrs').hidden = false;
 
   // 2. 시급으로 계산일 때
   $('rowCalc').hidden = mode === 'income';
@@ -621,6 +648,7 @@ function render() {
   const rawA = readListing('A'), rawB = readListing('B');
   const A = calcListing(rawA, ctx), B = calcListing(rawB, ctx);
   renderIncomeUI(mode, hourly, days, hrs, timeValue);
+  $('condText').textContent = conditionText({ mode, income: num('inc'), wage: num('wage'), hours: hrs, days, savingRate: ctx.savingRate, workplace: workplace && workplace.address });
   renderDepositCost(A, B);
   renderResult(A, B, { A: listingReady(rawA), B: listingReady(rawB) });
 }
@@ -799,8 +827,9 @@ function setupSearch(p) {
     box.value = '';
     list.hidden = true;
     list.replaceChildren();
-    status.textContent = `${r.address} · 보증금·월세·면적은 직접 입력`;
+    status.textContent = `${r.address} · 보증금·월세는 직접 입력`;
     setMarker(p, b);
+    forgetEdits(p);
     updateCommute(p);
     render();
     if (r.lot) showLotBuildings(r.lot, b);
@@ -855,7 +884,8 @@ function setupSearch(p) {
     status.textContent = `${buildingLabel(b)} · 거래 불러오는 중…`;
     setMarker(p, b);                                  // 예전 이름표를 지움 (새 이름표는 위치가 오면)
     clearDeals(p);                                    // 앞 건물의 거래로 채운 값은 비움 (새 거래를 못 받아도 남지 않게)
-    clearCommute(p);                                  // 앞 건물의 자동 통근 시간·교통비도 비움 (위치를 못 찾아도 남지 않게)
+    forgetEdits(p);
+    clearCommute(p);                                  // 앞 건물의 통근 시간·교통비도 비움 (위치를 못 찾아도 남지 않게)
     render();
     fillFromDeals(p, b);                              // 거래 목록과 위치는 동시에 불러옴 (서로 기다리지 않음)
     locateBuilding(p, b);
@@ -980,23 +1010,23 @@ function showDeals(p, fillLatest, note = '') {
     $('kind' + p).disabled = !can;
     $('kind' + p).title = can ? `누르면 ${other} 거래로 바뀝니다` : `이 면적은 ${other} 거래가 없어요`;
   }
+  $('pick' + p).textContent = dealText(usedDeal[p]);
   const rows = [...recent].sort(SORTS[$('sort' + p).value]);
   $('dealRows' + p).replaceChildren(...rows.map(d => {
     const tr = document.createElement('tr');
     [`${d.deal_year}.${d.deal_month}.${d.deal_day}`, d.deal_type, fmt(d.deposit), fmt(d.monthly_rent), d.floor + '층']
       .forEach(text => { const td = document.createElement('td'); td.textContent = text; tr.append(td); });
     tr.classList.toggle('on', d === usedDeal[p]);
-    tr.title = '클릭하면 이 거래의 보증금·월세·면적으로 채웁니다';
-    tr.addEventListener('click', () => { applyDeal(p, d); showDeals(p, false); });
+    tr.title = '클릭하면 이 거래의 보증금·월세로 채웁니다';
+    tr.addEventListener('click', () => { applyDeal(p, d); showDeals(p, false); $('dealBox' + p).hidden = true; });
     return tr;
   }));
 }
 
-// 거래 1건의 보증금·월세·전용 면적을 입력칸에 채움 (단위: 만원, 전세는 월세 0)
+// 거래 1건의 보증금·월세를 입력칸에 채움 (단위: 만원, 전세는 월세 0)
 function applyDeal(p, d, note = '') {
   usedDeal[p] = d;
   $('d' + p).value = d.deposit;
-  $('qm' + p).value = areaKey(d);                     // 전용 면적도 그 거래 값으로, 면적 선택칸과 같게 1㎡ 단위 반올림 (평당 비용·면적 경고에 씀)
   $('r' + p).value = d.monthly_rent;
   syncLoan({ target: $('d' + p) });                   // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
   render();
@@ -1005,10 +1035,10 @@ function applyDeal(p, d, note = '') {
     + (note ? ` · ${note}` : '');                    // 건물명은 '이름' 칸에 있으므로 위치만
 }
 
-// 거래 목록을 치우고, 거래로 채운 뒤 고치지 않은 보증금·면적·월세는 비움 (주소로 집을 고를 때)
+// 거래 목록을 치우고, 거래로 채운 뒤 고치지 않은 보증금·월세는 비움 (주소로 집을 고를 때)
 function clearDeals(p) {
-  const box = { deposit: $('d' + p), area: $('qm' + p), rent: $('r' + p) };
-  const old = dealLeftovers(usedDeal[p], { deposit: box.deposit.value, area: box.area.value, rent: box.rent.value });
+  const box = { deposit: $('d' + p), rent: $('r' + p) };
+  const old = dealLeftovers(usedDeal[p], { deposit: box.deposit.value, rent: box.rent.value });
   old.forEach(k => { box[k].value = ''; });
   if (old.includes('deposit')) $('a' + p).value = '';   // 대출 금액은 보증금에서 계산한 값이라 같이 비움
   $('deals' + p).hidden = true;
@@ -1040,6 +1070,15 @@ function setupDeals(p) {
     showDeals(p, true);
   });
   $('sort' + p).addEventListener('input', () => showDeals(p, false));  // 정렬만 바꾸면 값은 그대로
+  $('pick' + p).addEventListener('click', () => {                      // 고른 거래 줄: 누르면 목록을 아래로 펼치고, 다시 누르면 닫음
+    const box = $('dealBox' + p);
+    box.hidden = !box.hidden;
+    if (box.hidden) return;
+    const bottom = Math.min(innerHeight, box.closest('.inputs-col').getBoundingClientRect().bottom);   // 지금 보이는 자리의 아래 끝
+    const room = Math.floor(bottom - box.getBoundingClientRect().top) - 8;
+    box.style.maxHeight = room < 200 ? '' : room + 'px';               // 화면이 움직이지 않게 남은 자리에 맞춤
+    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });      // 자리가 200px 도 안 되면(내 조건을 펼친 낮은 창) CSS 의 크기로 펼치고, 다 보일 만큼 입력 칸을 내림
+  });
 }
 
 /* ── 4-8 지도 (카카오맵) ────────────────────────────── */
@@ -1303,6 +1342,7 @@ function pickWorkplace(r) {
   const where = r.name === r.address ? r.name : `${r.name} (${r.address})`;
   $('workMsg').textContent = `직장: ${where}`
     + (r.approx ? ' · 대략적인 위치(동네 중심)입니다. 정확한 주소나 역 이름을 넣으면 더 정확해요.' : '');
+  if (!r.approx) $('cond').open = false;              // 내 조건을 접어 매물 칸을 올림. 대략적인 위치면 위 안내를 볼 수 있게 접지 않음
   updateCommutes();                                   // 새 직장 기준으로 A·B 통근 시간 다시 추정
 }
 
@@ -1324,6 +1364,15 @@ function clearWorkplace() {
 const routeOf = { A: null, B: null };
 const ROUTE_FAIL = { fail: '(경로 실패 → 직선 추정)', quota: '(오늘 경로 한도 끝 → 직선 추정)' };
 
+// 통근 시간(t)·교통비(f)를 직접 고쳤는지. 고친 값은 집·직장·통근 수단·경로를 바꾸거나 칸을 비울 때까지 그대로 둠
+const edited = { tA: false, tB: false, fA: false, fB: false };
+const TO_AUTO = '(지우면 돌아와요)';
+
+// 집·직장·통근 수단·경로를 바꿨을 때: 고친 값은 앞의 길에 맞춘 것이므로 다시 자동으로 채우게 함
+function forgetEdits(p) {
+  edited['t' + p] = edited['f' + p] = false;
+}
+
 // 매물 p 의 편도 통근(분)·월 교통비·지도 선을 지금 건물·직장·통근 수단에 맞게 채움
 function updateCommute(p) {
   fillCommute(p);
@@ -1331,17 +1380,17 @@ function updateCommute(p) {
   drawRoute(p);
 }
 
-// 집이나 직장을 지웠을 때: 자동으로 채운 통근 시간·교통비를 비우고 경로 선을 지움 ('직접 입력' 값은 그대로)
+// 집이나 직장을 지웠을 때: 자동으로 채운 통근 시간·교통비를 비우고 경로 선을 지움 (직접 고친 값은 그대로)
 function clearCommute(p) {
-  if ($('tm' + p).value === 'auto') $('t' + p).value = '';
-  if ($('fm' + p).value === 'auto') $('f' + p).value = '';
+  if (!edited['t' + p]) $('t' + p).value = '';
+  if (!edited['f' + p]) $('f' + p).value = '';
   updateCommute(p);
 }
 
 // 직장과 매물 p 의 건물 위치가 모두 있으면 편도 통근(분)을 채우고 근거를 보여 줌. 하나라도 없으면 입력값 그대로 둠
 // 좌표는 지도(coords)가 아니라 picked·workplace 에서 가져옴: 지도를 못 불러와도 동작
 function fillCommute(p) {
-  const b = picked[p], est = $('est' + p), auto = $('tm' + p).value === 'auto';
+  const b = picked[p], est = $('est' + p), auto = !edited['t' + p];
   $('rtRow' + p).hidden = true;                       // 경로 고르기 칸은 대중교통 경로를 받았을 때만 보임
   if (!workplace || !b || b.latitude == null || b.longitude == null) { est.textContent = ''; return; }
   const mode = $('cm' + p).value;                     // 매물마다 고른 통근 수단 (transit·car·walk)
@@ -1352,10 +1401,7 @@ function fillCommute(p) {
   const r = pickedRoute(p);
   if (r) {
     $('rtRow' + p).hidden = mode !== 'transit';
-    if (!auto) {
-      est.textContent = `직접 입력 중 · ${mode === 'transit' ? '고른' : '카카오'} 경로는 ${r.minutes}분`;
-      return;
-    }
+    if (!auto) { est.textContent = `경로는 ${r.minutes}분 ${TO_AUTO}`; return; }
     $('t' + p).value = r.minutes;
     est.textContent = routeNote(mode, r, job.departure);
     return;
@@ -1364,8 +1410,8 @@ function fillCommute(p) {
   const km = distanceKm(b.latitude, b.longitude, workplace.latitude, workplace.longitude);
   const min = estimateCommute(km, mode);
   const why = ROUTE_FAIL[job.status];
-  if (!auto) {                                        // 직접 입력이면 값은 그대로 두고 추정치만 알려 줌
-    est.textContent = `직접 입력 중 · ${label} 추정은 약 ${min}분 ${why}`;
+  if (!auto) {                                        // 직접 고친 값은 그대로 두고 추정치만 알려 줌
+    est.textContent = `${label} 추정은 약 ${min}분 ${why}`;
     return;
   }
   $('t' + p).value = min;
@@ -1386,24 +1432,26 @@ function pickedRoute(p) {
   return $('cm' + p).value === 'transit' ? job.routes[$('rt' + p).selectedIndex] || job.routes[0] : job.routes[0];
 }
 
-// 매물 p 의 월 교통비: '자동'이면 고른 대중교통 경로의 요금 × 2 × 월 근무일로 채움
-// 요금을 못 얻으면(경로 실패·요금 없음·자가용·도보) 빈칸으로 두고 직접 넣게 함. '직접 입력'이면 언제나 그대로
+// 매물 p 의 월 교통비: 고른 대중교통 경로의 요금 × 2 × 월 근무일로 채움. 직접 고친 값은 그대로 둠
+// 요금을 못 얻으면(경로 실패·요금 없음·자가용·도보) 빈칸으로 두고 직접 넣게 함
 function applyFare(p) {
   const b = picked[p], note = $('fe' + p), r = pickedRoute(p);
   const toll = r && r.toll != null ? `통행료 편도 ${r.toll.toLocaleString('ko-KR')}원` : '';   // 자가용만 있음. 직접 넣을 때도 보고 넣게 계속 보여 줌
   note.textContent = toll;
-  if ($('fm' + p).value === 'manual') return;
   if (!workplace || !b || b.latitude == null || b.longitude == null) return;   // 위치가 아직 없으면 처음 값 그대로
   const job = currentJob(p);
   if (job && job.status === 'loading') return;        // 경로를 기다리는 중: 그대로 둠
-  const days = num('days'), fare = r ? monthlyFare(r.fare, days) : null;
+  const days = num('days'), fare = r ? monthlyFare(r.fare, days) : null, auto = !edited['f' + p];
   if (fare === null) {
+    if (!auto) return;
     $('f' + p).value = '';                            // 빈칸은 계산에서 0원
     note.textContent = (toll ? toll + ' · ' : '') + '교통비는 직접 넣어 주세요';
     return;
   }
+  const oneWay = `편도 교통비 ${r.fare.toLocaleString('ko-KR')}원${r.fare_max == null ? '' : '(최소 요금)'}`;
+  if (!auto) { note.textContent = `${oneWay} · 자동은 ${fmt(fare)}만원 ${TO_AUTO}`; return; }
   $('f' + p).value = fare;
-  note.textContent = `편도 ${r.fare.toLocaleString('ko-KR')}원${r.fare_max == null ? '' : '(최소 요금)'} × 2 × ${days}일`;
+  note.textContent = `${oneWay} × 2 × ${days}일`;
 }
 
 // 서버에 경로를 물어봄. 좌표는 주소창이 아니라 본문(POST)으로 보냄 (서버 기록에 남지 않게)
@@ -1441,18 +1489,29 @@ async function loadRoutes(p) {
     job.status = 'fail';
   }
   if (routeOf[p] !== kept) return;                    // 그 사이 건물이나 직장이 바뀌었으면 옛 결과는 버림
-  if (mode === 'transit' && job.status === 'ok') {    // 경로 고르기 칸 채우기 (0번 = 가장 빠른 경로가 선택됨)
-    $('rt' + p).replaceChildren(...job.routes.map((r, i) => new Option(routeLabel(r), i)));
-    $('rt' + p).selectedIndex = 0;
-  }
+  if (mode === 'transit' && job.status === 'ok') fillRoutes(p, job.routes);
   updateCommute(p);                                   // 그 사이 수단을 바꿨어도 지금 고른 수단으로 채워짐
   render();
 }
 
-// A·B 둘 다 다시 채우고 화면 갱신 (직장이 바뀌었을 때)
+// 경로 고르기 칸 채우기 (0번 = 가장 빠른 경로가 선택됨). 한 줄 = 전체 시간·요금 <b> + 탈것마다 걸리는 시간 <span>. 접힌 칸에는 뒤쪽만 보임 (CSS 2-10)
+function fillRoutes(p, routes) {
+  const box = $('rt' + p), piece = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+  box.replaceChildren(...box.querySelectorAll('button'), ...routes.map((r, i) => {   // button 은 접힌 칸의 모양이라 그대로 둠
+    const option = new Option('', i), total = piece('b', routeTotal(r));
+    total.append(piece('i', ' · '));                  // 한 줄로 이어서 보여 주는 브라우저에서만 보이는 점
+    option.append(total, ...routeLegs(r).flatMap((leg, n) => [n ? ' · ' : '', piece('span', leg)]));
+    return option;
+  }));
+  box.selectedIndex = 0;
+}
+
+// 직장을 새로 골랐을 때: A·B 둘 다 다시 채우고 화면 갱신. 집이 없는 매물에 직접 넣은 값은 그대로 둠 (채울 새 값이 없으므로)
 function updateCommutes() {
-  updateCommute('A');
-  updateCommute('B');
+  ['A', 'B'].forEach(p => {
+    if (picked[p] && picked[p].latitude != null) forgetEdits(p);
+    updateCommute(p);
+  });
   render();
 }
 
@@ -1474,16 +1533,16 @@ loadDataInfo();
 const homes = { A: setupSearch('A'), B: setupSearch('B') };                 // 매물마다 { choose: 고르기, clear: 지우기 } (지도의 우클릭 메뉴와 이름표 ✕ 가 씀)
 setupDeals('A');
 setupDeals('B');
-// 검색 목록은 칸 위에 떠 있으므로 목록·검색칸 바깥을 누르거나 Esc 를 누르면 닫음
-const SEARCH_LISTS = [['resA', 'qA'], ['resB', 'qB'], ['workRes', 'work']];   // [목록, 검색칸]
+// 검색 목록과 거래 목록은 칸 위에 떠 있으므로 목록·칸 바깥을 누르거나 Esc 를 누르면 닫음
+const FLOATING = [['resA', 'qA'], ['resB', 'qB'], ['workRes', 'work'], ['dealBoxA', 'pickA'], ['dealBoxB', 'pickB']];   // [떠 있는 목록, 그 목록의 칸]
 document.addEventListener('click', e => {
-  SEARCH_LISTS.forEach(([list, input]) => {
+  FLOATING.forEach(([list, input]) => {
     if (!$(list).contains(e.target) && !$(input).closest('label').contains(e.target)) $(list).hidden = true;
   });
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  SEARCH_LISTS.forEach(([list]) => { $(list).hidden = true; });
+  FLOATING.forEach(([list]) => { $(list).hidden = true; });
   closeMapMenu();
 });
 // 숫자 칸을 누른 채 휠을 굴리면 브라우저가 숫자를 바꾸므로, 칸에서 빠져나와 화면만 움직이게 함
@@ -1492,17 +1551,20 @@ document.addEventListener('wheel', () => { if (document.activeElement.type === '
 $('mapMenuBtns').addEventListener('click', e => { if (e.target.dataset.pick) pickFromMap(e.target.dataset.pick); });
 document.addEventListener('mousedown', e => { if (!$('mapMenu').contains(e.target)) closeMapMenu(); }, true);
 ['A', 'B'].forEach(p => {
-  $('cm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 통근 수단을 바꾸면 다시 추정
-  $('tm' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 자동 추정으로 돌리면 바로 다시 채움
-  $('rt' + p).addEventListener('change', () => { updateCommute(p); render(); });   // 다른 경로를 고르면 그 경로로 (다시 받지 않음)
-  $('fm' + p).addEventListener('change', () => { applyFare(p); render(); });       // 교통비를 자동으로 돌리면 바로 다시 채움
-  $('f' + p).addEventListener('input', () => {                                     // 교통비를 직접 고치면 '직접 입력'으로 바꿈
-    $('fm' + p).value = 'manual';
-    applyFare(p);
-  });
-  $('t' + p).addEventListener('input', () => {                                     // 통근 시간을 직접 고치면 '직접 입력'으로 바꿈
-    $('tm' + p).value = 'manual';
+  ['cm', 'rt'].forEach(id => $(id + p).addEventListener('change', () => {          // 통근 수단이나 경로를 바꾸면 그 시간과 교통비로 (받아 둔 경로는 다시 받지 않음)
+    forgetEdits(p);
     updateCommute(p);
+    render();
+  }));
+  ['t', 'f'].forEach(id => {                                                       // 통근 시간·교통비를 직접 고치면 그 값을 지키고, 비우고 나오면 자동 값으로 되돌림
+    const box = $(id + p);
+    box.addEventListener('input', () => { edited[id + p] = true; updateCommute(p); });
+    box.addEventListener('change', () => {
+      if (box.value !== '') return;
+      edited[id + p] = false;
+      updateCommute(p);
+      render();
+    });
   });
 });
 $('days').addEventListener('input', () => { applyFare('A'); applyFare('B'); render(); });   // 월 근무일이 바뀌면 교통비도 다시 (경로는 다시 받지 않음)

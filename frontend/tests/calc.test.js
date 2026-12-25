@@ -258,14 +258,27 @@ test('fareText value / range / none', () => {
   assert.equal(calc.fareText({ fare: null, fare_max: null }), '');
 });
 
-test('routeLabel with and without fare', () => {
-  assert.equal(calc.routeLabel({ minutes: 33, summary: '1호선', fare: 1550, fare_max: null }), '33분 · 1호선 · 1,550원');
-  assert.equal(calc.routeLabel({ minutes: 54, summary: '버스 470', fare: 1500, fare_max: 2500 }), '54분 · 버스 470 · 1,500~2,500원');
-  assert.equal(calc.routeLabel({ minutes: 5, summary: '걷기', fare: null, fare_max: null }), '5분 · 걷기');
+test('routeTotal: whole minutes and fare', () => {
+  assert.equal(calc.routeTotal({ minutes: 33, fare: 1550, fare_max: null }), '33분 · 1,550원');
+  assert.equal(calc.routeTotal({ minutes: 54, fare: 1500, fare_max: 2500 }), '54분 · 1,500~2,500원');
+  assert.equal(calc.routeTotal({ minutes: 5, fare: null, fare_max: null }), '5분');
+});
+
+test('routeLegs: minutes of each ride, then walking', () => {
+  const rides = [{ name: '8호선', minutes: 12 }, { name: '수인분당선', minutes: 9 }, { name: '버스 33', minutes: 5 }];
+  assert.deepEqual(calc.routeLegs({ rides, walk_minutes: 12 }), ['8호선(12분)', '수인분당선(9분)', '버스 33(5분)', '도보(12분)']);
+  assert.deepEqual(calc.routeLegs({ rides: rides.slice(0, 1), walk_minutes: 0 }), ['8호선(12분)']);
+  assert.deepEqual(calc.routeLegs({ rides: [], walk_minutes: 5 }), ['도보(5분)']);                    // 처음부터 끝까지 걷는 경로
+});
+
+test('conditionText: my conditions in one line', () => {
+  const c = { mode: 'income', income: 330, wage: 12000, hours: 8, days: 22, savingRate: 3.5, workplace: '시청역 1호선' };
+  assert.equal(calc.conditionText(c), '월급 330만원 · 하루 8시간 · 월 22일 · 예금리 3.5% · 직장 시청역 1호선');
+  assert.equal(calc.conditionText({ ...c, mode: 'wage', workplace: null }), '시급 12,000원 · 하루 8시간 · 월 22일 · 예금리 3.5% · 직장 없음');
 });
 
 test('routeNote for each commute mode', () => {
-  assert.equal(calc.routeNote('transit', { ride_minutes: 20, walk_minutes: 13, distance: 9000 }), '승차 20분 + 도보 13분 (대기 제외)');
+  assert.equal(calc.routeNote('transit', { rides: [], walk_minutes: 13, distance: 9000 }), '대기 시간 제외');
   assert.equal(calc.routeNote('walk', { distance: 1928 }), '카카오 도보 경로 1.9km');
   assert.equal(calc.routeNote('car', { distance: 12345 }, '2026-12-22T08:00'), '12.3km · 12/22(화) 8시 출발 기준 (주차 제외)');
   assert.equal(calc.routeNote('car', { distance: 3306 }, '2027-01-01T08:00'), '3.3km · 1/1(금) 8시 출발 기준 (주차 제외)');
