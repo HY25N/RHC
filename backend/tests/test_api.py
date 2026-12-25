@@ -54,8 +54,9 @@ def test_index_is_gzipped_when_asked(client):
 def test_health_and_regions(client):
     assert client.get("/health").json() == {"status": "ok"}
     regions = client.get("/regions").json()
-    assert len(regions) == 83 and regions[0] == {"code": "11110", "sido": "서울", "name": "종로구"}
+    assert len(regions) == 256 and regions[0] == {"code": "11110", "sido": "서울", "name": "종로구"}
     assert {"code": "41135", "sido": "경기", "name": "성남시 분당구"} in regions
+    assert {"code": "36110", "sido": "세종", "name": ""} in regions
 
 
 def test_index_hidden_from_docs(client):
@@ -531,6 +532,7 @@ def test_data_info(tmp_path, monkeypatch):
     database.init_db(db)
     database.save_deals([deal(deal_month=12, deal_day=12), deal(deal_year=2027, deal_month=1, deal_day=5),
                          deal(deal_month=9, deal_day=30)], db)
+    database.mark_collected(db)
     conn = sqlite3.connect(db)
     conn.execute("UPDATE meta SET value = '2026-12-14 16:30:00' WHERE key = 'collected_at'")   # DB에는 UTC로 저장됨
     conn.commit()
@@ -566,7 +568,7 @@ def test_small_response_not_gzipped_and_cors_ok(client_with):
     assert "content-encoding" not in r.headers
     assert r.headers["access-control-allow-origin"] == "http://127.0.0.1:5500"
     r = c.get("/regions", headers={"Accept-Encoding": "gzip", "Origin": "http://localhost:5500"})
-    assert r.headers["access-control-allow-origin"] == "http://localhost:5500" and len(r.json()) == 83
+    assert r.headers["access-control-allow-origin"] == "http://localhost:5500" and len(r.json()) == 256
 
 
 # ---------- DB 파일이 없을 때 ----------
