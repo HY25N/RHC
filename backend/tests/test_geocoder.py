@@ -79,7 +79,7 @@ def test_status_error_raises(fake):
     plan += [Resp(429)]
     with pytest.raises(kg.KakaoRequestError) as e:
         kg.search_address("a")
-    assert str(e.value) == "Status Code 429"      # 오류 글은 서버 기록에 찍히므로 카카오 응답 본문(err)을 넣지 않음
+    assert str(e.value) == "한도 초과 (Status Code 429)"      # 오류 글은 서버 기록에 찍히므로 카카오 응답 본문(err)을 넣지 않음
 
 
 def test_not_found_returns_none(fake):

@@ -89,6 +89,12 @@ test('monthsAgoText: calendar months, across years', () => {
   assert.equal(calc.monthsAgoText(2027, 1, today), '이번 달');         // PC 날짜가 늦어도 '-1개월 전'이 나오지 않게
 });
 
+test('dealText: the chosen deal in one line', () => {
+  const deal = { deal_year: 2026, deal_month: 12, deal_day: 3, deposit: 80000, monthly_rent: 200, floor: 1 };
+  assert.equal(calc.dealText(deal), '2026.12.3 · 80,000 / 200 · 1층');
+  assert.equal(calc.dealText({ ...deal, monthly_rent: 0, floor: -1 }), '2026.12.3 · 전세 80,000 · -1층');
+});
+
 /* ── 집 주소로 위치 찾기 ── */
 test('hasNumber: address row only when the query has a number', () => {
   for (const q of ['화곡동 70-2', '화곡로 100', '래미안2차']) assert.equal(calc.hasNumber(q), true, q);
@@ -96,11 +102,11 @@ test('hasNumber: address row only when the query has a number', () => {
 });
 
 test('dealLeftovers: inputs still holding the deal values', () => {
-  const deal = { deposit: 12000, monthly_rent: 0, exclusive_area: 84.9 };
-  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '12000', area: '85', rent: '0' }), ['deposit', 'area', 'rent']);
-  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '5000', area: '85', rent: '0' }), ['area', 'rent']);   // 보증금을 고쳤으면 남김
-  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '', area: '', rent: '' }), []);                       // 전세(월세 0)와 빈칸은 다름
-  assert.deepEqual(calc.dealLeftovers(null, { deposit: '12000', area: '85', rent: '0' }), []);               // 거래로 채운 적 없음
+  const deal = { deposit: 12000, monthly_rent: 0 };
+  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '12000', rent: '0' }), ['deposit', 'rent']);
+  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '5000', rent: '0' }), ['rent']);        // 보증금을 고쳤으면 남김
+  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '', rent: '' }), []);                   // 전세(월세 0)와 빈칸은 다름
+  assert.deepEqual(calc.dealLeftovers(null, { deposit: '12000', rent: '0' }), []);             // 거래로 채운 적 없음
 });
 
 /* ── 지도 우클릭으로 고르기 ── */

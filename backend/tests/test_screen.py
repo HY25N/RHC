@@ -1,7 +1,10 @@
 # 화면 시험: 진짜 브라우저(크롬, 없으면 엣지)로 화면을 열어 사람처럼 고르고 누른 뒤, 보이는 값이 맞는지 봄
 # 서버는 진짜 코드(api.app)에 작은 가짜 DB, 카카오는 가짜 답과 가짜 지도(fake_kakao_map.js) → 키·인터넷·포트가 필요 없음
 
+import json
+import re
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +13,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 import api
 import database
 from helpers import deal
-from kakao_route import KakaoQuotaError
+from kakao_geocoder import KakaoQuotaError
 
 SITE = "http://rhc.test"                                  # 진짜로 있는 주소가 아님. 모든 요청을 아래 answer 가 대신 받음
 FAKE_MAP = (Path(__file__).parent / "fake_kakao_map.js").read_text(encoding="utf-8")
@@ -22,6 +25,7 @@ JEONJU = dict(building_name="한옥마을", region_code="52111", dong="서노송
 DEALS = [
     deal(**SKY, deal_month=12, deposit=10000, monthly_rent=80),
     deal(**SKY, deal_month=11, deposit=9000, monthly_rent=70, contract_type="갱신"),
+    deal(**SKY, deal_month=9, deposit=5000, monthly_rent=100),
     deal(**SKY, deal_month=10, deposit=50000, monthly_rent=0),
     deal(**SEA, deal_month=12, deposit=1000, monthly_rent=60),
     deal(**SEJONG, deposit=7000), deal(**JEONJU, deposit=3000),
@@ -30,10 +34,14 @@ SPOTS = {"하늘아파트": (37.57, 126.96), "바다 오피스텔": (37.36, 127.
 WORK = dict(name="우리회사", address="서울 중구 태평로1가 31", category="회사", latitude=37.566, longitude=126.978, approx=False)
 
 
-def route(minutes, fare):
+def route(minutes, fare, name="1호선"):
+    """가짜 경로: name 을 타고, 6분은 걸음"""
     line = dict(walk=False, points=[[37.57, 126.961], [37.566, 126.977]])
-    return dict(minutes=minutes, ride_minutes=minutes - 6, walk_minutes=6, summary="1호선", fare=fare, fare_max=None,
+    return dict(minutes=minutes, rides=[dict(name=name, minutes=minutes - 6)], walk_minutes=6, fare=fare, fare_max=None,
                 distance=9000, toll=None, lines=[line])
+
+
+TWO_ROUTES = [route(20, 1650), route(26, 1500, "버스 470")]
 
 
 @pytest.fixture(scope="module")
@@ -96,6 +104,8 @@ def pick(page, home, word):
 
 
 def pick_work(page):
+    if not page.is_visible("#work"):                      # 직장을 고르면 내 조건이 접히므로, 다시 고를 때는 펼침
+        page.click(".cond h2")
     page.fill("#work", "우리회사")
     page.click("#workBtn")
     expect(page.locator("#workMsg")).to_contain_text("직장: 우리회사")
@@ -119,11 +129,249 @@ def test_compare_two_homes(page):
     assert page.evaluate("kakao.lines.size") == 2
 
 
+@pytest.mark.parametrize("width", [1440, 1536, 1920])
+def test_boxes_in_one_line(page, width):
+    # 세 칸씩 한 줄에 나란히: 높이와 너비가 같고, 칸 이름이 두 줄로 꺾이지 않음. 계약 유형·계약 구분 단추도 한 줄
+    page.set_viewport_size({"width": width, "height": 790})
+    pick(page, "A", "하늘")
+    expect(page.locator("#kindA")).to_be_visible()
+    for boxes in ("inc hrs days", "lA aA yA", "rA mA uA", "cmA tA fA", "lB aB yB", "typeA kindA"):
+        spots = page.evaluate("""ids => ids.map(id => {
+            const box = document.getElementById(id), r = box.getBoundingClientRect(), name = document.createRange();
+            name.selectNodeContents(box.closest('label, .kindrow').firstChild);
+            return [r.top, r.width, r.height].map(Math.round).concat(name.getClientRects().length); })""", boxes.split())
+        assert spots == [spots[0]] * len(spots) and spots[0][3] == 1, (boxes, spots)
+    # 이름은 왼쪽 두 칸 너비, 보증금은 오른쪽 한 칸. 아래의 대출 칸들과 세로로 맞음
+    where = {box: page.locator(f"#{box}").bounding_box() for box in ("nA", "dA", "lA", "aA", "yA")}
+    ends = {box: (round(r["x"]), round(r["x"] + r["width"])) for box, r in where.items()}
+    assert ends["dA"] == ends["yA"] and ends["nA"] == (ends["lA"][0], ends["aA"][1])
+    assert where["nA"]["y"] == where["dA"]["y"] < where["lA"]["y"]
+
+
+def test_income_mode(page):
+    # 월급이든 시급이든 첫 칸 자리에 나오고, 시급이면 월 소득을 계산해 보여 줌
+    expect(page.locator("#inc")).to_be_visible()
+    expect(page.locator("#incCalc")).to_be_hidden()
+    page.select_option("#mode", "wage")
+    expect(page.locator("#inc")).to_be_hidden()
+    expect(page.locator("#wage")).to_be_visible()
+    expect(page.locator("#incCalc")).to_have_value("211.2")
+
+
+def test_conditions_fold(page):
+    # 직장을 고르면 저절로 접히면서 넣은 값이 한 줄로 보임. 제목 줄을 누르면 펼쳐지고, 제목 옆의 월급/시급 칸은 눌러도 접히지 않음
+    line = page.locator("#condText")
+    expect(line).to_be_hidden()
+    pick_work(page)
+    expect(page.locator("#work")).to_be_hidden()
+    expect(page.locator("#mode")).to_be_hidden()
+    expect(line).to_have_text("월급 330만원 · 하루 8시간 · 월 22일 · 예금리 3.5% · 직장 우리회사")
+    page.click(".cond h2")
+    expect(line).to_be_hidden()
+    page.click("#mode")
+    page.keyboard.press("Escape")
+    expect(page.locator("#work")).to_be_visible()
+
+
+def test_conditions_stay_open_for_rough_workplace(page, monkeypatch):
+    # 직장 위치가 대략적이면 '정확한 주소나 역 이름을 넣으면 …' 안내를 볼 수 있게 접지 않음
+    monkeypatch.setattr(api, "find_workplace", lambda query, near: [dict(WORK, approx=True)])
+    pick_work(page)
+    expect(page.locator("#workMsg")).to_be_visible()
+
+
+def test_loan_ratio_and_amount_follow_each_other(page):
+    # 대출 비율을 바꾸면 옆 칸의 금액이, 금액을 바꾸면 비율이 바로 바뀜
+    page.fill("#dA", "10000")
+    page.fill("#lA", "80")
+    assert values(page, "A", "l a") == ["80", "8000"]
+    page.fill("#aA", "2000")
+    assert values(page, "A", "l a") == ["20", "2000"]
+
+
+def test_choose_another_deal(page):
+    # 고른 거래만 한 줄로 보이고, 누르면 목록이 나옴. 다른 거래를 고르면 그 값으로 채우고 닫힘
+    line, box = page.locator("#pickA"), page.locator("#dealBoxA")
+    pick(page, "A", "하늘")
+    expect(line).to_have_text("2026.12.1 · 10,000 / 80 · 3층")
+    expect(box).to_be_hidden()
+    line.click()
+    expect(box.locator("tbody tr")).to_have_count(2)
+    box.locator("tbody tr").nth(1).click()
+    expect(box).to_be_hidden()
+    expect(line).to_have_text("2026.9.1 · 5,000 / 100 · 3층")
+    assert values(page, "A", "d r") == ["5000", "100"]
+
+
+@pytest.mark.parametrize("close", ["다시 누르기", "바깥 누르기", "Esc"])
+def test_deal_list_closes_without_choosing(page, close):
+    pick(page, "A", "하늘")
+    page.click("#pickA")
+    page.select_option("#sortA", "depAsc")                # 목록 안의 정렬 칸은 써도 닫히지 않음
+    expect(page.locator("#dealBoxA")).to_be_visible()
+    if close == "Esc":
+        page.keyboard.press("Escape")
+    else:
+        page.click("#pickA" if close == "다시 누르기" else "h1")
+    expect(page.locator("#dealBoxA")).to_be_hidden()
+    assert values(page, "A", "d r") == ["10000", "80"]
+
+
+def add_many_deals():
+    """하늘아파트에 거래 26건을 더함 (목록에는 최근 20건까지 나옴)"""
+    database.save_deals([deal(**SKY, deal_month=12, deal_day=day, deposit=10000, monthly_rent=80) for day in range(2, 28)], api.DB_PATH)
+
+
+def deals_in_sight(page):
+    """펼친 거래 목록에서 굴리지 않고 보이는 거래 수"""
+    return page.evaluate("""() => { const end = document.getElementById('dealBoxA').getBoundingClientRect().bottom;
+        return [...document.querySelectorAll('#dealRowsA tr')].filter(row => row.getBoundingClientRect().bottom <= end).length; }""")
+
+
+@pytest.mark.parametrize("height, count", [(730, 5), (950, 11)])
+def test_choose_deal_without_scrolling(page, height, count):
+    # 직장과 건물을 고르면, 오른쪽 칸을 내리지 않아도 거래 줄과 펼친 목록이 한 화면에 들어옴
+    add_many_deals()
+    page.set_viewport_size({"width": 1536, "height": height})
+    pick_work(page)
+    pick(page, "A", "하늘")
+    page.click("#pickA")
+    expect(page.locator("#dealBoxA")).to_be_in_viewport(ratio=0.99)
+    page.wait_for_timeout(300)                            # 저절로 내려간다면 내려갈 시간
+    assert page.evaluate("document.querySelector('.inputs-col').scrollTop") == 0
+    assert deals_in_sight(page) >= count
+
+
+@pytest.mark.parametrize("height", [600, 730, 1000])
+def test_deal_list_opens_downward(page, height):
+    # 내 조건을 펼친 채로도 목록은 늘 아래로 펼쳐지고, 아래 자리가 너무 좁으면 목록이 다 보일 만큼 입력 칸이 내려감. 아래 칸은 밀려나지 않음
+    def spots():                                          # [고른 거래 줄, 목록, 이름 칸]의 [위, 아래]. 화면이 내려가는 중에도 서로의 거리가 맞게 한 번에 잼
+        return page.evaluate("['pickA', 'dealBoxA', 'nA'].map(id => document.getElementById(id).getBoundingClientRect()).map(r => [r.top, r.bottom])")
+
+    add_many_deals()
+    page.set_viewport_size({"width": 1536, "height": height})
+    pick(page, "A", "하늘")
+    expect(page.locator("#pickA")).to_be_visible()
+    line, _, name = spots()
+    gap = name[0] - line[0]
+    page.click("#pickA")
+    expect(page.locator("#dealRowsA tr")).to_have_count(20)
+    expect(page.locator("#dealBoxA")).to_be_in_viewport(ratio=0.99)   # 소수점 픽셀 차이는 봐줌
+    line, box, name = spots()
+    assert box[0] >= line[1] and deals_in_sight(page) >= 5
+    assert name[0] - line[0] == pytest.approx(gap, abs=1)
+
+
+def test_route_box_shows_minutes_of_each_ride(page, monkeypatch):
+    # 접힌 경로 칸에는 탈것마다 걸리는 시간, 펼친 목록에는 전체 시간과 요금도 나옴. 경로를 고르면 그 시간과 교통비로 바뀜 (요금이 범위면 최소 요금으로)
+    slow = dict(TWO_ROUTES[1], fare_max=2500)
+    monkeypatch.setattr(api, "find_transit_routes", lambda *points: [TWO_ROUTES[0], slow])
+    pick_work(page)
+    pick(page, "A", "하늘")
+    box, shown = page.locator("#rtA"), page.locator("#rtA selectedcontent")
+    expect(shown).to_have_text("1호선(14분) · 도보(6분)", use_inner_text=True)
+    expect(page.locator("#feA")).to_have_text("편도 교통비 1,650원 × 2 × 22일")
+    expect(page.locator("#estA")).to_have_text("대기 시간 제외")
+    box.click()
+    expect(box.locator("option b")).to_have_text(["20분 · 1,650원", "26분 · 1,500~2,500원"], use_inner_text=True)
+    box.locator("option").nth(1).click()
+    expect(shown).to_have_text("버스 470(20분) · 도보(6분)", use_inner_text=True)
+    expect(page.locator("#feA")).to_have_text("편도 교통비 1,500원(최소 요금) × 2 × 22일")
+    assert values(page, "A", "t f") == ["26", "6.6"]
+
+
+def test_long_route_breaks_between_rides(page, monkeypatch):
+    # 긴 경로는 여러 줄로 나오지만, 탈것 이름과 시간은 늘 같은 줄에 있음
+    names = ("버스 3006", "버스 352", "버스 강서구6-1", "부산김해 경전철")
+    long = dict(route(84, 3250), rides=[dict(name=name, minutes=17) for name in names], walk_minutes=16)
+    monkeypatch.setattr(api, "find_transit_routes", lambda *points: [long])
+    pick_work(page)
+    pick(page, "A", "하늘")
+    expect(page.locator("#fA")).to_have_value("14.3")
+    for part in ("selectedcontent", "option"):
+        lines = page.locator(f"#rtA {part} span").evaluate_all("spans => spans.map(s => [s.getClientRects().length, s.getBoundingClientRect().top])")
+        assert [n for n, _ in lines] == [1] * 5 and len({top for _, top in lines}) > 1, (part, lines)
+        page.click("#rtA")
+
+
+def test_edited_commute_is_kept(page):
+    # 통근 시간과 교통비는 바로 고칠 수 있고, 거래나 근무일을 바꿔도 고친 값 그대로. 칸을 비우고 나오면 자동 값으로 돌아옴
+    pick_work(page)
+    pick(page, "A", "하늘")
+    expect(page.locator("#fA")).to_have_value("7.3")
+    page.fill("#tA", "45")
+    page.fill("#fA", "10")
+    page.click("#kindA")
+    page.click(".cond h2")
+    page.fill("#days", "20")
+    assert values(page, "A", "t f") == ["45", "10"]
+    expect(page.locator("#estA")).to_have_text("경로는 20분 (지우면 돌아와요)")
+    expect(page.locator("#feA")).to_have_text("편도 교통비 1,650원 · 자동은 6.6만원 (지우면 돌아와요)")
+    for box in ("#tA", "#fA"):
+        page.fill(box, "")
+        page.press(box, "Tab")
+    assert values(page, "A", "t f") == ["20", "6.6"]
+
+
+@pytest.mark.parametrize("change, expected", [
+    ("다른 건물", ["20", "7.3"]), ("집 주소", ["20", "7.3"]), ("직장", ["20", "7.3"]), ("경로", ["26", "6.6"]), ("통근 수단", ["33", ""])])
+def test_edited_commute_is_refilled_when_the_way_changes(page, monkeypatch, change, expected):
+    # 집·직장·통근 수단·경로를 바꾸면, 고친 값은 앞의 길에 맞춘 것이므로 자동 값으로 다시 채움
+    monkeypatch.setattr(api, "find_transit_routes", lambda *points: TWO_ROUTES)
+    monkeypatch.setattr(api, "find_walk_routes", lambda *points: [dict(route(33, None), rides=[], walk_minutes=33)])
+    pick_work(page)
+    pick(page, "A", "하늘")
+    expect(page.locator("#fA")).to_have_value("7.3")
+    page.fill("#tA", "45")
+    page.fill("#fA", "10")
+    if change == "다른 건물":
+        pick(page, "A", "바다")
+    elif change == "집 주소":
+        page.fill("#qA", "무악동 7")
+        page.click("#resA li.addr")
+    elif change == "직장":
+        pick_work(page)
+    elif change == "경로":
+        page.select_option("#rtA", index=1)
+    else:
+        page.select_option("#cmA", "walk")
+    expect(page.locator("#tA")).to_have_value(expected[0])
+    expect(page.locator("#fA")).to_have_value(expected[1])
+
+
+def test_typed_commute_without_home_is_kept(page):
+    # 건물을 고르지 않고 직접 넣은 통근 시간은 직장을 고르거나 지워도 그대로 (채울 새 시간이 없으므로)
+    page.fill("#tB", "30")
+    page.fill("#fB", "5")
+    pick_work(page)
+    assert values(page, "B", "t f") == ["30", "5"]
+    page.click(".pin.W button")
+    assert values(page, "B", "t f") == ["30", "5"]
+
+
+def test_car_fare_is_typed(page, monkeypatch):
+    # 자가용은 교통비를 모르므로 직접 넣게 하고, 넣은 값은 그대로 둠. 통행료는 보고 넣을 수 있게 계속 보임
+    monkeypatch.setattr(api, "find_car_routes", lambda *points: [dict(route(41, None), rides=[], walk_minutes=0, toll=2400)])
+    pick_work(page)
+    pick(page, "A", "하늘")
+    page.select_option("#cmA", "car")
+    expect(page.locator("#feA")).to_have_text("통행료 편도 2,400원 · 교통비는 직접 넣어 주세요")
+    page.fill("#fA", "15")
+    page.click(".cond h2")
+    page.fill("#days", "20")
+    assert values(page, "A", "t f") == ["41", "15"]
+    expect(page.locator("#feA")).to_have_text("통행료 편도 2,400원")
+
+
 def fill_two_homes(page):
-    """건물을 고르지 않고 숫자만 넣어 판정·손익분기·면적 안내가 모두 나오게 함"""
-    for box, value in dict(dA=1000, rA=50, tA=20, qmA=60, dB=2000, rB=70, tB=50, qmB=30).items():
+    """면적이 다른 두 건물을 고르고 숫자를 바꿔 판정·손익분기·면적 안내가 모두 나오게 함"""
+    for home, word in (("A", "하늘"), ("B", "바다")):
+        pick(page, home, word)
+        expect(page.locator(f"#pick{home}")).to_be_visible()
+    for box, value in dict(dA=1000, rA=50, tA=20, dB=2000, rB=70, tB=50).items():
         page.fill(f"#{box}", str(value))
     expect(page.locator("#verdict")).to_contain_text("덜 듭니다")
+    expect(page.locator("#areaWarn")).to_contain_text("면적 차이")
 
 
 @pytest.mark.parametrize("width, height", [(1536, 600), (1536, 730), (1440, 790), (1920, 945)])
@@ -174,6 +422,87 @@ def test_one_blank_commute_stops_verdict(page):
     page.fill("#rB", "60")
     expect(page.locator("#verdict")).to_have_text("매물 B의 통근 시간이 있어야 비교할 수 있어요.")
     expect(page.locator("#missing")).to_have_text("빈칸은 0원으로 계산했어요: 관리비(A·B) · 공과금(A·B) · 교통비(B)")
+
+
+def test_shows_when_data_was_collected(page):
+    expect(page.locator("#dataInfo")).to_have_text(re.compile(r"^실거래 데이터: \d{4}-\d\d-\d\d 수집 · 최근 계약 2026-12-01 \(국토교통부\)$"))
+    expect(page.locator("#dataInfo")).to_be_visible()
+
+
+def test_new_search_replaces_list(page):
+    page.fill("#qA", "마을")
+    expect(page.locator("#resA li")).to_have_count(2)
+    page.fill("#qA", "하늘")
+    expect(page.locator("#resA li")).to_have_count(1)
+
+
+def test_places_are_sent_in_body(page):
+    # 직장 이름과 좌표는 주소가 아니라 본문으로 보냄 (서버 접속 기록에 남지 않게). 집에서는 좌표만 보냄
+    asked = []
+    page.on("request", lambda r: asked.append((unquote(r.url), r.post_data)))
+    pick(page, "A", "하늘")
+    expect(page.locator(".pin.A")).to_be_visible()
+    pick_work(page)
+    expect(page.locator("#tA")).to_have_value("20")
+    home, work = dict(latitude=37.57, longitude=126.96), dict(latitude=37.566, longitude=126.978)
+    sent = [(url.removeprefix(SITE), json.loads(body)) for url, body in asked if body]
+    assert sent[:2] == [("/geocode", dict(query="우리회사", near=home)), ("/route", dict(start=home, end=work, mode="transit"))]
+    assert not [url for url, _ in asked if re.search(r"우리회사|37\.5|126\.9", url)]
+
+
+@pytest.mark.parametrize("button, shown", [("#resA li", "신규 계약"), ("#resA li.addr", "직접 입력"), (".pin.A button", "")],
+                         ids=["건물", "주소", "지우기"])
+def test_choosing_stops_waiting_search(page, button, shown):
+    # 글자를 고치자마자 고르거나 지우면, 0.3초 뒤에 시작하려던 검색을 그만둠 (그대로 두면 방금 나온 안내가 지워지고 목록이 다시 열림)
+    pick(page, "A", "하늘")
+    expect(page.locator(".pin.A")).to_be_visible()
+    page.fill("#qA", "무악동 89")
+    page.wait_for_selector("#resA li.addr")
+    page.evaluate("""button => {
+        const box = document.getElementById('qA');
+        box.value = '무악동 8';
+        box.dispatchEvent(new Event('input'));
+        document.querySelector(button).click();
+    }""", button)
+    page.wait_for_timeout(500)
+    expect(page.locator("#resA")).to_be_hidden()
+    status = page.inner_text("#sA")
+    assert shown in status if shown else status == ""
+
+
+def test_late_search_result_is_dropped(page):
+    # 이미 물어본 검색의 답이 늦게 와도, 그 사이 집을 지웠으면 목록을 열지 않음
+    pick(page, "A", "하늘")
+    expect(page.locator(".pin.A")).to_be_visible()
+    late = []
+    page.route("**/buildings?*", late.append)             # 답을 붙잡아 둠
+    with page.expect_request("**/buildings?*"):
+        page.fill("#qA", "바다")
+    page.click(".pin.A button")
+    with page.expect_response("**/buildings?*"):
+        late[0].fallback()                                # 이제 답을 보냄
+    page.wait_for_timeout(100)
+    expect(page.locator("#resA")).to_be_hidden()
+    assert page.inner_text("#sA") == ""
+
+
+def test_choose_with_keyboard(page, monkeypatch):
+    # 직장 목록과 건물 목록 모두 Tab 으로 옮겨 가서 Enter 로 고를 수 있음
+    lot = "서울 중구 정동 1"
+    monkeypatch.setattr(api, "find_workplace", lambda query, near: [WORK, dict(WORK, name=lot, address=lot, category="주소")])
+    page.fill("#work", "우리회사")
+    page.press("#work", "Enter")
+    expect(page.locator("#workRes li")).to_have_text(["우리회사서울 중구 태평로1가 31 · 회사", "서울 중구 정동 1주소"])
+    page.press("#workBtn", "Tab")
+    page.keyboard.press("Enter")
+    expect(page.locator("#workMsg")).to_have_text("직장: 우리회사 (서울 중구 태평로1가 31)")
+    expect(page.locator("#workRes")).to_be_hidden()
+    page.fill("#qA", "하늘")
+    page.wait_for_selector("#resA li")
+    page.press("#qA", "Tab")
+    page.keyboard.press("Enter")
+    expect(page.locator("#nA")).to_have_value("하늘아파트")
+    expect(page.locator("#resA")).to_be_hidden()
 
 
 def test_new_home_clears_old_values(page, monkeypatch):
@@ -264,6 +593,19 @@ def test_hint_when_ten_places(page, monkeypatch, count, hint):
     expect(page.locator("#sA")).to_have_text(f"주소 {count}곳 · 클릭해서 선택{hint}")
 
 
+def test_area_comes_from_deal(page):
+    # 면적은 고른 거래의 값을 씀. 거래가 없는 집(주소로 찾은 집)은 면적을 모르므로 평당 비용이 나오지 않음
+    per = page.locator("#cardA .per")
+    pick(page, "A", "하늘")
+    expect(per).to_contain_text("18.2평")
+    page.fill("#qA", "무악동 7")
+    page.click("#resA li.addr")
+    expect(page.locator("#nA")).to_have_value("무악동 7")
+    page.fill("#dA", "10000")
+    expect(page.locator("#cardA b")).to_be_visible()
+    expect(per).to_be_hidden()
+
+
 def test_find_home_by_address(page):
     # 실거래에 없는 집을 주소로 고르면 앞 건물의 거래로 채운 값은 비우고, 직접 고친 값은 남김
     pick(page, "A", "하늘")
@@ -276,11 +618,13 @@ def test_find_home_by_address(page):
 
 
 def test_removing_pin_clears_home(page):
+    # 자동으로 채운 값만 비우고, 직접 고친 값(교통비)은 남김
     pick_work(page)
     pick(page, "A", "하늘")
     expect(page.locator("#fA")).to_have_value("7.3")
+    page.fill("#fA", "10")
     page.click(".pin.A button")
-    assert values(page, "A") == ["", "", "", ""] and page.input_value("#nA") == ""
+    assert values(page, "A") == ["", "", "", "10"] and page.input_value("#nA") == ""
     expect(page.locator(".pin")).to_have_count(1)         # 직장만 남음
 
 
@@ -293,6 +637,9 @@ def test_route_limit_uses_estimate(page, monkeypatch):
     pick(page, "A", "하늘")
     expect(page.locator("#estA")).to_contain_text("(오늘 경로 한도 끝 → 직선 추정)")
     assert values(page, "A", "t f") == ["17", ""]
+    page.fill("#tA", "40")                                # 직접 고친 값은 추정으로 덮지 않음
+    assert values(page, "A", "t f") == ["40", ""]
+    expect(page.locator("#estA")).to_have_text("대중교통 추정은 약 17분 (오늘 경로 한도 끝 → 직선 추정)")
 
 
 def test_works_without_map(page):

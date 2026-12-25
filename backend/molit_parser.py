@@ -26,15 +26,14 @@ def parse_real_estate_xml(xml_data, house_type="아파트"):
     name_tag = HOUSE_TYPES[house_type][1]
     root = ET.fromstring(xml_data)
     items = root.findall(".//item")
-    
+
     parsed_list = []
     for item in items:
         deposit_str = item.findtext("deposit", "0").strip().replace(",", "")
         monthly_rent_str = item.findtext("monthlyRent", "0").strip().replace(",", "")
-        
         area_str = item.findtext("excluUseAr", "0").strip()
-        
-        deal_info = {
+
+        parsed_list.append({
             "building_name": item.findtext(name_tag, "").strip(),
             "house_type": house_type,
             "region_code": item.findtext("sggCd", "").strip(),
@@ -48,11 +47,8 @@ def parse_real_estate_xml(xml_data, house_type="아파트"):
             "deal_day": int(item.findtext("dealDay", "0")),
             "floor": item.findtext("floor", "").strip(),
             "contract_type": item.findtext("contractType", "").strip()      # 신규 / 갱신 / 빈 값
-        }
-        
-        deal_info["deal_type"] = "월세" if deal_info["monthly_rent"] > 0 else "전세"
-        parsed_list.append(deal_info)
-        
+        })
+
     return parsed_list
 
 def recent_months(n=3, today=None):
@@ -101,18 +97,18 @@ def fetch_real_estate_data(deal_ymd, lawd_cd, house_type="아파트"):
     all_deals = []
     page = 1
     failed = False      # 호출 중 오류가 났는지 (마지막 안내 문구를 다르게 출력)
-    
+
     try:
         while True:
             url = (f"{base_url}?serviceKey={api_key}&LAWD_CD={lawd_cd}&DEAL_YMD={deal_ymd}"
-            f"&pageNo={page}&numOfRows={num_of_rows}")
+                   f"&pageNo={page}&numOfRows={num_of_rows}")
             try:
                 response = request_with_wait(url)
             except requests.RequestException as e:
                 print(f"  API 호출 실패: 두 번 모두 응답 없음 ({type(e).__name__})")
                 failed = True
                 break
-        
+
             if response.status_code != 200:
                 print(f"  API 호출 실패 (상태 코드: {response.status_code})")
                 failed = True
