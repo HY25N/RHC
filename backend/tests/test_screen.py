@@ -54,6 +54,7 @@ def page(browser, tmp_path, monkeypatch):
     db = tmp_path / "s.db"
     database.init_db(db)
     database.save_deals(DEALS, db)
+    database.mark_collected(db)                           # 화면 위 '실거래 데이터: … 수집' 줄이 나오게
     monkeypatch.setattr(api, "DB_PATH", db)
     monkeypatch.setattr(api, "find_building_location", lambda code, dong, jibun, name: SPOTS[name])
     monkeypatch.setattr(api, "find_workplace", lambda query, near: [WORK])
