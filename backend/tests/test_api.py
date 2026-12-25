@@ -1,4 +1,4 @@
-# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 건물 검색(집 종류, 동·지번), 거래 2000건 제한·압축·계약 구분·집 종류, /data-info, CORS, DB 경로, DB가 없을 때 503
+# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 건물 검색(집 종류, 동·지번, 지역 이름), 거래 10,000건 제한·압축·계약 구분·집 종류, /data-info(한 번만 세기), CORS, DB 경로, DB가 없을 때 503
 # 진짜 DB 대신 시험마다 임시 DB를 만들어 api.DB_PATH를 바꿔 끼움
 
 import re
@@ -13,7 +13,7 @@ import api
 import database
 import kakao_geocoder
 import molit_parser
-from helpers import BACKEND, deal
+from helpers import BACKEND, deal, make_db
 
 BIG = dict(region_code="11110", house_type="아파트", dong="무악동", jibun="89", building_name="큰단지")
 
@@ -152,6 +152,14 @@ def test_html_finds_address():
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     assert "/address?" in html and "📍 이 주소로 찾기" in html
     assert f"const MAX_ADDRESSES = {kakao_geocoder.HOME_RESULTS};" in html
+    assert f"const MAX_WORKPLACES = {kakao_geocoder.WORK_ADDRESSES};" in html
+
+
+def test_html_does_not_stop_at_capital_area():
+    # v1.13.0부터 전국. 수도권만 된다는 안내가 남아 있지 않고, 통근 시간에 무엇이 빠졌는지 적혀 있음
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "수도권" not in html and "만 고를 수 있어요" not in html
+    assert "KTX 등 기차와 고속버스 제외(시외버스는 일부만 나오고, 버스가 드문 곳은 실제로 더 걸릴 수 있음)" in html
 
 
 def test_html_has_no_example_place():
@@ -405,6 +413,28 @@ def test_search_by_region(search, params, expected):
     assert [name for name, _, _ in search(JAI)(**params)] == expected
 
 
+NATION = [deal(region_code=code, dong=dong, jibun=str(i), building_name=name) for i, (code, dong, name) in enumerate([
+    ("11140", "순화동", "덕수궁자이"), ("26110", "영주동", "부산항자이"), ("26350", "우동", "해운대자이"),
+    ("41610", "경안동", "경안자이"), ("12240", "치평동", "상무자이"), ("12110", "상동", "목포자이"),
+    ("36110", "어진동", "정부청사자이"), ("50110", "연동", "연동자이"), ("50130", "서귀동", "서귀포자이"), ("12110", "옥암동", "광주현대")], 1)]
+
+
+@pytest.mark.parametrize("q, expected", [
+    ("중구 자이", ["덕수궁자이", "부산항자이"]),                          # 이름이 같은 구는 여러 도시를 모두
+    ("부산 중구 자이", ["부산항자이"]),
+    ("광주 자이", ["경안자이", "상무자이"]),                              # 경기 광주시와 옛 광주광역시
+    ("광주광역시 자이", ["상무자이"]),
+    ("전라남도 자이", ["목포자이"]),
+    ("전남광주 자이", ["목포자이", "상무자이"]),
+    ("전남 광주 자이", ["목포자이", "상무자이"]),                         # 띄어 쳐도 같은 곳. 따로 보면 시·군이면서 구인 곳이라 하나도 안 나옴
+    ("전남  광주시 서구 자이", ["상무자이"]), ("전남 광주현대", ["광주현대"]),
+    ("제주시 자이", ["연동자이"]), ("제주 자이", ["서귀포자이", "연동자이"]),
+    ("세종시", ["정부청사자이"]), ("세종", []),
+])
+def test_search_by_region_nationwide(search, q, expected):
+    assert [name for name, _, _ in search(NATION)(q=q)] == expected
+
+
 def test_search_result_has_region_name(search):
     search(JAI)
     [b] = TestClient(api.app).get("/buildings", params={"q": "분당 자이"}).json()
@@ -550,9 +580,22 @@ def test_data_info_empty_db(tmp_path, monkeypatch):
     assert TestClient(api.app).get("/data-info").json() == {"collected_at": None, "latest_deal": None, "deal_count": 0}
 
 
-def test_deals_up_to_2000(client_with):
-    r = client_with(2100).get("/deals", params=BIG)
-    assert r.status_code == 200 and len(r.json()) == 2000
+def test_data_info_counts_once_until_file_changes(tmp_path, monkeypatch):
+    # 화면을 열 때마다 거래를 모두 세면 배포 서버에서 1초 가까이 걸림 → 한 번만 세고 기억함. DB 파일이 바뀌면 다시 셈
+    db = tmp_path / "d.db"
+    make_db(db, 3)
+    monkeypatch.setattr(api, "DB_PATH", db)
+    opened, connect = [], api.get_connection
+    monkeypatch.setattr(api, "get_connection", lambda: opened.append(1) or connect())
+    ask = lambda: TestClient(api.app).get("/data-info").json()["deal_count"]
+    assert [ask(), ask(), len(opened)] == [3, 3, 1]
+    database.save_deals([deal(building_name="새로 수집한 거래")], db)              # 서버를 켜 둔 채 수집함
+    assert [ask(), ask(), len(opened)] == [4, 4, 2]
+
+
+def test_deals_up_to_10000(client_with):
+    r = client_with(10100).get("/deals", params=BIG)
+    assert r.status_code == 200 and len(r.json()) == 10000
 
 
 def test_1445_all_returned_and_gzipped(client_with):
@@ -625,7 +668,7 @@ def test_geocode_404_when_nothing_found(client, monkeypatch):
     monkeypatch.setattr(api, "find_workplace", lambda q, near: [])
     r = client.post("/geocode", json={"query": "없는곳"})
     assert r.status_code == 404
-    assert r.json()["detail"] == "찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요."
+    assert r.json()["detail"] == "찾지 못했습니다. 주소, 역 이름, 회사 이름으로 입력해 보세요."
 
 
 def test_geocode_404_for_blank_without_asking_kakao(client, monkeypatch):
