@@ -1,62 +1,16 @@
 from datetime import timedelta, timezone
 
-import requests
-
-from kakao_geocoder import KAKAO_REST_API_KEY, KAKAO_TIMEOUT, KakaoRequestError, session
+from kakao_geocoder import KakaoRequestError, kakao_get
 
 # 카카오 경로 조회: 대중교통(v1.3.0), 도보·자가용(v1.6.0)
 # - 화면이 POST /route 로 건물·직장 좌표를 보내면, 여기서 카카오를 한 번 불러 경로를 골라 돌려줌
 # - 카카오 정책: 결과(시간·요금·좌표)는 저장·캐시하지 않고 실시간으로만 씀
-# - 서버 로그에 좌표가 남지 않게, 오류 메시지에 카카오 응답 본문을 넣지 않음
 
 ROUTE_URL = "https://dapi.kakao.com/v2/routing/publictraffic"
 WALK_URL = "https://dapi.kakao.com/v2/routing/walk"
 CAR_URL = "https://apis-navi.kakaomobility.com/v1/future/directions"   # 자가용은 카카오모빌리티, 출발 시각을 정할 수 있음
 KST = timezone(timedelta(hours=9))                    # 한국 시간 (배포 서버 시계는 UTC)
 EXTRA_ROUTES = 3           # 가장 빠른 경로 말고 더 보여 줄 경로 수 (카카오 추천 순서)
-
-
-class KakaoQuotaError(KakaoRequestError):
-    """카카오 하루 무료 한도(대중교통·도보 각 1,000건, 자가용 5,000건)를 다 씀 → 화면은 직선 추정으로 대신"""
-
-
-def is_quota_error(response):
-    """한도 초과 응답인지: 429, 또는 400 + 코드 -10 (카카오가 두 가지로 알려 줌)"""
-    if response.status_code == 429:
-        return True
-    if response.status_code != 400:
-        return False
-    try:
-        return response.json().get("code") == -10
-    except ValueError:       # JSON 이 아닌 응답
-        return False
-
-
-def kakao_get(url, params):
-    """
-    카카오 경로 API 한 번 호출 → 응답 JSON (대중교통·도보·자가용이 같이 씀)
-    키 없음·연결 실패(한 번 더 시도 후)·오류 응답이면 KakaoRequestError, 한도 초과면 KakaoQuotaError
-    오류 메시지에는 응답 본문과 주소를 넣지 않음 (좌표가 있을 수 있음)
-    """
-    if not KAKAO_REST_API_KEY:
-        raise KakaoRequestError("KAKAO_REST_API_KEY가 설정되지 않았습니다.")
-
-    headers = {"Authorization": f"KakaoAK {KAKAO_REST_API_KEY}"}
-    for attempt in (1, 2):   # 연결이 끊기는 경우 한 번 더
-        try:
-            response = session.get(url, headers=headers, params=params, timeout=KAKAO_TIMEOUT)
-        except requests.RequestException as e:
-            if attempt == 2:
-                raise KakaoRequestError(f"연결 실패: {type(e).__name__}") from e
-            continue
-        if is_quota_error(response):
-            raise KakaoQuotaError(f"한도 초과 (Status Code {response.status_code})")
-        if response.status_code != 200:
-            raise KakaoRequestError(f"Status Code {response.status_code}")
-        try:
-            return response.json()
-        except ValueError as e:                        # 200 인데 JSON 이 아님 (점검 안내 화면 등)
-            raise KakaoRequestError("JSON 이 아닌 응답") from e
 
 
 def fetch_transit_routes(start_lat, start_lng, end_lat, end_lng):
@@ -70,13 +24,13 @@ def fetch_transit_routes(start_lat, start_lng, end_lat, end_lng):
     return body.get("routes") or []
 
 
-def pick_routes(routes, extra=EXTRA_ROUTES):
-    """0번 = 가장 빠른 경로(시간이 같으면 추천 순서가 앞선 것), 그다음 나머지를 카카오 추천 순서대로 extra 개"""
+def pick_routes(routes):
+    """0번 = 가장 빠른 경로(시간이 같으면 추천 순서가 앞선 것), 그다음 나머지를 카카오 추천 순서대로 EXTRA_ROUTES 개"""
     if not routes:
         return []
     fastest = min(range(len(routes)), key=lambda i: routes[i]["properties"]["totalTime"])   # 같으면 앞 번호
     others = [r for i, r in enumerate(routes) if i != fastest]
-    return [routes[fastest]] + others[:extra]
+    return [routes[fastest]] + others[:EXTRA_ROUTES]
 
 
 def to_minutes(seconds):

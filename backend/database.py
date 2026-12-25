@@ -74,10 +74,8 @@ def save_deals(deals, db_path=DB_PATH):
     이미 있는 거래는 건너뛰되, 계약 구분이 비어 있으면 이번 값으로 채움 (빈 값으로 지우지는 않음)"""
     rows = [{
         **d,
-        "house_type": d.get("house_type", "아파트"),      # parser가 house_type을 안 주면 아파트
-        "jibun": d.get("jibun", ""),                      # parser가 jibun을 안 주면 빈 값
         "deal_ymd": d["deal_year"] * 10000 + d["deal_month"] * 100 + d["deal_day"],
-        "contract": CONTRACTS.get(d.get("contract_type", ""), 0),
+        "contract": CONTRACTS.get(d["contract_type"], 0),      # 처음 보는 글자는 0(모름)
     } for d in deals]
 
     conn = sqlite3.connect(db_path)
@@ -112,7 +110,3 @@ def delete_old_deals(oldest_ym, db_path=DB_PATH):
         return deleted
     finally:
         conn.close()
-
-
-if __name__ == "__main__":
-    init_db()

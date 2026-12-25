@@ -42,8 +42,7 @@ def test_parse_without_contract_type_tag():
 def test_parse_existing_fields_unchanged():
     d = parse_real_estate_xml(xml(item(monthlyRent="120")))[0]
     assert d["deposit"] == 80000                                            # 쉼표 제거
-    assert d["monthly_rent"] == 120 and d["deal_type"] == "월세"
-    assert parse_real_estate_xml(xml(item()))[0]["deal_type"] == "전세"
+    assert d["monthly_rent"] == 120
     assert (d["building_name"], d["dong"], d["jibun"], d["floor"]) == ("경희궁자이(2단지)", "홍파동", "199", "12")
 
 

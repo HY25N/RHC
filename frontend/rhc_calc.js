@@ -52,8 +52,8 @@ function distanceKm(lat1, lng1, lat2, lng2) {
 
 // 편도 통근 시간(분) 추정: 직선거리 ÷ 속도 + 여유 시간. mode 는 COMMUTE_MODES 의 키
 function estimateCommute(km, mode) {
-  const m = COMMUTE_MODES[mode] || COMMUTE_MODES.transit;   // 모르는 값이면 대중교통
-  return Math.round(km / m.kmh * 60 + m.buffer);
+  const { kmh, buffer } = COMMUTE_MODES[mode];
+  return Math.round(km / kmh * 60 + buffer);
 }
 
 // 대중교통 경로 요금 글자: '1,550원', 범위면 '1,500~2,500원', 요금이 없으면 ''
@@ -95,8 +95,7 @@ function walkGaps(r, start, end) {
   if (r.lines.length === 0) return [];
   const spot = ([latitude, longitude]) => ({ latitude, longitude });
   const first = spot(r.lines[0].points[0]), last = spot(r.lines[r.lines.length - 1].points.slice(-1)[0]);
-  const from = { latitude: start.latitude, longitude: start.longitude }, to = { latitude: end.latitude, longitude: end.longitude };
-  return [[from, first], [last, to]].filter(([a, b]) => distanceKm(a.latitude, a.longitude, b.latitude, b.longitude) > 0.03);
+  return [[start, first], [last, end]].filter(([a, b]) => distanceKm(a.latitude, a.longitude, b.latitude, b.longitude) > 0.03);
 }
 
 // 아직 안 넣은 값 안내: 빠진 채로 계산돼 실제보다 싸게 보이는 것을 알려 줌. 다 넣었으면 ''
@@ -136,14 +135,12 @@ function calcListing(x, ctx) {
   const total = cash + hidden;                                                // RHC
   const area = x.area > 0 ? x.area : null;                                    // 면적이 없으면 평·평당 표시 안 함
   return {
-    name: x.name, fixed, loan, loanInterest, depositLoss, fare: x.fare, commuteHours, timeCost, noCommute: !!x.noCommute,
-    cash, hidden,
-    total,
+    name: x.name, fixed, loanInterest, depositLoss, fare: x.fare, commuteHours, timeCost, noCommute: !!x.noCommute,
+    cash, hidden, total,
     nonTime: cash + depositLoss,                                              // 시간을 뺀 비용 (손익분기 계산용)
     area,
     pyeong: area && toPyeong(area),
     perPyeong: area && total / toPyeong(area),                                // 평당 월 비용
-    perSqm: area && total / area,                                             // ㎡당 월 비용
   };
 }
 
@@ -190,7 +187,7 @@ function verdictText(A, B, cmp) {
   if (be && be.wonPerHour === null) {
     breakeven = `매물 ${be.fast}는 돈도 덜 들고 통근도 월 ${fmt(be.hoursSaved)}시간 짧습니다.`;
   } else if (be) {
-    breakeven = `손익분기: 내 시간이 시간당 ${be.wonPerHour.toLocaleString('ko-KR')}원보다 비싸면 매물 ${be.fast}가 유리 ` + `(월 ${fmt(be.extra)}만원 더 들고 통근 ${fmt(be.hoursSaved)}시간 짧음)`;
+    breakeven = `손익분기: 내 시간이 시간당 ${be.wonPerHour.toLocaleString('ko-KR')}원보다 비싸면 매물 ${be.fast}가 유리 (월 ${fmt(be.extra)}만원 더 들고 통근 ${fmt(be.hoursSaved)}시간 짧음)`;
   }
   const areaWarning = cmp.areaGap === null ? '' :
     `면적 차이 ${Math.round(cmp.areaGap * 100)}% (A ${fmt(A.pyeong)}평 · B ${fmt(B.pyeong)}평) · 평당 비용도 보세요`;
@@ -293,7 +290,7 @@ function hasNumber(q) {
   return /\d/.test(q);
 }
 
-// 거래 d 로 채운 뒤 고치지 않은 칸의 이름 (주소로 집을 바꾸면 이 칸만 비움: 앞 건물의 값이 새 집 값으로 남지 않게)
+// 거래 d 로 채운 뒤 고치지 않은 칸의 이름 (집을 바꾸거나 지우면 이 칸만 비움: 앞 건물의 값이 새 집 값으로 남지 않게)
 // now 는 지금 입력칸의 글자 { deposit, rent }. d 가 null 이면(거래로 채운 적 없음) 빈 목록
 function dealLeftovers(d, now) {
   if (!d) return [];

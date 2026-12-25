@@ -29,7 +29,6 @@ test('hourly wage is 0 when hours or days are 0', () => {
 test('commute estimate keeps report values', () => {
   assert.equal(calc.estimateCommute(4.3, 'transit'), 27);
   assert.equal(calc.estimateCommute(8.7, 'transit'), 45);
-  assert.equal(calc.estimateCommute(8.7, 'nope'), 45);   // 모르는 수단 → 대중교통
   assert.equal(calc.estimateCommute(2, 'walk'), 30);
 });
 
@@ -68,7 +67,6 @@ test('time value 0 and 100', () => {
 
 test('loan larger than deposit', () => {
   const r = calc.calcListing({ ...A, deposit: 1000, loanAmount: 2000 }, ctx50);
-  assert.equal(r.loan, 1000);
   assert.equal(r.depositLoss, 0);
   near(r.loanInterest, 1000 * 3.5 / 1200, 1e-9);
 });
@@ -76,13 +74,12 @@ test('loan larger than deposit', () => {
 test('empty inputs give zeros', () => {
   const zero = { name: '', deposit: 0, loanAmount: 0, loanRate: 0, rent: 0, mgmt: 0, util: 0, commuteMin: 0, fare: 0 };
   const r = calc.calcListing(zero, ctx50);
-  for (const k of ['fixed', 'loan', 'loanInterest', 'depositLoss', 'fare', 'commuteHours', 'timeCost', 'cash', 'hidden', 'total', 'nonTime'])
+  for (const k of ['fixed', 'loanInterest', 'depositLoss', 'fare', 'commuteHours', 'timeCost', 'cash', 'hidden', 'total', 'nonTime'])
     assert.equal(r[k], 0, k);
 });
 
 test('negative numbers do not make negative deposit costs', () => {
   const r = calc.calcListing({ ...A, deposit: -500, loanAmount: -100 }, ctx50);
-  assert.equal(r.loan, 0);
   assert.equal(r.loanInterest, 0);
   assert.equal(r.depositLoss, 0);
 });
@@ -214,8 +211,6 @@ test('per pyeong yongsan', () => {
   near(a.pyeong, 7.5625, 1e-9);
   near(a.perPyeong, 17.854, 0.001);
   near(b.perPyeong, 18.225, 0.001);
-  near(a.perSqm, 5.401, 0.001);
-  near(b.perSqm, 5.513, 0.001);
 });
 
 test('area warning yongsan', () => {
@@ -238,7 +233,6 @@ test('area zero or missing', () => {
     const a = withArea(A, area);
     assert.equal(a.pyeong, null);
     assert.equal(a.perPyeong, null);
-    assert.equal(a.perSqm, null);
     const c = calc.compareListings(a, withArea(B, 16));
     assert.equal(c.areaGap, null);
     assert.equal(calc.verdictText(a, withArea(B, 16), c).areaWarning, '');

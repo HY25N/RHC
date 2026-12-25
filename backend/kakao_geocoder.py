@@ -4,16 +4,54 @@ import requests
 from dotenv import load_dotenv
 from regions import REGIONS, region_name, sido_name
 
-# .env 파일에서 환경변수 로드 (.env 위치에 맞게 설정)
-load_dotenv()
-# backend/.env 에 있는 경우: load_dotenv(dotenv_path='backend/.env')
+load_dotenv()              # .env 파일의 키를 읽음
 
 KAKAO_REST_API_KEY = os.getenv("KAKAO_REST_API_KEY")
-KAKAO_TIMEOUT = 5          # 카카오의 답을 기다리는 시간(초). 한 번 더 시도하므로 많아야 10초 (kakao_route.py 도 씀)
-session = requests.Session()    # 카카오와 한 번 맺은 연결을 이어 씀 (kakao_route.py 도 씀). 요청마다 새로 맺으면 싱가포르에 있는 배포 서버에서 느림
+KAKAO_TIMEOUT = 5          # 카카오의 답을 기다리는 시간(초). 한 번 더 시도하므로 많아야 10초
+session = requests.Session()    # 카카오와 한 번 맺은 연결을 이어 씀. 요청마다 새로 맺으면 싱가포르에 있는 배포 서버에서 느림
 
 class KakaoRequestError(Exception):
     """카카오에 연결하지 못하거나(시간 초과) 오류 응답을 받음 → '주소 없음'과 구별"""
+
+class KakaoQuotaError(KakaoRequestError):
+    """카카오 하루 무료 한도를 다 씀 (경로는 대중교통·도보 각 1,000건, 자가용 5,000건 → 화면은 직선 추정으로 대신)"""
+
+def is_quota_error(response):
+    """한도 초과 응답인지: 429, 또는 400 + 코드 -10 (카카오가 두 가지로 알려 줌)"""
+    if response.status_code == 429:
+        return True
+    if response.status_code != 400:
+        return False
+    try:
+        return response.json().get("code") == -10
+    except ValueError:       # JSON 이 아닌 응답
+        return False
+
+def kakao_get(url, params):
+    """
+    카카오 API 한 번 호출 → 응답 JSON (주소·장소 검색과 경로가 같이 씀)
+    키 없음·연결 실패(한 번 더 시도 후)·오류 응답이면 KakaoRequestError, 한도 초과면 KakaoQuotaError
+    오류 메시지는 서버 기록에 찍히므로 응답 본문과 주소를 넣지 않음 (좌표가 있을 수 있음)
+    """
+    if not KAKAO_REST_API_KEY:
+        raise KakaoRequestError("KAKAO_REST_API_KEY가 설정되지 않았습니다.")
+
+    headers = {"Authorization": f"KakaoAK {KAKAO_REST_API_KEY}"}
+    for attempt in (1, 2):   # 연결이 끊기는 경우 한 번 더
+        try:
+            response = session.get(url, headers=headers, params=params, timeout=KAKAO_TIMEOUT)
+        except requests.RequestException as e:
+            if attempt == 2:
+                raise KakaoRequestError(f"연결 실패: {type(e).__name__}") from e
+            continue
+        if is_quota_error(response):
+            raise KakaoQuotaError(f"한도 초과 (Status Code {response.status_code})")
+        if response.status_code != 200:
+            raise KakaoRequestError(f"Status Code {response.status_code}")
+        try:
+            return response.json()
+        except ValueError as e:                        # 200 인데 JSON 이 아님 (점검 안내 화면 등)
+            raise KakaoRequestError("JSON 이 아닌 응답") from e
 
 LONG_SIDO = re.compile(r"^(\S+?)(특별자치도|특별자치시|통합특별시)(?=\s|$)")     # 카카오가 길게 주는 시·도 이름 (주소의 맨 앞)
 
@@ -24,33 +62,14 @@ def short_sido(address):
 def _kakao_documents(kind, params):
     """
     카카오 로컬 검색 한 번. kind 는 'address'(주소) 또는 'keyword'(장소 이름). 결과 documents 목록을 돌려줌
-    주소의 긴 시·도 이름은 받은 자리에서 바로 줄임 → 이 뒤로는 어디서나 짧은 이름만 씀
-    연결 실패면 한 번 더 시도, 그래도 실패하거나 오류 응답·키 없음이면 KakaoRequestError 발생
+    주소의 긴 시·도 이름은 받은 자리에서 바로 줄임 → 이 뒤로는 어디서나 짧은 이름만 씀. 오류는 kakao_get 과 같음
     """
-    if not KAKAO_REST_API_KEY:
-        raise KakaoRequestError("KAKAO_REST_API_KEY가 설정되지 않았습니다.")
-
-    url = f"https://dapi.kakao.com/v2/local/search/{kind}.json"
-    headers = {"Authorization": f"KakaoAK {KAKAO_REST_API_KEY}"}
-
-    for attempt in (1, 2):   # 연결이 끊기는 경우 한 번 더
-        try:
-            response = session.get(url, headers=headers, params=params, timeout=KAKAO_TIMEOUT)
-        except requests.RequestException as e:
-            if attempt == 2:
-                raise KakaoRequestError(f"연결 실패: {type(e).__name__}") from e
-            continue
-        if response.status_code != 200:
-            raise KakaoRequestError(f"Status Code {response.status_code}")   # 서버 기록에 찍히므로 응답 본문은 넣지 않음
-        try:
-            documents = response.json().get("documents") or []
-        except ValueError as e:                        # 200 인데 JSON 이 아님 (점검 안내 화면 등)
-            raise KakaoRequestError("JSON 이 아닌 응답") from e
-        for d in documents:
-            for key in ("address_name", "road_address_name"):
-                if d.get(key):
-                    d[key] = short_sido(d[key])
-        return documents
+    documents = kakao_get(f"https://dapi.kakao.com/v2/local/search/{kind}.json", params).get("documents") or []
+    for d in documents:
+        for key in ("address_name", "road_address_name"):
+            if d.get(key):
+                d[key] = short_sido(d[key])
+    return documents
 
 EXACT_ADDRESS = ("REGION_ADDR", "ROAD_ADDR")   # 지번 주소·도로명 주소 = 정확한 위치 (REGION·ROAD 는 동네·도로 전체)
 

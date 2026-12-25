@@ -15,8 +15,8 @@ from pydantic import BaseModel, Field
 
 from database import DB_PATH
 from guard import HideQuery, kakao_limit
-from kakao_geocoder import KakaoRequestError, find_building_location, find_home, find_workplace, region_center
-from kakao_route import KakaoQuotaError, find_car_routes, find_transit_routes, find_walk_routes, next_workday_8am
+from kakao_geocoder import KakaoQuotaError, KakaoRequestError, find_building_location, find_home, find_workplace, region_center
+from kakao_route import find_car_routes, find_transit_routes, find_walk_routes, next_workday_8am
 from regions import REGIONS, region_name, word_regions
 
 # 배포 서버(Render 가 환경 변수 RENDER 를 넣어 줌)에서는 /docs 를 끔: 아무나 눌러 보면서 카카오 한도를 쓰지 않게
@@ -155,6 +155,7 @@ def search_buildings(
     # 같은 동 이름이 여러 곳에 있으므로(예: 신사동) 지역 이름을 같이 보냄
     return [{**dict(r), "region": region_name(r["region_code"])} for r in rows]
 
+
 @app.get("/deals")
 def building_deals(
     region_code: str = Query(..., description="시군구 코드 (예: 11110)"),
@@ -185,6 +186,13 @@ def building_deals(
         conn.close()
     return [dict(r) for r in rows]
 
+
+def kakao_failed(path, error, service="주소 검색"):
+    """카카오 오류를 서버 기록에 남기고 화면에 보낼 502 를 만듦. error 에는 상태 코드만 있음 (좌표·주소·카카오 응답 본문 없음)"""
+    log.warning("%s 카카오 오류: %s", path, error)
+    return HTTPException(status_code=502, detail=f"{service} 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
+
+
 class Point(BaseModel):
     """좌표 하나 (한국 안만: 위도 33~39, 경도 124~132)"""
     latitude: float = Field(ge=33, le=39)
@@ -210,8 +218,7 @@ def geocode(body: WorkplaceRequest):
             near = (body.near.latitude, body.near.longitude) if body.near else region_center(region) if region else None
             results = find_workplace(query, near)
         except KakaoRequestError as e:
-            log.warning("/geocode 카카오 오류: %s", e)
-            raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
+            raise kakao_failed("/geocode", e)
     if not results:
         raise HTTPException(status_code=404, detail="찾지 못했습니다. 주소, 역 이름, 회사 이름으로 입력해 보세요.")
     return {"results": results}
@@ -229,8 +236,7 @@ def home_address(
         try:
             results = find_home(query, region)
         except KakaoRequestError as e:
-            log.warning("/address 카카오 오류: %s", str(e).split(":")[0])   # 상태 코드까지만 (카카오 응답 본문은 남기지 않음)
-            raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
+            raise kakao_failed("/address", e)
     if not results:
         raise HTTPException(status_code=404, detail="주소를 찾지 못했습니다. 동과 번지나 도로명 주소로 입력해 보세요.")
     return {"results": results}
@@ -270,8 +276,7 @@ def building_location(
     try:
         found = find_building_location(region_code, dong, jibun, building_name)
     except KakaoRequestError as e:
-        log.warning("/location 카카오 오류: %s", e)
-        raise HTTPException(status_code=502, detail="주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
+        raise kakao_failed("/location", e)
     if found is None:
         raise HTTPException(status_code=404, detail="건물 위치를 찾지 못했습니다.")
     return {"latitude": found[0], "longitude": found[1]}
@@ -302,8 +307,7 @@ def commute_route(body: RouteRequest):
     except KakaoQuotaError:
         raise HTTPException(status_code=429, detail="오늘 경로 조회 한도를 다 썼습니다. 직선거리로 추정합니다.")
     except KakaoRequestError as e:
-        log.warning("/route 카카오 오류: %s", e)   # e 에는 상태 코드만 있음 (좌표 없음)
-        raise HTTPException(status_code=502, detail="경로 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
+        raise kakao_failed("/route", e, "경로")
     if not routes:
         raise HTTPException(status_code=404, detail="경로를 찾지 못했습니다.")
     return {"routes": routes, "departure": departure.strftime("%Y-%m-%dT%H:%M") if departure else None}

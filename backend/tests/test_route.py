@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import requests
 
+import kakao_geocoder as kg
 import kakao_route as kr
 
 
@@ -51,8 +52,8 @@ def fake(monkeypatch):
             raise r
         return r
 
-    monkeypatch.setattr(kr, "KAKAO_REST_API_KEY", "x")
-    monkeypatch.setattr(kr.session, "get", get)
+    monkeypatch.setattr(kg, "KAKAO_REST_API_KEY", "x")
+    monkeypatch.setattr(kg.session, "get", get)
     return log, plan
 
 
@@ -278,7 +279,7 @@ def test_car_error_message_has_no_coordinates(fake):
     # 자가용은 좌표가 요청 주소에 들어가므로 연결 오류 메시지에도 주소가 섞이지 않는지 확인
     _, plan = fake
     plan += [requests.ConnectionError("/v1/future/directions?origin=126.9123,37.5123")] * 2
-    with pytest.raises(kr.KakaoRequestError) as e:
+    with pytest.raises(kg.KakaoRequestError) as e:
         kr.find_car_routes(37.5123, 126.9123, 37.56, 126.97, DEPARTURE)
     assert "126.9123" not in str(e.value) and "37.5123" not in str(e.value)
 
@@ -301,23 +302,23 @@ def test_ok_without_routes_returns_empty(fake):
 def test_invalid_request_raises(fake):
     _, plan = fake
     plan += [Resp(body={"status": "INVALID_REQUEST"})]
-    with pytest.raises(kr.KakaoRequestError):
+    with pytest.raises(kg.KakaoRequestError):
         kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
 
 
 def test_429_raises_quota(fake):
     _, plan = fake
     plan += [Resp(429)]
-    with pytest.raises(kr.KakaoQuotaError):
+    with pytest.raises(kg.KakaoQuotaError):
         kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
-    assert issubclass(kr.KakaoQuotaError, kr.KakaoRequestError)        # api 에서 429 를 먼저 구별, 나머지는 502
+    assert issubclass(kg.KakaoQuotaError, kg.KakaoRequestError)        # api 에서 429 를 먼저 구별, 나머지는 502
 
 
 def test_400_code_minus_10_is_quota(fake):
     # 카카오는 한도를 넘으면 429 말고 400 + 코드 -10 으로 알려 주기도 함
     _, plan = fake
     plan += [Resp(400, body={"code": -10, "msg": "API limit has been exceeded."})]
-    with pytest.raises(kr.KakaoQuotaError):
+    with pytest.raises(kg.KakaoQuotaError):
         kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
 
 
@@ -325,60 +326,23 @@ def test_400_code_minus_10_is_quota(fake):
 def test_other_400_is_not_quota(fake, body):
     _, plan = fake
     plan += [Resp(400, body=body)]
-    with pytest.raises(kr.KakaoRequestError) as e:
+    with pytest.raises(kg.KakaoRequestError) as e:
         kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
-    assert not isinstance(e.value, kr.KakaoQuotaError)
+    assert not isinstance(e.value, kg.KakaoQuotaError)
 
 
 def test_500_raises(fake):
     _, plan = fake
     plan += [Resp(500)]
-    with pytest.raises(kr.KakaoRequestError) as e:
+    with pytest.raises(kg.KakaoRequestError) as e:
         kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
-    assert not isinstance(e.value, kr.KakaoQuotaError)
-
-
-def test_timeout_retried_once(fake):
-    log, plan = fake
-    plan += [requests.ConnectTimeout(), ok(route(600))]
-    assert len(kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)) == 1
-    assert len(log) == 2
-
-
-def test_timeout_twice_raises(fake):
-    _, plan = fake
-    plan += [requests.ConnectTimeout(), requests.ConnectTimeout()]
-    with pytest.raises(kr.KakaoRequestError):
-        kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
-
-
-def test_waits_5_seconds_at_most(monkeypatch):
-    # 카카오가 멈추면 한 번에 5초까지만 기다림 (한 번 더 시도하므로 많아야 10초)
-    waited = []
-
-    def get(*args, timeout=None, **kwargs):
-        waited.append(timeout)
-        raise requests.Timeout()
-
-    monkeypatch.setattr(kr, "KAKAO_REST_API_KEY", "x")
-    monkeypatch.setattr(kr.session, "get", get)
-    with pytest.raises(kr.KakaoRequestError):
-        kr.find_walk_routes(37.5, 126.9, 37.56, 126.97)
-    assert waited == [5, 5]
-
-
-def test_broken_answer_raises(fake):
-    # 카카오가 200 인데 JSON 이 아닌 것(점검 안내 화면 등)을 주면 '카카오 문제'로 알림
-    _, plan = fake
-    plan += [Resp(body=ValueError("JSON 아님"))]
-    with pytest.raises(kr.KakaoRequestError):
-        kr.find_walk_routes(37.5, 126.9, 37.56, 126.97)
+    assert not isinstance(e.value, kg.KakaoQuotaError)
 
 
 def test_no_key_raises(fake, monkeypatch):
     log, _ = fake
-    monkeypatch.setattr(kr, "KAKAO_REST_API_KEY", None)
-    with pytest.raises(kr.KakaoRequestError):
+    monkeypatch.setattr(kg, "KAKAO_REST_API_KEY", None)
+    with pytest.raises(kg.KakaoRequestError):
         kr.fetch_transit_routes(37.5, 126.9, 37.56, 126.97)
     assert log == []                                                    # 키가 없으면 카카오에 묻지 않음
 
@@ -387,6 +351,6 @@ def test_error_message_has_no_coordinates(fake):
     # 오류 메시지는 서버 로그(print)에 찍힘 → 카카오 응답 본문(좌표가 들어 있을 수 있음)을 넣지 않음
     _, plan = fake
     plan += [Resp(500, text='{"start_x": 126.9123, "start_y": 37.5123}')]
-    with pytest.raises(kr.KakaoRequestError) as e:
+    with pytest.raises(kg.KakaoRequestError) as e:
         kr.fetch_transit_routes(37.5123, 126.9123, 37.56, 126.97)
     assert "126.9123" not in str(e.value) and "37.5123" not in str(e.value)

@@ -1,7 +1,10 @@
 # 화면 시험: 진짜 브라우저(크롬, 없으면 엣지)로 화면을 열어 사람처럼 고르고 누른 뒤, 보이는 값이 맞는지 봄
 # 서버는 진짜 코드(api.app)에 작은 가짜 DB, 카카오는 가짜 답과 가짜 지도(fake_kakao_map.js) → 키·인터넷·포트가 필요 없음
 
+import json
+import re
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +13,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 import api
 import database
 from helpers import deal
-from kakao_route import KakaoQuotaError
+from kakao_geocoder import KakaoQuotaError
 
 SITE = "http://rhc.test"                                  # 진짜로 있는 주소가 아님. 모든 요청을 아래 answer 가 대신 받음
 FAKE_MAP = (Path(__file__).parent / "fake_kakao_map.js").read_text(encoding="utf-8")
@@ -419,6 +422,87 @@ def test_one_blank_commute_stops_verdict(page):
     page.fill("#rB", "60")
     expect(page.locator("#verdict")).to_have_text("매물 B의 통근 시간이 있어야 비교할 수 있어요.")
     expect(page.locator("#missing")).to_have_text("빈칸은 0원으로 계산했어요: 관리비(A·B) · 공과금(A·B) · 교통비(B)")
+
+
+def test_shows_when_data_was_collected(page):
+    expect(page.locator("#dataInfo")).to_have_text(re.compile(r"^실거래 데이터: \d{4}-\d\d-\d\d 수집 · 최근 계약 2026-12-01 \(국토교통부\)$"))
+    expect(page.locator("#dataInfo")).to_be_visible()
+
+
+def test_new_search_replaces_list(page):
+    page.fill("#qA", "마을")
+    expect(page.locator("#resA li")).to_have_count(2)
+    page.fill("#qA", "하늘")
+    expect(page.locator("#resA li")).to_have_count(1)
+
+
+def test_places_are_sent_in_body(page):
+    # 직장 이름과 좌표는 주소가 아니라 본문으로 보냄 (서버 접속 기록에 남지 않게). 집에서는 좌표만 보냄
+    asked = []
+    page.on("request", lambda r: asked.append((unquote(r.url), r.post_data)))
+    pick(page, "A", "하늘")
+    expect(page.locator(".pin.A")).to_be_visible()
+    pick_work(page)
+    expect(page.locator("#tA")).to_have_value("20")
+    home, work = dict(latitude=37.57, longitude=126.96), dict(latitude=37.566, longitude=126.978)
+    sent = [(url.removeprefix(SITE), json.loads(body)) for url, body in asked if body]
+    assert sent[:2] == [("/geocode", dict(query="우리회사", near=home)), ("/route", dict(start=home, end=work, mode="transit"))]
+    assert not [url for url, _ in asked if re.search(r"우리회사|37\.5|126\.9", url)]
+
+
+@pytest.mark.parametrize("button, shown", [("#resA li", "신규 계약"), ("#resA li.addr", "직접 입력"), (".pin.A button", "")],
+                         ids=["건물", "주소", "지우기"])
+def test_choosing_stops_waiting_search(page, button, shown):
+    # 글자를 고치자마자 고르거나 지우면, 0.3초 뒤에 시작하려던 검색을 그만둠 (그대로 두면 방금 나온 안내가 지워지고 목록이 다시 열림)
+    pick(page, "A", "하늘")
+    expect(page.locator(".pin.A")).to_be_visible()
+    page.fill("#qA", "무악동 89")
+    page.wait_for_selector("#resA li.addr")
+    page.evaluate("""button => {
+        const box = document.getElementById('qA');
+        box.value = '무악동 8';
+        box.dispatchEvent(new Event('input'));
+        document.querySelector(button).click();
+    }""", button)
+    page.wait_for_timeout(500)
+    expect(page.locator("#resA")).to_be_hidden()
+    status = page.inner_text("#sA")
+    assert shown in status if shown else status == ""
+
+
+def test_late_search_result_is_dropped(page):
+    # 이미 물어본 검색의 답이 늦게 와도, 그 사이 집을 지웠으면 목록을 열지 않음
+    pick(page, "A", "하늘")
+    expect(page.locator(".pin.A")).to_be_visible()
+    late = []
+    page.route("**/buildings?*", late.append)             # 답을 붙잡아 둠
+    with page.expect_request("**/buildings?*"):
+        page.fill("#qA", "바다")
+    page.click(".pin.A button")
+    with page.expect_response("**/buildings?*"):
+        late[0].fallback()                                # 이제 답을 보냄
+    page.wait_for_timeout(100)
+    expect(page.locator("#resA")).to_be_hidden()
+    assert page.inner_text("#sA") == ""
+
+
+def test_choose_with_keyboard(page, monkeypatch):
+    # 직장 목록과 건물 목록 모두 Tab 으로 옮겨 가서 Enter 로 고를 수 있음
+    lot = "서울 중구 정동 1"
+    monkeypatch.setattr(api, "find_workplace", lambda query, near: [WORK, dict(WORK, name=lot, address=lot, category="주소")])
+    page.fill("#work", "우리회사")
+    page.press("#work", "Enter")
+    expect(page.locator("#workRes li")).to_have_text(["우리회사서울 중구 태평로1가 31 · 회사", "서울 중구 정동 1주소"])
+    page.press("#workBtn", "Tab")
+    page.keyboard.press("Enter")
+    expect(page.locator("#workMsg")).to_have_text("직장: 우리회사 (서울 중구 태평로1가 31)")
+    expect(page.locator("#workRes")).to_be_hidden()
+    page.fill("#qA", "하늘")
+    page.wait_for_selector("#resA li")
+    page.press("#qA", "Tab")
+    page.keyboard.press("Enter")
+    expect(page.locator("#nA")).to_have_value("하늘아파트")
+    expect(page.locator("#resA")).to_be_hidden()
 
 
 def test_new_home_clears_old_values(page, monkeypatch):

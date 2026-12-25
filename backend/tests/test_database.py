@@ -76,10 +76,9 @@ def test_init_does_not_touch_other_version(tmp_path):
 
 # ---------- 저장 ----------
 
-def test_save_default_house_type_is_apartment(db):
+def test_same_deal_saved_once(db):
     assert database.save_deals([deal()], db) == 1
     assert database.save_deals([deal()], db) == 0            # 같은 거래는 중복 스킵
-    assert q(db, "SELECT house_type FROM buildings") == [("아파트",)]
 
 
 def test_same_deal_different_house_type_both_saved(db):
