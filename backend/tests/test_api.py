@@ -14,6 +14,7 @@ import database
 import kakao_geocoder
 import molit_parser
 from helpers import BACKEND, deal, make_db
+from regions import SIDOS
 
 BIG = dict(region_code="11110", house_type="아파트", dong="무악동", jibun="89", building_name="큰단지")
 
@@ -127,6 +128,12 @@ def test_html_finds_address():
     assert "/address?" in html and "📍 이 주소로 찾기" in html
     assert f"const MAX_ADDRESSES = {kakao_geocoder.HOME_RESULTS};" in html
     assert f"const MAX_WORKPLACES = {kakao_geocoder.WORK_ADDRESSES};" in html
+
+
+def test_wide_levels_are_known_regions():
+    # 지도 확대 단계를 따로 정해 둔 시·도 이름은 모두 지역 표에 있어야 함 (행정구역 이름이 바뀌면 rhc_calc.js 도 같이 고치게)
+    names = re.search(r"const WIDE_LEVELS = \{(.*?)\};", api.CALC_FILE.read_text(encoding="utf-8")).group(1)
+    assert set(re.findall(r"(\w+):", names)) <= set(SIDOS)
 
 
 def test_html_does_not_stop_at_capital_area():

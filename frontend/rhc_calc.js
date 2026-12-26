@@ -14,6 +14,10 @@ const COMMUTE_MODES = {
   walk:    { label: '도보',     kmh: 4,  buffer: 0  },
 };
 
+// 직선거리가 이보다 멀면(km) 먼 통근: 경로를 못 받아도 추정하지 않고, 대중교통이면 KTX_NOTE 를 보여 줌
+const FAR_KM = 40;
+const KTX_NOTE = 'KTX와 고속·시외버스는 빠졌을 수 있어요. 타신다면 통근 시간과 교통비를 고쳐 주세요.';   // 카카오 대중교통 경로에 없는 것
+
 // 통근 시간 가치: 통근 1시간을 내 시급의 몇 %로 볼지 (기본 50% = 미국 교통부 출퇴근 기준)
 const TIME_VALUES = [
   { value: 0,   label: '시간 제외(0%)' },
@@ -50,8 +54,9 @@ function distanceKm(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-// 편도 통근 시간(분) 추정: 직선거리 ÷ 속도 + 여유 시간. mode 는 COMMUTE_MODES 의 키
+// 편도 통근 시간(분) 추정: 직선거리 ÷ 속도 + 여유 시간. mode 는 COMMUTE_MODES 의 키. 먼 통근은 크게 틀리므로 null (강릉 → 서울이 696분으로 나왔음)
 function estimateCommute(km, mode) {
+  if (km > FAR_KM) return null;
   const { kmh, buffer } = COMMUTE_MODES[mode];
   return Math.round(km / kmh * 60 + buffer);
 }
@@ -87,6 +92,12 @@ function routeNote(mode, r, departure) {
   const [y, m, d, h] = departure.split(/[-T:]/).map(Number);
   const day = '일월화수목금토'[new Date(y, m - 1, d).getDay()];
   return `${km} · ${m}/${d}(${day}) ${h}시 출발 기준 (주차 제외)`;
+}
+
+// 먼 통근의 경로를 못 받았을 때 넣어 달라는 글자. blank 는 아직 빈칸인 것 ['통근 시간', '교통비']. 다 넣었으면 ''
+function fillInText(blank) {
+  if (blank.length === 0) return '';
+  return `${blank.join('과 ')}${blank.includes('교통비') ? '를' : '을'} 직접 넣어 주세요.`;
 }
 
 // 대중교통 경로에서 좌표가 빠진 걷는 구간 [[출발, 도착], …]: 집 → 첫 정류장, 마지막 정류장 → 직장 (30m 안이면 뺌)
@@ -347,6 +358,12 @@ function regionCode(regions, sido, city, gu) {
   return codes[0].slice(0, n);
 }
 
+// 지역을 골랐을 때 지도의 확대 단계 (클수록 멀리). 시·군·구까지 고르면 8, 시·도만 고르면 통째로 보이는 단계: 특별시·광역시 10, 나머지는 WIDE_LEVELS
+const WIDE_LEVELS = { 경기: 12, 강원: 12, 충북: 12, 충남: 12, 전북: 12, 전남광주: 12, 경북: 12, 경남: 12, 제주: 11, 세종: 8 };
+function regionLevel(sido, city) {
+  return city ? 8 : WIDE_LEVELS[sido] || 10;
+}
+
 // 직장 후보를 가까운 곳부터 보여 줄 기준: 고른 매물 → 고른 지역 → 지도 한가운데. /geocode 본문에 같이 보냄
 // homes = 매물 A·B { latitude, longitude, … } (안 골랐거나 위치를 못 찾았으면 좌표 없음), codes = A·B 의 지역 번호, center = 지도 한가운데
 function workplaceNear(homes, codes, center) {
@@ -361,7 +378,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, conditionText, fareText, routeTotal, routeLegs, routeNote, walkGaps, missingText, monthlyFare,
+  module.exports = { COMMUTE_MODES, FAR_KM, KTX_NOTE, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, conditionText, fareText, routeTotal, routeLegs, routeNote, fillInText, walkGaps, missingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, dealText, monthsAgoText, hasNumber, dealLeftovers,
-    shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, workplaceNear };
+    shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, regionLevel, workplaceNear };
 }

@@ -22,15 +22,17 @@ SKY = dict(building_name="하늘아파트", dong="무악동", jibun="89", exclus
 SEA = dict(building_name="바다 오피스텔", house_type="오피스텔", region_code="41135", dong="정자동", jibun="5", exclusive_area=25.2)
 SEJONG = dict(building_name="가온마을", region_code="36110", dong="보람동", jibun="718")
 JEONJU = dict(building_name="한옥마을", region_code="52111", dong="서노송동", jibun="568-1")
+BUSAN = dict(building_name="파도아파트", region_code="26350", dong="우동", jibun="1")
 DEALS = [
     deal(**SKY, deal_month=12, deposit=10000, monthly_rent=80),
     deal(**SKY, deal_month=11, deposit=9000, monthly_rent=70, contract_type="갱신"),
     deal(**SKY, deal_month=9, deposit=5000, monthly_rent=100),
     deal(**SKY, deal_month=10, deposit=50000, monthly_rent=0),
     deal(**SEA, deal_month=12, deposit=1000, monthly_rent=60),
-    deal(**SEJONG, deposit=7000), deal(**JEONJU, deposit=3000),
+    deal(**SEJONG, deposit=7000), deal(**JEONJU, deposit=3000), deal(**BUSAN, deposit=2000),
 ]
-SPOTS = {"하늘아파트": (37.57, 126.96), "바다 오피스텔": (37.36, 127.11), "가온마을": (36.48, 127.29), "한옥마을": (35.82, 127.15)}
+SPOTS = {"하늘아파트": (37.57, 126.96), "바다 오피스텔": (37.36, 127.11), "가온마을": (36.48, 127.29), "한옥마을": (35.82, 127.15),
+         "파도아파트": (35.16, 129.16)}
 WORK = dict(name="우리회사", address="서울 중구 태평로1가 31", category="회사", latitude=37.566, longitude=126.978, approx=False)
 
 
@@ -636,10 +638,201 @@ def test_route_limit_uses_estimate(page, monkeypatch):
     pick_work(page)
     pick(page, "A", "하늘")
     expect(page.locator("#estA")).to_contain_text("(오늘 경로 한도 끝 → 직선 추정)")
+    expect(page.locator("#feA")).to_have_text("교통비는 직접 넣어 주세요")
     assert values(page, "A", "t f") == ["17", ""]
     page.fill("#tA", "40")                                # 직접 고친 값은 추정으로 덮지 않음
     assert values(page, "A", "t f") == ["40", ""]
     expect(page.locator("#estA")).to_have_text("대중교통 추정은 약 17분 (오늘 경로 한도 끝 → 직선 추정)")
+
+
+KTX = "KTX와 고속·시외버스는 빠졌을 수 있어요. 타신다면 통근 시간과 교통비를 고쳐 주세요."
+
+
+def test_far_commute_tells_about_ktx(page, monkeypatch):
+    # 직선 40km 를 넘는 대중교통: 받은 시간을 쓰되 KTX 가 빠졌다고 알려 줌. 시간을 고치거나 자가용으로 바꾸거나 가까워지면 사라짐
+    note = page.locator("#farA")
+    pick_work(page)
+    pick(page, "A", "파도")
+    expect(page.locator("#tA")).to_have_value("50")
+    expect(note).to_have_text(KTX)
+    page.fill("#tA", "160")
+    expect(note).to_be_hidden()
+    page.fill("#tA", "")
+    page.press("#tA", "Tab")
+    expect(note).to_have_text(KTX)
+    monkeypatch.setattr(api, "find_car_routes", lambda *points: [dict(route(300, None), toll=20000)])
+    page.select_option("#cmA", "car")
+    expect(page.locator("#tA")).to_have_value("300")
+    expect(note).to_be_hidden()
+    page.select_option("#cmA", "walk")                    # 걸어갈 길은 없음 → 앞의 300분이 남지 않음
+    expect(page.locator("#tA")).to_have_value("")
+    page.select_option("#cmA", "transit")
+    expect(note).to_have_text(KTX)
+    pick(page, "A", "하늘")
+    expect(page.locator("#tA")).to_have_value("20")
+    expect(note).to_be_hidden()
+
+
+@pytest.mark.parametrize("mode, limit, why", [("transit", False, "경로를 찾지 못했어요"), ("transit", True, "오늘 경로 한도가 끝났어요"),
+                                              ("car", False, "경로를 찾지 못했어요")])
+def test_far_commute_without_route_is_left_blank(page, monkeypatch, mode, limit, why):
+    # 멀면 직선거리로 추정하지 않고 빈칸으로 둠 (강릉 → 서울이 696분으로 나오던 것). 안내는 넣어야 할 것만 말함
+    def no_route(*points):
+        if limit:
+            raise KakaoQuotaError("HTTP 429")
+        return []
+    pick_work(page)
+    pick(page, "B", "하늘")
+    expect(page.locator("#tB")).to_have_value("20")
+    monkeypatch.setattr(api, "find_transit_routes", no_route)
+    monkeypatch.setattr(api, "find_car_routes", no_route)
+    page.select_option("#cmA", mode)
+    pick(page, "A", "파도")
+    line, todo = page.locator("p.est:has(#estA)"), page.locator("#farA")
+    expect(line).to_have_text(why)
+    expect(todo).to_have_text("통근 시간과 교통비를 직접 넣어 주세요.")
+    assert values(page, "A", "t f") == ["", ""]
+    expect(page.locator("#verdict")).to_have_text("매물 A의 통근 시간이 있어야 비교할 수 있어요.")
+    page.fill("#tA", "160")
+    expect(todo).to_have_text("교통비를 직접 넣어 주세요.")
+    page.fill("#fA", "50")
+    expect(todo).to_be_hidden()
+    expect(line).to_have_text(why)
+    assert values(page, "A", "t f") == ["160", "50"]
+    expect(page.locator("#verdict")).to_contain_text("덜 듭니다")
+    monkeypatch.setattr(api, "find_transit_routes", lambda *points: [route(20, 1650)])          # 가까운 집으로 바꾸면 안내가 사라지고 새 값이 들어감
+    monkeypatch.setattr(api, "find_car_routes", lambda *points: [route(20, 1650)])
+    pick(page, "A", "하늘")
+    expect(page.locator("#tA")).to_have_value("20")
+    expect(todo).to_be_hidden()
+
+
+def test_walk_has_no_fare(page, monkeypatch):
+    # 걸으면 교통비가 없으므로 "교통비는 직접 넣어 주세요"를 붙이지 않음. 너무 멀어서 길이 없어도 마찬가지
+    monkeypatch.setattr(api, "find_walk_routes", lambda *points: [dict(route(40, None), rides=[], walk_minutes=40, distance=2600)])
+    line = page.locator("p.est:has(#estA)")
+    pick_work(page)
+    pick(page, "A", "하늘")
+    page.select_option("#cmA", "walk")
+    expect(line).to_have_text("카카오 도보 경로 2.6km")
+    monkeypatch.setattr(api, "find_walk_routes", lambda *points: [])
+    pick(page, "A", "파도")
+    expect(line).to_have_text("경로를 찾지 못했어요")
+    expect(page.locator("#farA")).to_have_text("통근 시간을 직접 넣어 주세요.")
+
+
+def map_spot(page):
+    """지도의 지금 단계와 한가운데 [단계, 위도, 경도]"""
+    return page.evaluate("[map.getLevel(), map.getCenter().getLat(), map.getCenter().getLng()]")
+
+
+@pytest.mark.parametrize("sido, city, spot", [("부산", "", [10, 35.18, 129.07]), ("경북", "", [12, 36.57, 128.5]), ("제주", "", [11, 33.48, 126.49]),
+                                              ("세종", "", [8, 36.48, 127.28]), ("경기", "성남시", [8, 37.42, 127.12])])
+def test_region_moves_map(page, sido, city, spot):
+    # 지역을 고르면 지도도 그 지역으로. 시·도만 고르면 통째로 보이게 멀리, 시·군·구까지 고르면 가까이
+    page.select_option("#sdA", sido)
+    if city:
+        page.select_option("#ctA", city)
+    page.wait_for_timeout(50)
+    assert map_spot(page) == spot
+    page.select_option("#sdA", "")                        # '전체'로 돌리면 보던 곳 그대로
+    page.wait_for_timeout(50)
+    assert map_spot(page) == spot
+
+
+def test_region_does_not_move_map_after_choosing(page):
+    # 직장이나 매물을 하나라도 고른 뒤에는 지역을 바꿔도 고른 곳이 그대로 보임. ✕ 로 모두 지우면 다시 움직임
+    pick_work(page)
+    before = map_spot(page)
+    page.select_option("#sdA", "부산")
+    page.wait_for_timeout(50)
+    assert map_spot(page) == before
+    page.click(".pin.W button")
+    page.select_option("#sdA", "대구")
+    page.wait_for_timeout(50)
+    assert map_spot(page) == [10, 35.87, 128.6]
+    pick(page, "B", "하늘")
+    expect(page.locator(".pin.B")).to_be_visible()
+    before = map_spot(page)
+    page.select_option("#sdA", "부산")
+    page.wait_for_timeout(50)
+    assert map_spot(page) == before
+
+
+def test_late_region_answer_is_dropped(page):
+    # 카카오의 답이 늦게 왔는데 그 사이 지역을 또 바꾸거나 매물을 골랐으면 지도를 옮기지 않음
+    start = map_spot(page)
+    page.evaluate("kakao.waiting = []")
+    page.select_option("#sdA", "부산")
+    page.select_option("#sdA", "")
+    page.evaluate("kakao.waiting.shift()()")
+    assert map_spot(page) == start
+    page.select_option("#sdA", "부산")
+    page.select_option("#sdA", "대구")
+    page.evaluate("kakao.waiting.reverse().forEach(answer => answer())")          # 부산의 답이 더 늦게 옴
+    assert map_spot(page) == [10, 35.87, 128.6]
+    page.evaluate("kakao.waiting = []")
+    page.select_option("#sdA", "")
+    page.select_option("#sdB", "부산")
+    pick(page, "A", "하늘")
+    expect(page.locator(".pin.A")).to_be_visible()
+    page.evaluate("kakao.waiting.forEach(answer => answer())")
+    assert map_spot(page)[1:] == [37.57, 126.96]
+
+
+def wheel_on_map(page):
+    page.hover("#map")
+    page.mouse.wheel(0, 100)
+    page.wait_for_function("mapMoved")
+
+
+def test_first_place_comes_close(page, monkeypatch):
+    # 시·도를 골라 멀리 보던 중에 한 곳을 고르면 8단계로 다가감. 그보다 가깝거나, 사용자가 휠로 맞춰 둔 크기면 그대로
+    monkeypatch.setattr(api, "region_center", lambda region: None)
+
+    def pick_home():
+        pick(page, "B", "하늘")
+        expect(page.locator(".pin.B")).to_be_visible()
+        expect(page.locator("#dB")).to_have_value("10000")
+        page.wait_for_timeout(200)                        # 결과 칸이 커지면서 지도가 다시 맞춰질 때까지
+        spot = map_spot(page)
+        page.click(".pin.B button")
+        return spot
+
+    wheel_on_map(page)                                    # 지역을 고르기 전에 움직인 것은 상관없음
+    page.select_option("#sdA", "경북")
+    page.wait_for_timeout(50)
+    assert map_spot(page)[0] == 12
+    assert pick_home() == [8, 37.57, 126.96]
+    page.evaluate("map.setLevel(5)")
+    page.evaluate("mapMoved = false")
+    assert pick_home() == [5, 37.57, 126.96]
+    page.evaluate("map.setLevel(11)")
+    wheel_on_map(page)
+    assert pick_home() == [11, 37.57, 126.96]
+    page.select_option("#sdA", "제주")                    # 직장 한 곳을 골라도 마찬가지로 다가감
+    page.wait_for_timeout(50)
+    assert map_spot(page)[0] == 11
+    pick_work(page)
+    assert map_spot(page) == [8, 37.566, 126.978]
+
+
+def test_map_does_not_jump_while_waiting(page):
+    # 직장이 있을 때 매물을 고르면, 위치를 기다리는 사이에 직장으로 다가갔다가 다시 멀어지지 않음
+    pick_work(page)
+    page.evaluate("""() => {
+        window.levels = [];
+        map.setLevel(12);
+        map.setLevel = level => { levels.push(level); };
+    }""")
+    pick(page, "A", "파도")
+    expect(page.locator(".pin.A")).to_be_visible()
+    assert page.evaluate("levels") == []
+
+
+def test_scrollbars_follow_dark_mode(page):
+    # 이 값이 없으면 어두운 화면에서도 스크롤 막대가 하얗게 보임
+    assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "light dark"
 
 
 def test_works_without_map(page):
@@ -647,6 +840,8 @@ def test_works_without_map(page):
     page.route("**/dapi.kakao.com/**", lambda asked: asked.abort())
     page.reload()
     expect(page.locator("#mapMsg")).to_contain_text("지도를 불러오지 못했어요")
+    page.select_option("#sdA", "서울")                    # 지역을 골라도 멈추지 않음
+    page.select_option("#sdA", "")
     pick_work(page)
     pick(page, "A", "하늘")
     pick(page, "B", "바다")
