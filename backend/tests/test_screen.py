@@ -392,6 +392,53 @@ def test_left_side_fits_in_laptop_window(page):
     assert page.evaluate("(side => side.scrollHeight <= side.clientHeight)(document.querySelector('.side'))")
 
 
+@pytest.mark.parametrize("width", [1440, 390])
+def test_card_names_in_one_line(page, width):
+    # 결과 카드의 이름과 금액은 금액이 커도 한 줄이고, 카드 밖으로 나가지 않음 (v1.12.3까지 '예치 이자 손/실'처럼 꺾였음)
+    page.set_viewport_size({"width": width, "height": 790})
+    fill_two_homes(page)
+    for box, value in dict(dA=90000, tA=181, dB=90000, tB=181).items():
+        page.fill(f"#{box}", str(value))
+    expect(page.locator("#cardB")).to_contain_text("통근 132.7시간")
+    cells = page.locator(".card td").evaluate_all("""cells => cells.map(cell => {
+        const text = document.createRange();
+        text.selectNodeContents(cell);
+        return [cell.textContent, text.getClientRects().length, text.getBoundingClientRect().right < cell.closest('.card').getBoundingClientRect().right]; })""")
+    assert len(cells) == 28 and [cell for cell in cells if cell[1:] != [1, True]] == []
+
+
+def test_result_fits_on_phone(page):
+    # 휴대폰 너비에서는 결과 카드를 위아래로 쌓고, 이름이 아주 길어도 화면이 옆으로 넘치지 않음
+    page.set_viewport_size({"width": 390, "height": 800})
+    fill_two_homes(page)
+    page.fill("#nA", "가" * 40)
+    expect(page.locator("#verdict")).to_contain_text("가" * 40)
+    a, b = (page.locator(f"#card{home}").bounding_box() for home in "AB")
+    assert a["x"] == b["x"] and a["y"] + a["height"] <= b["y"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_verdict_breaks_between_words(page):
+    # 판정 글자는 띄어 쓴 곳이나 괄호 앞에서만 줄이 바뀜 (v1.12.3까지 '듭니/다', '공/과금'처럼 낱말 중간에서 바뀌었음)
+    fill_two_homes(page)
+    broken = page.evaluate("""() => {
+        const box = document.querySelector('.verdict'), letter = document.createRange(), broken = [];
+        for (let width = 250; width <= 750; width += 5) {
+            box.style.width = width + 'px';
+            for (const { firstChild: text } of box.querySelectorAll('p')) {
+                for (let i = 0, line; i < text.length; i++) {
+                    letter.setStart(text, i);
+                    letter.setEnd(text, i + 1);
+                    const { top } = letter.getBoundingClientRect();
+                    if (top > line + 5 && !/ |.[(]/.test(text.data.slice(i - 1, i + 1))) broken.push(text.data.slice(i - 3, i) + '/' + text.data.slice(i, i + 3));
+                    line = top;
+                }
+            }
+        }
+        return broken; }""")
+    assert broken == []
+
+
 def test_mouse_wheel_keeps_amount(page):
     # 금액 칸을 누른 채 휠을 굴리면 금액은 그대로이고 화면만 내려감 (v1.12.2까지 금액이 바뀌었음)
     page.fill("#dA", "5000")

@@ -129,7 +129,7 @@
       .top { flex-wrap: wrap; }
     }
     @media (max-width: 720px) {
-      .cols, .inputs, .cards, .card .tbls { grid-template-columns: 1fr; }
+      .cols, .inputs { grid-template-columns: 1fr; }
       .top .title { flex-wrap: wrap; }
       .datainfo { white-space: normal; }
     }
@@ -157,6 +157,7 @@
     .inputs .hint, .inputs .est, .inputs .status { text-align: center; word-break: keep-all; }   /* 매물 칸의 안내 글씨는 가운데 */
 
     /* ── 2-5 판정 · 결과 카드 · 표 ───────────────────── */
+    .result p  { word-break: keep-all; overflow-wrap: anywhere; }        /* 줄이 낱말 사이에서 바뀜. 한 줄보다 긴 이름만 중간에서 끊음 */
     #verdict   { flex-basis: 100%; font-size: 16px; line-height: 1.45; font-weight: 700; margin: 0; }
     #breakeven { color: var(--mute); font-size: 13px; line-height: 1.5; margin: 0; }
     #breakeven:empty { display: none; }
@@ -164,13 +165,14 @@
     #areaWarn:empty, #missing:empty { display: none; }
 
     .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }     /* 휴대폰: 카드를 위아래로 쌓음. 윗줄보다 뒤에 있어야 먹힘 */
     .card .tbls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }   /* 실제 지출비 | 암묵적 비용 */
     .card .empty { color: var(--mute); font-size: 14px; margin: 14px 0 0; }
     .card .cname { color: var(--mute); font-size: 13px; }
     .card b { display: block; font-size: 26px; line-height: 1.2; margin-top: 2px; }
     .card b small { color: var(--mute); font-size: 13px; font-weight: 400; }
     .card .bar { display: flex; height: 10px; border-radius: 4px; overflow: hidden; background: var(--bg); margin: 8px 0 2px; }
-    .card td { padding: 2px; line-height: 1.4; }
+    .card td { padding: 2px; line-height: 1.4; white-space: nowrap; }    /* 자리가 모자라면 꺾지 않고 옆 표의 남는 자리를 씀 */
     .card tr.grp td { font-weight: 700; padding-top: 4px; }              /* 묶음 제목 줄: 실제 지출비 / 암묵적 비용 */
     .card tr:not(.grp) td:first-child { color: var(--mute); padding-left: 12px; }
     .card .per { color: var(--mute); font-size: 13px; margin: 4px 0 0; text-align: right; }   /* 면적·평당 비용 */
