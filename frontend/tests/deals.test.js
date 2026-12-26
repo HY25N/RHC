@@ -221,6 +221,14 @@ test('kindForArea: picks a kind that exists, null when only blank deals', () => 
 });
 
 /* ── 직장 찾기의 기준 위치 ── */
+test('regionLevel: whole province, whole city, one district', () => {
+  assert.equal(calc.regionLevel('경북', ''), 12);
+  assert.equal(calc.regionLevel('제주', ''), 11);
+  assert.equal(calc.regionLevel('부산', ''), 10);
+  assert.equal(calc.regionLevel('세종', ''), 8);                    // 세종은 시·군·구가 없음
+  assert.equal(calc.regionLevel('경북', '포항시'), 8);
+});
+
 test('workplaceNear: home first, then picked region, then map center', () => {
   const at = (latitude, longitude) => ({ latitude, longitude });
   const A = { building_name: '가', ...at(37.36, 127.1) }, B = { building_name: '나', ...at(37.5, 126.9) }, center = at(37.57, 126.98);

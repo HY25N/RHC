@@ -30,6 +30,8 @@ test('commute estimate keeps report values', () => {
   assert.equal(calc.estimateCommute(4.3, 'transit'), 27);
   assert.equal(calc.estimateCommute(8.7, 'transit'), 45);
   assert.equal(calc.estimateCommute(2, 'walk'), 30);
+  assert.equal(calc.estimateCommute(40, 'transit'), 170);
+  for (const mode of ['transit', 'car', 'walk']) assert.equal(calc.estimateCommute(40.1, mode), null);   // 먼 통근은 추정하지 않음
 });
 
 test('distance between two points', () => {
@@ -291,6 +293,13 @@ test('walkGaps: nothing within 30m or without points', () => {
   const start = { latitude: 37.569, longitude: 126.966 }, end = { latitude: 37.566, longitude: 126.978 };
   assert.deepEqual(calc.walkGaps({ lines: [{ walk: false, points: [[37.5692, 126.966], [37.566, 126.978]] }] }, start, end), []);   // 약 22m
   assert.deepEqual(calc.walkGaps({ lines: [] }, start, end), []);
+});
+
+test('fillInText: only what is still blank', () => {
+  assert.equal(calc.fillInText(['통근 시간', '교통비']), '통근 시간과 교통비를 직접 넣어 주세요.');
+  assert.equal(calc.fillInText(['통근 시간']), '통근 시간을 직접 넣어 주세요.');
+  assert.equal(calc.fillInText(['교통비']), '교통비를 직접 넣어 주세요.');
+  assert.equal(calc.fillInText([]), '');
 });
 
 test('missingText: what is still missing', () => {

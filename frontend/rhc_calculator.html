@@ -33,13 +33,14 @@
   <style>
     /* ── 2-1 색상 토큰 (라이트 / 다크) ─────────────────── */
     :root {
+      color-scheme: light dark;   /* 스크롤 막대와 숫자 칸의 화살표도 다크 모드를 따라가게 */
       --bg: #f3f6f8;      /* 페이지 배경 */
       --panel: #ffffff;   /* 카드 배경 */
       --ink: #14212b;     /* 본문 글자 */
       --mute: #5d6b76;    /* 보조 글자 */
       --line: #d8e0e6;    /* 테두리 */
       --ok: #1f7a5a;      /* 유리한 쪽 강조 */
-      --warn: #9a5b00;    /* 주의 문구 (면적 차이) */
+      --warn: #9a5b00;    /* 주의 문구 (빠진 값, 면적 차이, 먼 통근) */
       /* --c1·--c2: 결과 막대(실제 지출비·암묵적 비용), --c1·--c4: 매물 A·B 표시 */
       --c1: #1d4e89;
       --c2: #5b8fb9;
@@ -274,6 +275,7 @@
     .est { color: var(--mute); font-size: 13px; margin: -4px 0 8px; }   /* 통근 칸 아래 근거 문구: 교통비 · 시간 */
     .est:not(:has(span:not(:empty))) { display: none; }
     .est span:not(:empty) + span:not(:empty)::before { content: ' · '; }
+    .far { color: var(--warn); text-wrap: balance; }    /* 먼 통근에서 할 일: KTX 를 타면 고치기, 경로가 없으면 넣기. 두 줄이면 고르게 나눔 */
     label.rt select { flex: 1; width: auto; min-width: 0; padding: 6px 8px; font-size: 13px; line-height: 1.45; text-align-last: center; word-break: keep-all; }   /* 경로 이름이 길어서 남은 너비를 다 씀 */
     /* 경로 칸: 접혔을 때는 탈것마다 걸리는 시간(길면 여러 줄), 펼치면 줄마다 전체 시간과 요금을 먼저 (최신 크롬·엣지에서만 적용, 다른 브라우저는 한 줄로 이어서) */
     label.rt select, label.rt select::picker(select) { appearance: base-select; }
@@ -450,6 +452,7 @@
           </div>
           <label class="rt" id="rtRowA" hidden>경로<select id="rtA"><button><selectedcontent></selectedcontent></button></select></label>
           <p class="est"><span id="feA"></span><span id="estA"></span></p>
+          <p class="hint far" id="farA"></p>
         </section>
         <section>
           <h2>매물 B</h2>
@@ -518,6 +521,7 @@
           </div>
           <label class="rt" id="rtRowB" hidden>경로<select id="rtB"><button><selectedcontent></selectedcontent></button></select></label>
           <p class="est"><span id="feB"></span><span id="estB"></span></p>
+          <p class="hint far" id="farB"></p>
         </section>
       </div>
 
@@ -759,6 +763,7 @@ function setupSearch(p) {
   ['sd', 'ct', 'gu', 'ht'].forEach(id => $(id + p).addEventListener('change', () => {   // 지역이나 집 종류를 바꾸면, 검색어가 있을 때만 바로 다시 검색
     if (id === 'sd') fillCities(p);
     if (id === 'ct') fillGus(p);
+    if (id !== 'ht') moveToRegion(p);
     clearTimeout(timer);
     if (box.value.trim()) searchBuildings(box.value.trim());
   }));
@@ -1103,6 +1108,22 @@ function initMap() {
   kakao.maps.event.addListener(map, 'bounds_changed', closeMapMenu);   // 지도를 끌거나 확대하면 누른 자리가 달라지므로 닫음
 }
 
+// 매물 p 의 지역 칸을 고르면 지도도 그 지역으로 옮김. 한가운데는 카카오에 바로 묻고 저장하지 않음
+// 직장이나 매물을 하나라도 고른 뒤에는 그대로 둠 (고른 곳이 보여야 하므로). 늦게 온 답도, 그 사이 골랐거나 지역을 또 바꿨으면 버림
+let regionAsked = '';                                 // 마지막에 고른 지역 이름
+function moveToRegion(p) {
+  const { name } = pickedRegion(p), level = regionLevel($('sd' + p).value, $('ct' + p).value);
+  const chosen = () => workplace || picked.A || picked.B;
+  regionAsked = name;
+  if (!map || !kakao.maps.services || !name || chosen()) return;
+  new kakao.maps.services.Geocoder().addressSearch(name, (found, status) => {
+    if (status !== kakao.maps.services.Status.OK || regionAsked !== name || chosen()) return;
+    map.setLevel(level);
+    map.setCenter(new kakao.maps.LatLng(Number(found[0].y), Number(found[0].x)));   // 카카오는 글자로 줌
+    mapMoved = false;
+  });
+}
+
 // 지도 우클릭 메뉴: 누른 자리의 주소를 카카오에 물어 보여 주고, 그 자리를 직장·매물 A·B 로 고르게 함
 // 좌표와 주소는 메뉴가 열려 있는 동안만 가지고 있음 (카카오 정책: 저장하지 않고 실시간 호출만)
 let clicked = null;                                   // 지금 메뉴의 자리 { x, y: 지도 안 위치(px), place: 고를 수 있는 장소 }, 닫혀 있으면 null
@@ -1177,7 +1198,7 @@ function setMarker(p, b) {
     });
     markers[p].setMap(map);
   }
-  fitMarkers();
+  fitMarkers(located(b));
 }
 
 // 매물 p 의 통근 경로를 지도에 그림: 타는 구간은 실선, 걷는 구간은 점선(. . . .). 색은 이름표와 같고, 지도 글자가 보이게 반투명
@@ -1232,14 +1253,16 @@ function stackPins() {
   if (pins.B) pins.B.classList.toggle('stack', same);
 }
 
-// 표시된 이름표와 경로 선이 모두 보이게 지도를 맞춤 (매물 A·B와 직장)
-function fitMarkers() {
+// 표시된 이름표와 경로 선이 모두 보이게 지도를 맞춤 (매물 A·B와 직장). justPicked: 방금 고른 곳이 막 놓였는지 (칸 크기가 바뀌거나 경로를 그려서 다시 맞출 때는 아님)
+function fitMarkers(justPicked = false) {
   stackPins();
   const shown = ['A', 'B', 'W'].filter(p => coords[p]);                  // 지도에 보일 곳
   if (shown.length === 0) return;
+  const moved = mapMoved;
   mapMoved = false;
   const c = coords[shown[0]];
   if (shown.every(p => coords[p].lat === c.lat && coords[p].lng === c.lng)) {   // 한 곳뿐이거나 모두 같은 곳이면 이동만
+    if (justPicked && !moved && map.getLevel() > 8) map.setLevel(8);   // 시·도를 골라 멀리 보던 중이면 다가감. 사용자가 맞춰 둔 크기면 그대로
     map.setCenter(new kakao.maps.LatLng(c.lat, c.lng));   // panTo(미끄러지는 이동)는 바로 뒤에 오는 맞춤과 부딪힐 수 있어 쓰지 않음
     return;
   }
@@ -1266,7 +1289,7 @@ function setWorkplace(w) {
     position: new kakao.maps.LatLng(w.latitude, w.longitude), content: label, yAnchor: 1,
   });
   workMarker.setMap(map);
-  fitMarkers();
+  fitMarkers(true);
 }
 
 /* ── 4-9 직장 위치 (/geocode) ──────────────────────── */
@@ -1343,6 +1366,7 @@ function clearWorkplace() {
 // { b: 건물, w: 직장, jobs: { transit·walk·car: { status: 'loading'|'ok'|'fail'|'quota', routes: [...], departure } } }
 const routeOf = { A: null, B: null };
 const ROUTE_FAIL = { fail: '(경로 실패 → 직선 추정)', quota: '(오늘 경로 한도 끝 → 직선 추정)' };
+const NO_ROUTE = { fail: '경로를 찾지 못했어요', quota: '오늘 경로 한도가 끝났어요' };       // 먼 통근이라 추정하지 않을 때
 
 // 통근 시간(t)·교통비(f)를 직접 고쳤는지. 고친 값은 집·직장·통근 수단·경로를 바꾸거나 칸을 비울 때까지 그대로 둠
 const edited = { tA: false, tB: false, fA: false, fB: false };
@@ -1367,28 +1391,38 @@ function clearCommute(p) {
   updateCommute(p);
 }
 
+// 매물 p 의 집에서 직장까지 직선거리(km)
+const kmToWork = p => distanceKm(picked[p].latitude, picked[p].longitude, workplace.latitude, workplace.longitude);
+
 // 직장과 매물 p 의 건물 위치가 모두 있으면 편도 통근(분)을 채우고 근거를 보여 줌. 하나라도 없으면 입력값 그대로 둠
 // 좌표는 지도(coords)가 아니라 picked·workplace 에서 가져옴: 지도를 못 불러와도 동작
 function fillCommute(p) {
   const b = picked[p], est = $('est' + p), auto = !edited['t' + p];
   $('rtRow' + p).hidden = true;                       // 경로 고르기 칸은 대중교통 경로를 받았을 때만 보임
+  $('far' + p).textContent = '';
   if (!workplace || !located(b)) { est.textContent = ''; return; }
   const mode = $('cm' + p).value;                     // 매물마다 고른 통근 수단 (transit·car·walk)
   const label = COMMUTE_MODES[mode].label;
   const job = currentJob(p);
   if (!job) { loadRoutes(p); return; }                // 이 건물·직장·수단의 경로가 아직 없으면 받기
   if (job.status === 'loading') { est.textContent = `${label} 경로 찾는 중…`; return; }   // 숫자는 그대로 둠
-  const r = pickedRoute(p);
+  const r = pickedRoute(p), km = kmToWork(p);
   if (r) {
     $('rtRow' + p).hidden = mode !== 'transit';
     if (!auto) { est.textContent = `경로는 ${r.minutes}분 ${TO_AUTO}`; return; }
     $('t' + p).value = r.minutes;
     est.textContent = routeNote(mode, r, job.departure);
+    if (mode === 'transit' && km > FAR_KM) $('far' + p).textContent = KTX_NOTE;
     return;
   }
-  // 경로를 못 받음 → 직선거리로 추정
-  const km = distanceKm(b.latitude, b.longitude, workplace.latitude, workplace.longitude);
+  // 경로를 못 받음 → 직선거리로 추정. 너무 멀면 추정하지 않고 빈칸
   const min = estimateCommute(km, mode);
+  if (min === null) {
+    if (auto) $('t' + p).value = '';
+    est.textContent = NO_ROUTE[job.status];
+    $('far' + p).textContent = fillInText([auto && '통근 시간', !edited['f' + p] && mode !== 'walk' && '교통비'].filter(Boolean));
+    return;
+  }
   const why = ROUTE_FAIL[job.status];
   if (!auto) {                                        // 직접 고친 값은 그대로 두고 추정치만 알려 줌
     est.textContent = `${label} 추정은 약 ${min}분 ${why}`;
@@ -1425,7 +1459,8 @@ function applyFare(p) {
   if (fare === null) {
     if (!auto) return;
     $('f' + p).value = '';                            // 빈칸은 계산에서 0원
-    note.textContent = (toll ? toll + ' · ' : '') + '교통비는 직접 넣어 주세요';
+    if ($('cm' + p).value !== 'walk' && (r || kmToWork(p) <= FAR_KM))   // 걸으면 교통비가 없음. 경로를 못 받은 먼 통근은 fillInText 가 같이 말함
+      note.textContent = (toll ? toll + ' · ' : '') + '교통비는 직접 넣어 주세요';
     return;
   }
   const oneWay = `편도 교통비 ${r.fare.toLocaleString('ko-KR')}원${r.fare_max == null ? '' : '(최소 요금)'}`;
