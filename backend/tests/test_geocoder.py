@@ -1,5 +1,5 @@
-# kakao_geocoder.py 시험: 시간 초과 재시도, 오류와 '주소 없음' 구별, 같은 동만 인정, 건물 위치(주소 → 키워드), 직장 찾기(주소 → 장소 후보), 집 주소 찾기
-# 카카오 요청(requests.get)은 미리 정한 응답을 순서대로 돌려주는 가짜로 바꿈
+# kakao_geocoder.py 시험: 시간 초과 재시도, 오류와 '주소 없음' 구별, 긴 시·도 이름 줄이기, 같은 동만 인정, 건물 위치(주소 → 키워드), 직장 찾기(주소 → 장소 후보), 집 주소 찾기
+# 카카오 요청(session.get)은 미리 정한 응답을 순서대로 돌려주는 가짜로 바꿈
 
 import json
 
@@ -31,7 +31,7 @@ def fake(monkeypatch):
         return r
 
     monkeypatch.setattr(kg, "KAKAO_REST_API_KEY", "x")
-    monkeypatch.setattr(kg.requests, "get", get)
+    monkeypatch.setattr(kg.session, "get", get)
     return log, plan
 
 
@@ -58,7 +58,7 @@ def test_waits_5_seconds_at_most(monkeypatch):
         raise requests.Timeout()
 
     monkeypatch.setattr(kg, "KAKAO_REST_API_KEY", "x")
-    monkeypatch.setattr(kg.requests, "get", get)
+    monkeypatch.setattr(kg.session, "get", get)
     with pytest.raises(kg.KakaoRequestError):
         kg.search_address("화곡동 1")
     assert waited == [5, 5]
@@ -79,7 +79,7 @@ def test_status_error_raises(fake):
     plan += [Resp(429)]
     with pytest.raises(kg.KakaoRequestError) as e:
         kg.search_address("a")
-    assert str(e.value) == "Status Code 429"      # 오류 글은 서버 기록에 찍히므로 카카오 응답 본문(err)을 넣지 않음
+    assert str(e.value) == "한도 초과 (Status Code 429)"      # 오류 글은 서버 기록에 찍히므로 카카오 응답 본문(err)을 넣지 않음
 
 
 def test_not_found_returns_none(fake):
@@ -93,6 +93,27 @@ def test_whole_dong_is_not_a_building(fake):
     _, plan = fake
     plan += [Resp(docs=[addr("경기 과천시 갈현동", "REGION")])]
     assert kg.search_address("경기 과천시 갈현동") == (None, None)
+
+
+@pytest.mark.parametrize("address, short", [
+    ("전북특별자치도 전주시 덕진구 우아동3가 235-10", "전북 전주시 덕진구 우아동3가 235-10"),
+    ("세종특별자치시 어진동 556", "세종 어진동 556"), ("전남광주통합특별시 서구 내방로 111", "전남광주 서구 내방로 111"),
+    ("강원특별자치도", "강원"), ("대전충남통합특별시 서구", "대전충남 서구"),          # 앞으로 합쳐질 곳이 또 생겨도 됨
+    ("서울 중구 세종대로 110", "서울 중구 세종대로 110"), ("경기 수원시 특별자치시로 1", "경기 수원시 특별자치시로 1"), ("", ""),
+])
+def test_short_sido(address, short):
+    assert kg.short_sido(address) == short
+
+
+def test_long_sido_name_is_shortened_on_arrival(fake):
+    # 카카오는 다섯 곳의 시·도 이름을 길게 줌 → 받은 자리에서 줄여서, 화면에 나가는 이름과 주소가 모두 짧음
+    _, plan = fake
+    plan += [Resp(docs=[addr("전북특별자치도 전주시 완산구 노송광장로 10", "ROAD_ADDR")])] * 2
+    assert kg.find_home("노송광장로 10")[0]["address"] == "전북 전주시 완산구 노송광장로 10"
+    assert kg.find_workplace("노송광장로 10")[0]["name"] == "전북 전주시 완산구 노송광장로 10"
+    plan += [Resp(docs=[addr("세종특별자치시", "REGION")]),
+             Resp(docs=[place("세종특별자치시청", road="세종특별자치시 한누리대로 2130", jibun="세종특별자치시 보람동 718")])]
+    assert [(x["name"], x["address"]) for x in kg.find_workplace("세종")] == [("세종", "세종"), ("세종특별자치시청", "세종 한누리대로 2130")]
 
 
 def test_keyword_requires_same_dong(fake):
@@ -145,6 +166,18 @@ def test_location_outside_seoul(fake):
                    ("keyword.json", "경기 과천시 과천자이엘라 에디션")]
 
 
+@pytest.mark.parametrize("code, dong, asked, found", [
+    ("52113", "우아동3가", "전북 전주시 덕진구", "전북특별자치도 전주시 덕진구 우아동3가 235-10"),
+    ("36110", "어진동", "세종", "세종특별자치시 어진동 556"),                      # 세종은 시·군·구가 없음
+])
+def test_location_by_name_when_kakao_answers_long_sido(fake, code, dong, asked, found):
+    # 번지가 없는 건물을 이름으로 찾을 때: 카카오가 긴 이름으로 답해도 같은 동으로 알아봄
+    log, plan = fake
+    plan += [Resp(), Resp(docs=[place("가나아파트", jibun=found)])]
+    assert kg.find_building_location(code, dong, "", "가나아파트") == (37.498, 127.028)
+    assert log == [("address.json", f"{asked} {dong}"), ("keyword.json", f"{asked} 가나아파트")]
+
+
 def test_location_leaves_nothing_in_log(fake, capsys):
     # 카카오가 준 장소 이름·주소는 서버 기록에도 남기지 않음 (카카오 정책: 저장 금지). 고른 집의 주소도 마찬가지
     _, plan = fake
@@ -195,14 +228,15 @@ CENTRAL_100 = [("서울 구로구 중앙로 100", "37.50", "126.85"), ("경기 �
                ("경기 평택시 중앙로 100", "36.99", "127.09"), ("충남 천안시 동남구 중앙로 100", "36.81", "127.15")]
 
 
-@pytest.mark.parametrize("near, first", [(None, "서울 구로구"), ((37.0, 127.1), "경기 평택시"), ((37.8, 126.8), "경기 파주시")])
+@pytest.mark.parametrize("near, first", [(None, "서울 구로구"), ((37.0, 127.1), "경기 평택시"), ((37.8, 126.8), "경기 파주시"),
+                                         ((36.8, 127.15), "충남 천안시 동남구")])
 def test_workplace_same_address_in_many_cities(fake, near, first):
-    # '중앙로 100'은 여러 도시에 있음 → 하나로 정하지 않고 모두 보여 줌 (가까운 순, 수도권만)
+    # '중앙로 100'은 여러 도시에 있음 → 하나로 정하지 않고 모두 보여 줌 (가까운 순)
     log, plan = fake
     plan += [Resp(docs=[{"address_type": "ROAD_ADDR", "address_name": a, "y": y, "x": x} for a, y, x in CENTRAL_100])]
     r = kg.find_workplace("중앙로 100", near)
-    assert len(r) == 3 and r[0]["address"] == f"{first} 중앙로 100"
-    assert all(x["category"] == "주소" and not x["approx"] and "천안" not in x["name"] for x in r)
+    assert len(r) == 4 and r[0]["address"] == f"{first} 중앙로 100"
+    assert all(x["category"] == "주소" and not x["approx"] for x in r)
     assert log == [("address.json", "중앙로 100")]
 
 
@@ -219,14 +253,14 @@ def test_workplace_near_places_first(fake, monkeypatch):
     plan += [Resp(), Resp(docs=[*map(shop, ["매장1", "매장2", "본사", "매장3"]), place("가까운역"), shop("매장4"), shop("매장5")]),
              Resp(docs=[*map(shop, ["본사", "캠퍼스", "빌딩"]), place("먼역"), *map(shop, ["센터1", "센터2", "센터3"])])]
     asked = []
-    get = kg.requests.get
+    get = kg.session.get
     def spy(url, headers=None, params=None, timeout=None):
-        if url.endswith("keyword.json"): asked.append((params.get("y"), params.get("x"), params["size"], params["rect"]))
+        if url.endswith("keyword.json"): asked.append(params)
         return get(url, headers=headers, params=params, timeout=timeout)
-    monkeypatch.setattr(kg.requests, "get", spy)
+    monkeypatch.setattr(kg.session, "get", spy)
     r = kg.find_workplace("삼성전자", (37.36, 127.1))
     assert [x["name"] for x in r] == ["가까운역", "매장1", "매장2", "본사", "매장3", "먼역", "캠퍼스", "빌딩", "센터1", "센터2"]
-    assert asked == [(37.36, 127.1, 15, kg.CAPITAL_RECT), (None, None, 15, kg.CAPITAL_RECT)]
+    assert asked == [{"query": "삼성전자", "size": 15, "y": 37.36, "x": 127.1}, {"query": "삼성전자", "size": 15}]     # 지역을 막지 않음
 
 
 @pytest.mark.parametrize("docs, center", [
@@ -249,28 +283,31 @@ def test_workplace_region_then_places(fake):
     assert log == [("address.json", "용산"), ("keyword.json", "용산")]
 
 
-def test_workplace_places_in_capital_area_max_five(fake, monkeypatch):
-    # 장소 검색은 수도권 사각형 안에서 15개를 받아 거른 뒤 5개만
+def test_workplace_shows_at_most_five_places(fake):
     _, plan = fake
     plan += [Resp(), Resp(docs=[place(f"강남역 {i}") for i in range(8)])]
-    asked = []
-    get = kg.requests.get
-    def spy(url, headers=None, params=None, timeout=None):
-        if url.endswith("keyword.json"): asked.append((params.get("size"), params.get("rect")))
-        return get(url, headers=headers, params=params, timeout=timeout)
-    monkeypatch.setattr(kg.requests, "get", spy)
     r = kg.find_workplace("강남역")
     assert len(r) == 5 and r[0]["address"] == "서울 강남구 강남대로 396" and r[0]["category"] == "지하철역"
-    assert asked == [(15, "124.5,36.8,127.9,38.3")]
 
 
-def test_workplace_outside_capital_area_dropped(fake):
-    # 충남 판교면(지명)·충남 판교역은 버리고, 경기 판교역만 남김
+YONGSAN = [("서울 용산구", "37.53", "126.98"), ("충북 영동군 용산면", "36.26", "127.80"), ("대전 유성구 용산동", "36.42", "127.39")]
+JEONGJA = [("경기 성남시 분당구 정자동", "37.36", "127.11"), ("경기 수원시 장안구 정자동", "37.30", "126.99"),
+           ("경기 성남시 분당구 정자2동", "37.37", "127.10"), ("울산 북구 정자동", "35.62", "129.44")]
+
+
+@pytest.mark.parametrize("docs, near, first", [
+    (YONGSAN, None, "서울 용산구"),                                 # 기준 위치가 없으면 카카오가 먼저 준 것
+    (YONGSAN, (37.36, 127.11), "서울 용산구"),
+    (YONGSAN, (36.35, 127.38), "대전 유성구 용산동"),               # 대전에서 찾으면 대전의 용산동
+    (JEONGJA, (37.37, 127.10), "경기 성남시 분당구 정자동"),        # 정자2동에 더 가까워도 친 이름 그대로인 정자동
+    (JEONGJA, (37.30, 126.99), "경기 수원시 장안구 정자동"),
+])
+def test_workplace_same_dong_name_in_many_cities(fake, docs, near, first):
+    # 이름이 같은 동네가 여러 도시에 있으면, '대략' 후보는 기준 위치에서 가까운 도시의 동네 하나
     _, plan = fake
-    plan += [Resp(docs=[{"address_type": "REGION", "address_name": "충남 서천군 판교면", "y": "36.1", "x": "126.7"}]),
-             Resp(docs=[place("판교역(충남)", road="충남 서천군 판교면 저산길 8", jibun="충남 서천군 판교면 저산리 1"),
-                        place("판교역 신분당선", road="경기 성남시 분당구 판교역로 지하 160", jibun="경기 성남시 분당구 백현동 534")])]
-    assert [x["name"] for x in kg.find_workplace("판교")] == ["판교역 신분당선"]
+    plan += [Resp(docs=[{"address_type": "REGION", "address_name": a, "y": y, "x": x} for a, y, x in docs]), Resp(), Resp()]
+    [r] = kg.find_workplace("이름", near)
+    assert (r["name"], r["approx"]) == (first, True)
 
 
 def test_workplace_skips_tourism_and_parking(fake):
@@ -321,10 +358,9 @@ def addr(name, kind="REGION_ADDR", lot=None):
     return {"address_type": kind, "address_name": name, "y": "37.54", "x": "126.84", "address": lot}
 
 
-def lot_of(sido, gu, dong, main, sub="", mountain="N"):
-    """가짜 카카오 지번 주소 (주소 검색 응답의 address 칸)"""
-    return {"region_1depth_name": sido, "region_2depth_name": gu, "region_3depth_name": dong,
-            "main_address_no": main, "sub_address_no": sub, "mountain_yn": mountain}
+def lot_of(code, dong, main, sub="", mountain="N"):
+    """가짜 카카오 지번 주소 (주소 검색 응답의 address 칸). b_code = 법정동 코드 10자리, 앞 5자리가 지역 번호"""
+    return {"b_code": f"{code}10100", "region_3depth_name": dong, "main_address_no": main, "sub_address_no": sub, "mountain_yn": mountain}
 
 
 def test_home_exact_address(fake):
@@ -336,13 +372,16 @@ def test_home_exact_address(fake):
 
 
 @pytest.mark.parametrize("lot, expected", [
-    (lot_of("서울", "종로구", "홍파동", "199"), {"region": "서울 종로구", "dong": "홍파동", "jibun": "199"}),
-    (lot_of("서울", "강서구", "화곡동", "980", "16"), {"region": "서울 강서구", "dong": "화곡동", "jibun": "980-16"}),
-    (lot_of("서울", "강서구", "화곡동", "172", "4", "Y"), {"region": "서울 강서구", "dong": "화곡동", "jibun": "산172-4"}),
-    (lot_of("경기", "성남시 분당구", "정자동", "6"), {"region": "경기 성남시 분당구", "dong": "정자동", "jibun": "6"}),
-    (lot_of("경기", "가평군", "가평읍 읍내리", "481"), {"region": "경기 가평군", "dong": "가평읍 읍내리", "jibun": "481"}),
-    (lot_of("강원특별자치도", "춘천시", "조양동", "1"), None),    # 실거래 자료가 없는 지역
-    (lot_of("서울", "종로구", "홍파동", ""), None),          # 번지가 비어 있음
+    (lot_of("11110", "홍파동", "199"), {"region": "서울 종로구", "dong": "홍파동", "jibun": "199"}),
+    (lot_of("11500", "화곡동", "980", "16"), {"region": "서울 강서구", "dong": "화곡동", "jibun": "980-16"}),
+    (lot_of("11500", "화곡동", "172", "4", "Y"), {"region": "서울 강서구", "dong": "화곡동", "jibun": "산172-4"}),
+    (lot_of("41135", "정자동", "6"), {"region": "경기 성남시 분당구", "dong": "정자동", "jibun": "6"}),
+    (lot_of("41820", "가평읍 읍내리", "481"), {"region": "경기 가평군", "dong": "가평읍 읍내리", "jibun": "481"}),
+    (lot_of("36110", "보람동", "718"), {"region": "세종", "dong": "보람동", "jibun": "718"}),
+    (lot_of("52111", "서노송동", "568", "1"), {"region": "전북 전주시 완산구", "dong": "서노송동", "jibun": "568-1"}),
+    (lot_of("28260", "가좌동", "1"), None),                  # 지역 목록 표에 없는 번호 (옛 인천 서구)
+    (lot_of("", "홍파동", "199"), None),                     # 법정동 코드가 비어 있음
+    (lot_of("11110", "홍파동", ""), None),                   # 번지가 비어 있음
     (None, None),                                            # 카카오가 지번 주소를 안 줌
 ])
 def test_home_road_address_has_lot(fake, lot, expected):
@@ -355,7 +394,7 @@ def test_home_road_address_has_lot(fake, lot, expected):
 def test_home_jibun_address_has_no_lot(fake):
     # 번지로 찾은 주소는 비움: 그 번지의 건물은 방금 검색 목록에서 이미 봤음
     _, plan = fake
-    plan += [Resp(docs=[addr("서울 종로구 홍파동 199", "REGION_ADDR", lot_of("서울", "종로구", "홍파동", "199"))])]
+    plan += [Resp(docs=[addr("서울 종로구 홍파동 199", "REGION_ADDR", lot_of("11110", "홍파동", "199"))])]
     assert kg.find_home("홍파동 199")[0]["lot"] is None
 
 
@@ -369,13 +408,13 @@ def test_home_never_searches_places(fake):
 
 
 def test_home_same_address_in_many_cities(fake):
-    # 이름이 같은 길이 여러 도시에 있으면 모두 후보로 (최대 5개, 같은 주소는 한 번, 수도권만)
+    # 이름이 같은 길이 여러 도시에 있으면 모두 후보로 (최대 10개, 같은 주소는 한 번)
     _, plan = fake
-    cities = ["경기 가평군 가평읍", "인천 제물포구", "인천 제물포구", "강원 춘천시", "경기 A시", "경기 B시", "경기 C시", "경기 D시"]
+    cities = ["경기 가평군 가평읍", "인천 제물포구", "인천 제물포구", "강원특별자치도 춘천시", *(f"경남 {c}시" for c in "ABCDEFGHI")]
     plan += [Resp(docs=[addr(f"{c} 중앙로 10", "ROAD_ADDR") for c in cities])]
     r = kg.find_home("중앙로 10")
     assert [x["address"] for x in r] == [f"{c} 중앙로 10" for c in
-                                         ["경기 가평군 가평읍", "인천 제물포구", "경기 A시", "경기 B시", "경기 C시"]]
+                                         ["경기 가평군 가평읍", "인천 제물포구", "강원 춘천시", *(f"경남 {c}시" for c in "ABCDEFG")]]
     assert {x["name"] for x in r} == {"중앙로 10"}
 
 
@@ -410,6 +449,15 @@ def test_home_in_picked_region(fake, region, typed, asked):
     found = [x["address"] for x in kg.find_home(typed, region)]
     assert log == [("address.json", asked)]
     assert found == ["경기 성남시 분당구 정자동 6"] + (["경기 수원시 장안구 정자동 6"] if region == "경기" else [])
+
+
+@pytest.mark.parametrize("typed", ["보람동 718", "세종 보람동 718", "세종시 보람동 718", "세종특별자치시 보람동 718"])
+def test_home_in_sejong(fake, typed):
+    # 세종은 시·군·구가 없고 카카오가 긴 이름으로 답함 → 그래도 고른 지역 안의 주소로 알아봄
+    log, plan = fake
+    plan += [Resp(docs=[addr("세종특별자치시 보람동 718"), addr("서울 중구 보람동 718")])]
+    assert [x["address"] for x in kg.find_home(typed, "세종")] == ["세종 보람동 718"]
+    assert log == [("address.json", "세종 보람동 718")]
 
 
 @pytest.mark.parametrize("address, name", [

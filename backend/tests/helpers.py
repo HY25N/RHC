@@ -10,8 +10,8 @@ BACKEND = Path(__file__).resolve().parents[1]     # backend 폴더
 
 def deal(**kw):
     """가짜 거래 하나 (필요한 칸만 바꿔서 씀). 예: deal(deal_month=9)"""
-    d = dict(region_code="11110", dong="무악동", jibun="89", building_name="테스트",
-             deal_type="월세", deposit=1000, monthly_rent=50, exclusive_area=59.9,
+    d = dict(region_code="11110", house_type="아파트", dong="무악동", jibun="89", building_name="테스트",
+             deposit=1000, monthly_rent=50, exclusive_area=59.9,
              deal_year=2026, deal_month=11, deal_day=1, floor="3", contract_type="신규")
     d.update(kw)
     return d

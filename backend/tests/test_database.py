@@ -1,4 +1,4 @@
-# database.py 시험: 새 DB 만들기(건물 표·거래 표·정보 표), 구조가 다른 파일은 안 건드리기, 거래 저장(다시 수집하면 계약 구분 채움, 실패하면 하나도 안 남음), 오래된 거래와 빈 건물 정리, DB 경로
+# database.py 시험: 새 DB 만들기(건물 표·거래 표·정보 표), 구조가 다른 파일은 안 건드리기, 거래 저장(다시 수집하면 계약 구분 채움, 실패하면 하나도 안 남음), 수집일 적기, 오래된 거래와 빈 건물 정리, DB 경로
 
 import inspect
 import os
@@ -76,10 +76,9 @@ def test_init_does_not_touch_other_version(tmp_path):
 
 # ---------- 저장 ----------
 
-def test_save_default_house_type_is_apartment(db):
+def test_same_deal_saved_once(db):
     assert database.save_deals([deal()], db) == 1
     assert database.save_deals([deal()], db) == 0            # 같은 거래는 중복 스킵
-    assert q(db, "SELECT house_type FROM buildings") == [("아파트",)]
 
 
 def test_same_deal_different_house_type_both_saved(db):
@@ -125,20 +124,27 @@ def test_same_floor_text_is_same_deal(db, floor):
 
 
 def test_save_failure_saves_nothing(db):
-    # 묶음 하나를 저장하다 실패하면 앞의 거래도, 건물도, 수집 시각도 남지 않음
+    # 묶음 하나를 저장하다 실패하면 앞의 거래도, 건물도 남지 않음
     with pytest.raises(sqlite3.IntegrityError):
         database.save_deals([deal(), deal(building_name="다른집", deposit=None)], db)
-    assert [q(db, f"SELECT COUNT(*) FROM {t}") for t in ("buildings", "deals", "meta")] == [[(0,)]] * 3
+    assert [q(db, f"SELECT COUNT(*) FROM {t}") for t in ("buildings", "deals")] == [[(0,)]] * 2
 
 
-def test_collected_at_changes_without_new_deals(db):
-    # 새 거래가 없어도 국토부에서 받아 저장했으면 수집일은 바뀜
+# ---------- 수집일 ----------
+
+def test_save_does_not_change_collected_at(db):
+    # 묶음을 저장할 때마다 바꾸면 한 지역만 받아도 오늘 날짜가 됨 → 저장은 수집일을 건드리지 않음
     database.save_deals([deal()], db)
+    assert q(db, "SELECT * FROM meta") == []
+
+
+def test_mark_collected_writes_now(db):
+    database.mark_collected(db)
     conn = sqlite3.connect(db)
     conn.execute("UPDATE meta SET value = '2020-01-01 00:00:00'")
     conn.commit()
     conn.close()
-    assert database.save_deals([deal()], db) == 0
+    database.mark_collected(db)                                   # 다음 수집 때는 새 시각으로 바뀜
     [(key, value)] = q(db, "SELECT key, value FROM meta")
     assert key == "collected_at" and value > "2026"
 
@@ -170,7 +176,7 @@ def test_one_db_path_everywhere():
     assert database.DB_PATH == BACKEND / "rhc_deals.db"
     assert database.DB_PATH.is_absolute()
     assert api.DB_PATH is database.DB_PATH
-    for f in (database.init_db, database.save_deals, database.delete_old_deals):
+    for f in (database.init_db, database.save_deals, database.mark_collected, database.delete_old_deals):
         assert inspect.signature(f).parameters["db_path"].default is database.DB_PATH
 
 

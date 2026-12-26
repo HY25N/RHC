@@ -3,11 +3,12 @@
 # python main.py --full → 모든 지역, 12개월
 # python main.py 경기 인천 --full → 경기·인천만, 12개월
 # python main.py 강남구 성남시 "수원시 영통구" → 쓴 곳만 (성남시는 세 구 모두)
+# python main.py "서울 중구" → 중구처럼 여러 도시에 있는 이름은 시·도와 같이 씀 (중구만 쓰면 다섯 도시 모두)
 # 언제나 아파트·오피스텔·연립다세대 세 종류를 모두 받음
 
 import sys
 import time
-from database import DB_PATH, init_db, save_deals, delete_old_deals
+from database import DB_PATH, init_db, save_deals, mark_collected, delete_old_deals
 from molit_parser import HOUSE_TYPES, fetch_real_estate_data, recent_months, DailyLimitError
 from regions import REGIONS, region_codes, region_name
 
@@ -57,6 +58,9 @@ def run_pipeline(codes, months_count=REFRESH_MONTHS, db_path=DB_PATH):
     print(f"\n오래된 거래 정리: {oldest} 이전 계약 {deleted}건 삭제 (최근 {MONTHS_TO_KEEP}개월만 보관)")
 
     failed = summary["failed"]
+    every_region = set(codes) == {code for code, _, _ in REGIONS}
+    if every_region and not failed and not summary["stopped_at"]:
+        mark_collected(db_path)                        # 모든 지역을 끝까지 받았을 때만 화면의 수집일이 오늘로 바뀜
     if failed:
         more = f" 외 {len(failed) - FAILED_TO_SHOW}개" if len(failed) > FAILED_TO_SHOW else ""
         print(f"\n실패한 묶음 {len(failed)}개: {', '.join(failed[:FAILED_TO_SHOW])}{more}")
@@ -80,7 +84,7 @@ if __name__ == "__main__":
         print(e)
         print("쓸 수 있는 이름 (시·도 이름만 써도 됨):")
         for sido in dict.fromkeys(sido for _, sido, _ in REGIONS):
-            print(f"{sido}: " + ", ".join(name for _, s, name in REGIONS if s == sido))
+            print(f"{sido}: " + ", ".join(name or "세종시" for _, s, name in REGIONS if s == sido))   # 세종은 표의 시·군·구가 빈칸
         sys.exit(1)
     summary = run_pipeline(codes, MONTHS_TO_KEEP if full else REFRESH_MONTHS)
     if summary["stopped_at"] or summary["failed"]:

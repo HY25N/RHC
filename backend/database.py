@@ -11,7 +11,7 @@ SCHEMA_VERSION = 4            # DB 구조 버전 (DB 파일 안의 PRAGMA user_v
 # deals = 거래 표: 건물은 번호로만 적음. 전세/월세는 적지 않음 (월세가 0이면 전세)
 #   deal_ymd = 계약일(20261212), contract = 계약 구분(CONTRACTS의 번호)
 #   PRIMARY KEY = 같은 거래인지 가리는 칸. WITHOUT ROWID = 표를 이 순서로 저장해서 중복 막는 색인이 따로 필요 없음
-# meta = 그 밖의 정보: collected_at = 마지막으로 수집한 시각(UTC)
+# meta = 그 밖의 정보: collected_at = 마지막으로 모든 지역을 끝까지 받은 시각(UTC)
 CREATE_SQL = """
 CREATE TABLE buildings (
     id INTEGER PRIMARY KEY,
@@ -74,10 +74,8 @@ def save_deals(deals, db_path=DB_PATH):
     이미 있는 거래는 건너뛰되, 계약 구분이 비어 있으면 이번 값으로 채움 (빈 값으로 지우지는 않음)"""
     rows = [{
         **d,
-        "house_type": d.get("house_type", "아파트"),      # parser가 house_type을 안 주면 아파트
-        "jibun": d.get("jibun", ""),                      # parser가 jibun을 안 주면 빈 값
         "deal_ymd": d["deal_year"] * 10000 + d["deal_month"] * 100 + d["deal_day"],
-        "contract": CONTRACTS.get(d.get("contract_type", ""), 0),
+        "contract": CONTRACTS.get(d["contract_type"], 0),      # 처음 보는 글자는 0(모름)
     } for d in deals]
 
     conn = sqlite3.connect(db_path)
@@ -86,9 +84,18 @@ def save_deals(deals, db_path=DB_PATH):
             before = conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0]
             conn.executemany(SAVE_BUILDING_SQL, rows)
             conn.executemany(SAVE_DEAL_SQL, rows)
-            conn.execute("INSERT OR REPLACE INTO meta VALUES ('collected_at', CURRENT_TIMESTAMP)")
             # 새로 들어간 건수 = 넣기 전후 거래 수 차이 (계약 구분만 고친 거래는 세지 않음)
             return conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0] - before
+    finally:
+        conn.close()
+
+
+def mark_collected(db_path=DB_PATH):
+    """수집일(화면 위 '실거래 데이터: … 수집')을 지금으로 바꿈. main.py 가 모든 지역을 끝까지 받은 뒤에만 부름"""
+    conn = sqlite3.connect(db_path)
+    try:
+        with conn:
+            conn.execute("INSERT OR REPLACE INTO meta VALUES ('collected_at', CURRENT_TIMESTAMP)")
     finally:
         conn.close()
 
@@ -103,7 +110,3 @@ def delete_old_deals(oldest_ym, db_path=DB_PATH):
         return deleted
     finally:
         conn.close()
-
-
-if __name__ == "__main__":
-    init_db()

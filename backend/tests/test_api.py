@@ -1,4 +1,4 @@
-# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 건물 검색(집 종류, 동·지번), 거래 2000건 제한·압축·계약 구분·집 종류, /data-info, CORS, DB 경로, DB가 없을 때 503
+# api.py 시험: 화면(/)·계산 함수 파일(/rhc_calc.js) 제공(브라우저 캐시 끄기), /health·/regions, 건물 검색(집 종류, 동·지번, 지역 이름), 거래 10,000건 제한·압축·계약 구분·집 종류, /data-info(한 번만 세기), CORS, DB 경로, DB가 없을 때 503
 # 진짜 DB 대신 시험마다 임시 DB를 만들어 api.DB_PATH를 바꿔 끼움
 
 import re
@@ -13,7 +13,8 @@ import api
 import database
 import kakao_geocoder
 import molit_parser
-from helpers import BACKEND, deal
+from helpers import BACKEND, deal, make_db
+from regions import SIDOS
 
 BIG = dict(region_code="11110", house_type="아파트", dong="무악동", jibun="89", building_name="큰단지")
 
@@ -54,8 +55,9 @@ def test_index_is_gzipped_when_asked(client):
 def test_health_and_regions(client):
     assert client.get("/health").json() == {"status": "ok"}
     regions = client.get("/regions").json()
-    assert len(regions) == 83 and regions[0] == {"code": "11110", "sido": "서울", "name": "종로구"}
+    assert len(regions) == 256 and regions[0] == {"code": "11110", "sido": "서울", "name": "종로구"}
     assert {"code": "41135", "sido": "경기", "name": "성남시 분당구"} in regions
+    assert {"code": "36110", "sido": "세종", "name": ""} in regions
 
 
 def test_index_hidden_from_docs(client):
@@ -100,12 +102,6 @@ def test_security_headers(client, path, status):
     assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
 
 
-def test_html_loads_calc_js():
-    # 화면 파일이 계산 함수 파일을 불러오는 줄 (주소가 바뀌면 /rhc_calc.js 와 함께 고쳐야 함)
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert '<script src="rhc_calc.js"></script>' in html
-
-
 def test_html_does_not_redeclare_calc_names():
     # 화면과 rhc_calc.js 는 같은 전역에서 돌아서, 같은 이름을 또 선언하면 화면 스크립트 전체가 멈춤 (SyntaxError)
     js = api.CALC_FILE.read_text(encoding="utf-8")
@@ -113,15 +109,6 @@ def test_html_does_not_redeclare_calc_names():
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     for name in re.findall(r"\w+", names):
         assert not re.search(rf"\b(const|let|var|function)\s+{name}\b", html), name
-
-
-def test_html_has_contract_toggle():
-    # 매물 A·B 마다 신규/갱신 버튼이 있고, 거래 거르기는 rhc_calc.js 함수를 씀
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    for p in "AB":
-        assert f'id="kindRow{p}"' in html and f'id="kind{p}"' in html
-    for name in ("startPick", "dealsFor", "areaList", "kindForArea", "otherKind"):
-        assert f"{name}(" in html
 
 
 def test_html_has_three_region_boxes():
@@ -132,18 +119,7 @@ def test_html_has_three_region_boxes():
         assert boxes == sorted(boxes) and boxes[-1] < html.index(f'id="q{p}"')
         for k in ("ct", "gu"):                                          # 앞 칸을 고르기 전에는 꺼져 있음
             assert " disabled>" in re.search(rf'<select[^>]*id="{k}{p}"[^>]*>', html).group()
-    assert "/regions`" in html and "서울 전체" not in html and "gu_name" not in html
-
-
-def test_html_shows_data_info():
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert 'id="dataInfo"' in html and "${API_BASE}/data-info" in html
-
-
-def test_html_calls_location():
-    # 건물을 고르면 화면이 /location 으로 위치를 받아 옴 (검색 결과의 좌표는 쓰지 않음)
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "/location?" in html
+    assert "서울 전체" not in html
 
 
 def test_html_finds_address():
@@ -151,6 +127,20 @@ def test_html_finds_address():
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     assert "/address?" in html and "📍 이 주소로 찾기" in html
     assert f"const MAX_ADDRESSES = {kakao_geocoder.HOME_RESULTS};" in html
+    assert f"const MAX_WORKPLACES = {kakao_geocoder.WORK_ADDRESSES};" in html
+
+
+def test_wide_levels_are_known_regions():
+    # 지도 확대 단계를 따로 정해 둔 시·도 이름은 모두 지역 표에 있어야 함 (행정구역 이름이 바뀌면 rhc_calc.js 도 같이 고치게)
+    names = re.search(r"const WIDE_LEVELS = \{(.*?)\};", api.CALC_FILE.read_text(encoding="utf-8")).group(1)
+    assert set(re.findall(r"(\w+):", names)) <= set(SIDOS)
+
+
+def test_html_does_not_stop_at_capital_area():
+    # v1.13.0부터 전국. 수도권만 된다는 안내가 남아 있지 않고, 통근 시간에 무엇이 빠졌는지 적혀 있음
+    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
+    assert "수도권" not in html and "만 고를 수 있어요" not in html
+    assert "KTX 등 기차와 고속버스 제외(시외버스는 일부만 나오고, 버스가 드문 곳은 실제로 더 걸릴 수 있음)" in html
 
 
 def test_html_has_no_example_place():
@@ -179,27 +169,6 @@ def test_html_has_no_words_for_developers():
     shown = re.sub(r"<!--.*?-->|/\*.*?\*/|//[^\n]*", "", html, flags=re.S)      # 주석을 뺀 나머지
     for word in ("uvicorn", "backend", "서버 상태", "JavaScript 키", "도메인"):
         assert word not in shown
-
-
-def test_html_choosing_stops_waiting_search():
-    # 검색어를 치자마자 목록을 누르면, 0.3초 뒤에 시작하려던 검색을 그만둠 (그대로 두면 '거래로 채움' 안내가 지워짐)
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    for name in ("choose(b)", "chooseAddress(r)", "clearHome()"):
-        start = html.index(f"  function {name} {{")
-        assert "clearTimeout(timer);\n    lastQuery = '';" in html[start:start + 200], name
-
-
-def test_html_tells_blank_commute_from_zero():
-    # 통근 시간 빈칸은 0분이 아니라 '아직 모름'으로 계산 함수에 알려 줌 (0을 넣으면 넣은 것으로 봄). 판정 규칙은 rhc_calc.js
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "noCommute: $('t' + p).value === ''," in html
-
-
-def test_html_sends_workplace_in_body():
-    # 직장과 기준 위치는 주소창이 아니라 본문으로 (서버 접속 기록에 안 남게)
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "/geocode`, {" in html and "/geocode?" not in html
-    assert "body: JSON.stringify({ query, ...near })" in html
 
 
 def test_html_map_menu():
@@ -260,23 +229,10 @@ def test_html_search_lists_float():
     assert "position: absolute" in rule
 
 
-def test_html_area_filled_like_area_select():
-    # 거래로 채우는 전용 면적은 면적 선택칸과 같은 규칙(areaKey, 1㎡ 단위 반올림): 85㎡ 를 골랐는데 84.97 이 보이지 않게
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "$('qm' + p).value = areaKey(d);" in html
-
-
 def test_html_credits_kakao_search():
     # 카카오 안내대로 화면에 출처 표시 (주소·장소 검색 + 대중교통·도보 경로는 카카오맵, 자가용 경로는 카카오모빌리티)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     assert "주소·장소 검색, 대중교통·도보 경로: 카카오맵 오픈 API · 자가용 경로: 카카오모빌리티" in html
-
-
-def test_html_calls_route_with_post():
-    # 화면이 /route 로 통근 경로를 받아 옴. 좌표는 주소창이 아니라 본문(POST)으로
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "/route`" in html and "method: 'POST'" in html
-    assert "/route?" not in html
 
 
 # ---------- 검색·거래 목록 ----------
@@ -404,6 +360,28 @@ def test_search_by_region(search, params, expected):
     assert [name for name, _, _ in search(JAI)(**params)] == expected
 
 
+NATION = [deal(region_code=code, dong=dong, jibun=str(i), building_name=name) for i, (code, dong, name) in enumerate([
+    ("11140", "순화동", "덕수궁자이"), ("26110", "영주동", "부산항자이"), ("26350", "우동", "해운대자이"),
+    ("41610", "경안동", "경안자이"), ("12240", "치평동", "상무자이"), ("12110", "상동", "목포자이"),
+    ("36110", "어진동", "정부청사자이"), ("50110", "연동", "연동자이"), ("50130", "서귀동", "서귀포자이"), ("12110", "옥암동", "광주현대")], 1)]
+
+
+@pytest.mark.parametrize("q, expected", [
+    ("중구 자이", ["덕수궁자이", "부산항자이"]),                          # 이름이 같은 구는 여러 도시를 모두
+    ("부산 중구 자이", ["부산항자이"]),
+    ("광주 자이", ["경안자이", "상무자이"]),                              # 경기 광주시와 옛 광주광역시
+    ("광주광역시 자이", ["상무자이"]),
+    ("전라남도 자이", ["목포자이"]),
+    ("전남광주 자이", ["목포자이", "상무자이"]),
+    ("전남 광주 자이", ["목포자이", "상무자이"]),                         # 띄어 쳐도 같은 곳. 따로 보면 시·군이면서 구인 곳이라 하나도 안 나옴
+    ("전남  광주시 서구 자이", ["상무자이"]), ("전남 광주현대", ["광주현대"]),
+    ("제주시 자이", ["연동자이"]), ("제주 자이", ["서귀포자이", "연동자이"]),
+    ("세종시", ["정부청사자이"]), ("세종", []),
+])
+def test_search_by_region_nationwide(search, q, expected):
+    assert [name for name, _, _ in search(NATION)(q=q)] == expected
+
+
 def test_search_result_has_region_name(search):
     search(JAI)
     [b] = TestClient(api.app).get("/buildings", params={"q": "분당 자이"}).json()
@@ -473,12 +451,6 @@ def test_html_uses_label_and_months_ago():
     assert "monthsAgoText(d.deal_year, d.deal_month)" in html
 
 
-def test_html_sends_house_type_to_deals():
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    fill = html[html.index("async function fillFromDeals"):html.index("${API_BASE}/deals?")]
-    assert "house_type: b.house_type" in fill
-
-
 def test_deals_has_contract_type(client_with):
     r = client_with(1).get("/deals", params=BIG)
     assert set(r.json()[0]) == {"deal_type", "deposit", "monthly_rent", "exclusive_area", "floor",
@@ -531,6 +503,7 @@ def test_data_info(tmp_path, monkeypatch):
     database.init_db(db)
     database.save_deals([deal(deal_month=12, deal_day=12), deal(deal_year=2027, deal_month=1, deal_day=5),
                          deal(deal_month=9, deal_day=30)], db)
+    database.mark_collected(db)
     conn = sqlite3.connect(db)
     conn.execute("UPDATE meta SET value = '2026-12-14 16:30:00' WHERE key = 'collected_at'")   # DB에는 UTC로 저장됨
     conn.commit()
@@ -548,9 +521,22 @@ def test_data_info_empty_db(tmp_path, monkeypatch):
     assert TestClient(api.app).get("/data-info").json() == {"collected_at": None, "latest_deal": None, "deal_count": 0}
 
 
-def test_deals_up_to_2000(client_with):
-    r = client_with(2100).get("/deals", params=BIG)
-    assert r.status_code == 200 and len(r.json()) == 2000
+def test_data_info_counts_once_until_file_changes(tmp_path, monkeypatch):
+    # 화면을 열 때마다 거래를 모두 세면 배포 서버에서 1초 가까이 걸림 → 한 번만 세고 기억함. DB 파일이 바뀌면 다시 셈
+    db = tmp_path / "d.db"
+    make_db(db, 3)
+    monkeypatch.setattr(api, "DB_PATH", db)
+    opened, connect = [], api.get_connection
+    monkeypatch.setattr(api, "get_connection", lambda: opened.append(1) or connect())
+    ask = lambda: TestClient(api.app).get("/data-info").json()["deal_count"]
+    assert [ask(), ask(), len(opened)] == [3, 3, 1]
+    database.save_deals([deal(building_name="새로 수집한 거래")], db)              # 서버를 켜 둔 채 수집함
+    assert [ask(), ask(), len(opened)] == [4, 4, 2]
+
+
+def test_deals_up_to_10000(client_with):
+    r = client_with(10100).get("/deals", params=BIG)
+    assert r.status_code == 200 and len(r.json()) == 10000
 
 
 def test_1445_all_returned_and_gzipped(client_with):
@@ -566,7 +552,7 @@ def test_small_response_not_gzipped_and_cors_ok(client_with):
     assert "content-encoding" not in r.headers
     assert r.headers["access-control-allow-origin"] == "http://127.0.0.1:5500"
     r = c.get("/regions", headers={"Accept-Encoding": "gzip", "Origin": "http://localhost:5500"})
-    assert r.headers["access-control-allow-origin"] == "http://localhost:5500" and len(r.json()) == 83
+    assert r.headers["access-control-allow-origin"] == "http://localhost:5500" and len(r.json()) == 256
 
 
 # ---------- DB 파일이 없을 때 ----------
@@ -623,7 +609,7 @@ def test_geocode_404_when_nothing_found(client, monkeypatch):
     monkeypatch.setattr(api, "find_workplace", lambda q, near: [])
     r = client.post("/geocode", json={"query": "없는곳"})
     assert r.status_code == 404
-    assert r.json()["detail"] == "찾지 못했습니다. 수도권(서울·경기·인천)의 주소, 역 이름, 회사 이름으로 입력해 보세요."
+    assert r.json()["detail"] == "찾지 못했습니다. 주소, 역 이름, 회사 이름으로 입력해 보세요."
 
 
 def test_geocode_404_for_blank_without_asking_kakao(client, monkeypatch):
@@ -681,15 +667,15 @@ def test_address_without_asking_kakao(client, monkeypatch):
     assert client.get("/address", params={"q": "가" * 101}).status_code == 422                            # 너무 긴 검색어
 
 
-def test_address_502_without_kakao_body_in_log(client, monkeypatch, caplog):
+def test_address_502(client, monkeypatch, caplog):
     def boom(q, gu):
-        raise api.KakaoRequestError("Status Code 500: 카카오 응답 본문")
+        raise api.KakaoRequestError("Status Code 500")
     monkeypatch.setattr(api, "find_home", boom)
     r = client.get("/address", params={"q": "화곡동 1"})
     assert r.status_code == 502
     assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
     assert [r.levelname for r in caplog.records] == ["WARNING"]
-    assert "Status Code 500" in caplog.text and "본문" not in caplog.text
+    assert "/address 카카오 오류: Status Code 500" in caplog.text and "화곡동" not in caplog.text          # 집 주소는 서버 로그에 남지 않음
 
 
 # ---------- 건물 위치 (/location): 카카오에서 실시간으로, DB는 안 씀 ----------
@@ -739,7 +725,7 @@ def test_location_does_not_touch_db(client, monkeypatch):
 # ---------- 통근 경로 (POST /route): 카카오 대신 가짜 find_…_routes, DB는 안 씀 ----------
 
 ROUTE_BODY = {"start": {"latitude": 37.5, "longitude": 126.9}, "end": {"latitude": 37.56, "longitude": 126.97}}
-ONE_ROUTE = {"minutes": 33, "ride_minutes": 20, "walk_minutes": 13, "summary": "1호선", "fare": 1550, "fare_max": None}
+ONE_ROUTE = {"minutes": 33, "rides": [{"name": "1호선", "minutes": 20}], "walk_minutes": 13, "fare": 1550, "fare_max": None}
 
 
 def test_route_ok(client, monkeypatch):

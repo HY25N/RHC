@@ -1,4 +1,4 @@
-# main.py 시험: 명령어(지역 이름, --full)에 따른 수집 범위, 세 집 종류 수집, 실패한 묶음 알리기, 오래된 거래 정리, 시험 DB만 쓰는지
+# main.py 시험: 명령어(지역 이름, --full)에 따른 수집 범위, 세 집 종류 수집, 실패한 묶음 알리기, 수집일 바꾸기, 오래된 거래 정리, 시험 DB만 쓰는지
 # 국토부(fetch_real_estate_data)는 가짜로 바꾸고, 카카오는 부르면 기록만 함 (수집은 카카오를 부르지 않아야 함)
 
 import runpy
@@ -11,6 +11,7 @@ import database
 import kakao_geocoder
 import molit_parser
 from helpers import BACKEND, deal, q
+from regions import SIDOS
 
 
 def run_main(monkeypatch, tmp_path, argv, deals=(), failed=()):
@@ -33,7 +34,7 @@ def run_main(monkeypatch, tmp_path, argv, deals=(), failed=()):
 def test_default_is_3_months_all_regions(monkeypatch, tmp_path, capsys):
     calls, _, _ = run_main(monkeypatch, tmp_path, [])
     assert sorted({m for m, _, _ in calls}) == molit_parser.recent_months(3)
-    assert len({c for _, c, _ in calls}) == 83
+    assert len({c for _, c, _ in calls}) == 256
     assert "(3개월)" in capsys.readouterr().out
 
 
@@ -42,7 +43,7 @@ def test_full_is_12_months(monkeypatch, tmp_path, capsys):
     months = sorted({m for m, _, _ in calls})
     assert months == molit_parser.recent_months(12)
     assert len(months) == 12
-    assert len({c for _, c, _ in calls}) == 83
+    assert len({c for _, c, _ in calls}) == 256
     assert "(12개월)" in capsys.readouterr().out
 
 
@@ -64,7 +65,9 @@ def test_gu_only_is_3_months(monkeypatch, tmp_path):
     (["성남시 분당구"], ["41135"]),                                     # 따옴표로 묶어 쓴 것 (한 덩어리로 들어옴)
     (["분당구", "강남구"], ["41135", "11680"]),                         # 쓴 순서대로
     (["분당구", "성남시"], ["41135", "41131", "41133"]),                # 겹쳐도 한 번만
-], ids=["city", "quoted", "two", "overlap"])
+    (["서울 중구"], ["11140"]),                                         # '중구'만 쓰면 다섯 도시
+    (["세종"], ["36110"]),
+], ids=["city", "quoted", "two", "overlap", "same_name", "sejong"])
 def test_region_words(monkeypatch, tmp_path, argv, codes):
     calls, _, _ = run_main(monkeypatch, tmp_path, argv)
     assert list(dict.fromkeys(c for _, c, _ in calls)) == codes
@@ -72,11 +75,12 @@ def test_region_words(monkeypatch, tmp_path, argv, codes):
 
 
 def test_sido_with_full(monkeypatch, tmp_path):
-    # 처음 한 번: 이미 있는 서울은 두고 경기·인천만 12개월
-    calls, _, _ = run_main(monkeypatch, tmp_path, ["경기", "인천", "--full"])
+    # 처음 한 번: 이미 있는 수도권은 두고 나머지만 12개월. 하루 한도(10,000번)보다 적어야 하루에 끝남
+    others = "부산 대구 대전 울산 세종 강원 충북 충남 전북 전남광주 경북 경남 제주".split()
+    calls, _, _ = run_main(monkeypatch, tmp_path, [*others, "--full"])
     codes = {c for _, c, _ in calls}
-    assert len(codes) == 58 and not any(c.startswith("11") for c in codes)
-    assert len(calls) == 58 * 12 * 3
+    assert len(codes) == 173 and not any(c.startswith(("11", "41", "28")) for c in codes)
+    assert len(calls) == 173 * 12 * 3 == 6228
 
 
 def test_collects_every_house_type(monkeypatch, tmp_path, capsys):
@@ -111,7 +115,7 @@ def test_failed_batches_are_listed(monkeypatch, tmp_path, capsys):
     this_month = molit_parser.recent_months(1)[0]
     new = deal(deal_year=int(this_month[:4]), deal_month=int(this_month[4:]))
     with pytest.raises(SystemExit) as e:
-        run_main(monkeypatch, tmp_path, ["종로구", "중구"], deals=[new], failed=[("11140", "오피스텔")])
+        run_main(monkeypatch, tmp_path, ["종로구", "서울 중구"], deals=[new], failed=[("11140", "오피스텔")])
     assert e.value.code == 1
     out = capsys.readouterr().out
     months = molit_parser.recent_months(3)
@@ -135,6 +139,49 @@ def test_many_failed_batches_are_shortened(monkeypatch, tmp_path, capsys):
     assert q(tmp_path / "test.db", "SELECT COUNT(*) FROM deals") == [(1,)]
 
 
+def collected_at(tmp_path):
+    """시험 DB에 적힌 수집 시각. 적힌 적이 없으면 []"""
+    return [value for value, in q(tmp_path / "test.db", "SELECT value FROM meta WHERE key = 'collected_at'")]
+
+
+@pytest.mark.parametrize("argv", [[], ["--full"], list(SIDOS)], ids=["3_months", "12_months", "every_sido"])
+def test_collected_at_changes_after_all_regions(monkeypatch, tmp_path, argv):
+    # 256곳을 끝까지 받았으면 새 거래가 하나도 없어도 수집일이 바뀜
+    run_main(monkeypatch, tmp_path, argv)
+    [value] = collected_at(tmp_path)
+    assert value > "2026"
+
+
+def test_collected_at_stays_when_only_some_regions(monkeypatch, tmp_path):
+    # 일부 지역만 받으면 거래가 새로 들어와도 화면의 수집일은 그대로 (다른 지역은 그날 자료가 아니므로)
+    this_month = molit_parser.recent_months(1)[0]
+    new = deal(deal_year=int(this_month[:4]), deal_month=int(this_month[4:]))
+    run_main(monkeypatch, tmp_path, ["종로구", "부산", "--full"], deals=[new])
+    assert q(tmp_path / "test.db", "SELECT COUNT(*) FROM deals") == [(1,)]
+    assert collected_at(tmp_path) == []
+
+
+def test_collected_at_stays_when_a_batch_failed(monkeypatch, tmp_path):
+    with pytest.raises(SystemExit):
+        run_main(monkeypatch, tmp_path, [], failed=[("50130", "연립다세대")])
+    assert collected_at(tmp_path) == []
+
+
+def test_collected_at_stays_when_limit_stops(monkeypatch, tmp_path):
+    # 마지막 지역의 마지막 묶음에서 한도에 걸려도 그대로
+    def limited(ymd, code, house_type):
+        if (code, house_type, ymd) == ("50130", "연립다세대", molit_parser.recent_months(1)[0]):
+            raise molit_parser.DailyLimitError("HTTP 429")
+        return [], True
+
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(molit_parser, "fetch_real_estate_data", limited)
+    monkeypatch.setattr(sys, "argv", ["main.py"])
+    with pytest.raises(SystemExit):
+        runpy.run_path(str(BACKEND / "main.py"), run_name="__main__")
+    assert collected_at(tmp_path) == []
+
+
 def test_typo_option_stops(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit) as e:
         run_main(monkeypatch, tmp_path, ["--ful"])
@@ -145,11 +192,12 @@ def test_typo_option_stops(monkeypatch, tmp_path, capsys):
 def test_unknown_region_shows_names(monkeypatch, tmp_path, capsys):
     # 하나라도 모르는 이름이면 아무것도 받지 않고, 쓸 수 있는 이름을 시·도마다 보여 줌
     with pytest.raises(SystemExit) as e:
-        run_main(monkeypatch, tmp_path, ["강남구", "강남", "서구"])
+        run_main(monkeypatch, tmp_path, ["강남구", "강남", "인천 서구"])
     assert e.value.code == 1
     out = capsys.readouterr().out
-    assert "알 수 없는 지역: 강남, 서구" in out
+    assert "알 수 없는 지역: 강남, 인천 서구" in out
     assert "\n서울: 종로구, 중구, " in out and ", 성남시 분당구, " in out and "\n인천: 제물포구, " in out
+    assert "\n세종: 세종시\n" in out                                    # 표에는 시·군·구가 빈칸이지만 쓸 수 있는 이름을 보여 줌
     assert not (tmp_path / "test.db").exists()
 
 

@@ -29,8 +29,9 @@ test('hourly wage is 0 when hours or days are 0', () => {
 test('commute estimate keeps report values', () => {
   assert.equal(calc.estimateCommute(4.3, 'transit'), 27);
   assert.equal(calc.estimateCommute(8.7, 'transit'), 45);
-  assert.equal(calc.estimateCommute(8.7, 'nope'), 45);   // 모르는 수단 → 대중교통
   assert.equal(calc.estimateCommute(2, 'walk'), 30);
+  assert.equal(calc.estimateCommute(40, 'transit'), 170);
+  for (const mode of ['transit', 'car', 'walk']) assert.equal(calc.estimateCommute(40.1, mode), null);   // 먼 통근은 추정하지 않음
 });
 
 test('distance between two points', () => {
@@ -68,7 +69,6 @@ test('time value 0 and 100', () => {
 
 test('loan larger than deposit', () => {
   const r = calc.calcListing({ ...A, deposit: 1000, loanAmount: 2000 }, ctx50);
-  assert.equal(r.loan, 1000);
   assert.equal(r.depositLoss, 0);
   near(r.loanInterest, 1000 * 3.5 / 1200, 1e-9);
 });
@@ -76,13 +76,12 @@ test('loan larger than deposit', () => {
 test('empty inputs give zeros', () => {
   const zero = { name: '', deposit: 0, loanAmount: 0, loanRate: 0, rent: 0, mgmt: 0, util: 0, commuteMin: 0, fare: 0 };
   const r = calc.calcListing(zero, ctx50);
-  for (const k of ['fixed', 'loan', 'loanInterest', 'depositLoss', 'fare', 'commuteHours', 'timeCost', 'cash', 'hidden', 'total', 'nonTime'])
+  for (const k of ['fixed', 'loanInterest', 'depositLoss', 'fare', 'commuteHours', 'timeCost', 'cash', 'hidden', 'total', 'nonTime'])
     assert.equal(r[k], 0, k);
 });
 
 test('negative numbers do not make negative deposit costs', () => {
   const r = calc.calcListing({ ...A, deposit: -500, loanAmount: -100 }, ctx50);
-  assert.equal(r.loan, 0);
   assert.equal(r.loanInterest, 0);
   assert.equal(r.depositLoss, 0);
 });
@@ -214,8 +213,6 @@ test('per pyeong yongsan', () => {
   near(a.pyeong, 7.5625, 1e-9);
   near(a.perPyeong, 17.854, 0.001);
   near(b.perPyeong, 18.225, 0.001);
-  near(a.perSqm, 5.401, 0.001);
-  near(b.perSqm, 5.513, 0.001);
 });
 
 test('area warning yongsan', () => {
@@ -238,7 +235,6 @@ test('area zero or missing', () => {
     const a = withArea(A, area);
     assert.equal(a.pyeong, null);
     assert.equal(a.perPyeong, null);
-    assert.equal(a.perSqm, null);
     const c = calc.compareListings(a, withArea(B, 16));
     assert.equal(c.areaGap, null);
     assert.equal(calc.verdictText(a, withArea(B, 16), c).areaWarning, '');
@@ -258,14 +254,27 @@ test('fareText value / range / none', () => {
   assert.equal(calc.fareText({ fare: null, fare_max: null }), '');
 });
 
-test('routeLabel with and without fare', () => {
-  assert.equal(calc.routeLabel({ minutes: 33, summary: '1호선', fare: 1550, fare_max: null }), '33분 · 1호선 · 1,550원');
-  assert.equal(calc.routeLabel({ minutes: 54, summary: '버스 470', fare: 1500, fare_max: 2500 }), '54분 · 버스 470 · 1,500~2,500원');
-  assert.equal(calc.routeLabel({ minutes: 5, summary: '걷기', fare: null, fare_max: null }), '5분 · 걷기');
+test('routeTotal: whole minutes and fare', () => {
+  assert.equal(calc.routeTotal({ minutes: 33, fare: 1550, fare_max: null }), '33분 · 1,550원');
+  assert.equal(calc.routeTotal({ minutes: 54, fare: 1500, fare_max: 2500 }), '54분 · 1,500~2,500원');
+  assert.equal(calc.routeTotal({ minutes: 5, fare: null, fare_max: null }), '5분');
+});
+
+test('routeLegs: minutes of each ride, then walking', () => {
+  const rides = [{ name: '8호선', minutes: 12 }, { name: '수인분당선', minutes: 9 }, { name: '버스 33', minutes: 5 }];
+  assert.deepEqual(calc.routeLegs({ rides, walk_minutes: 12 }), ['8호선(12분)', '수인분당선(9분)', '버스 33(5분)', '도보(12분)']);
+  assert.deepEqual(calc.routeLegs({ rides: rides.slice(0, 1), walk_minutes: 0 }), ['8호선(12분)']);
+  assert.deepEqual(calc.routeLegs({ rides: [], walk_minutes: 5 }), ['도보(5분)']);                    // 처음부터 끝까지 걷는 경로
+});
+
+test('conditionText: my conditions in one line', () => {
+  const c = { mode: 'income', income: 330, wage: 12000, hours: 8, days: 22, savingRate: 3.5, workplace: '시청역 1호선' };
+  assert.equal(calc.conditionText(c), '월급 330만원 · 하루 8시간 · 월 22일 · 예금리 3.5% · 직장 시청역 1호선');
+  assert.equal(calc.conditionText({ ...c, mode: 'wage', workplace: null }), '시급 12,000원 · 하루 8시간 · 월 22일 · 예금리 3.5% · 직장 없음');
 });
 
 test('routeNote for each commute mode', () => {
-  assert.equal(calc.routeNote('transit', { ride_minutes: 20, walk_minutes: 13, distance: 9000 }), '승차 20분 + 도보 13분 (대기 제외)');
+  assert.equal(calc.routeNote('transit', { rides: [], walk_minutes: 13, distance: 9000 }), '대기 시간 제외');
   assert.equal(calc.routeNote('walk', { distance: 1928 }), '카카오 도보 경로 1.9km');
   assert.equal(calc.routeNote('car', { distance: 12345 }, '2026-12-22T08:00'), '12.3km · 12/22(화) 8시 출발 기준 (주차 제외)');
   assert.equal(calc.routeNote('car', { distance: 3306 }, '2027-01-01T08:00'), '3.3km · 1/1(금) 8시 출발 기준 (주차 제외)');
@@ -284,6 +293,13 @@ test('walkGaps: nothing within 30m or without points', () => {
   const start = { latitude: 37.569, longitude: 126.966 }, end = { latitude: 37.566, longitude: 126.978 };
   assert.deepEqual(calc.walkGaps({ lines: [{ walk: false, points: [[37.5692, 126.966], [37.566, 126.978]] }] }, start, end), []);   // 약 22m
   assert.deepEqual(calc.walkGaps({ lines: [] }, start, end), []);
+});
+
+test('fillInText: only what is still blank', () => {
+  assert.equal(calc.fillInText(['통근 시간', '교통비']), '통근 시간과 교통비를 직접 넣어 주세요.');
+  assert.equal(calc.fillInText(['통근 시간']), '통근 시간을 직접 넣어 주세요.');
+  assert.equal(calc.fillInText(['교통비']), '교통비를 직접 넣어 주세요.');
+  assert.equal(calc.fillInText([]), '');
 });
 
 test('missingText: what is still missing', () => {

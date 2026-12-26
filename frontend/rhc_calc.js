@@ -14,6 +14,10 @@ const COMMUTE_MODES = {
   walk:    { label: '도보',     kmh: 4,  buffer: 0  },
 };
 
+// 직선거리가 이보다 멀면(km) 먼 통근: 경로를 못 받아도 추정하지 않고, 대중교통이면 KTX_NOTE 를 보여 줌
+const FAR_KM = 40;
+const KTX_NOTE = 'KTX와 고속·시외버스는 빠졌을 수 있어요. 타신다면 통근 시간과 교통비를 고쳐 주세요.';   // 카카오 대중교통 경로에 없는 것
+
 // 통근 시간 가치: 통근 1시간을 내 시급의 몇 %로 볼지 (기본 50% = 미국 교통부 출퇴근 기준)
 const TIME_VALUES = [
   { value: 0,   label: '시간 제외(0%)' },
@@ -50,33 +54,50 @@ function distanceKm(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-// 편도 통근 시간(분) 추정: 직선거리 ÷ 속도 + 여유 시간. mode 는 COMMUTE_MODES 의 키
+// 편도 통근 시간(분) 추정: 직선거리 ÷ 속도 + 여유 시간. mode 는 COMMUTE_MODES 의 키. 먼 통근은 크게 틀리므로 null (강릉 → 서울이 696분으로 나왔음)
 function estimateCommute(km, mode) {
-  const m = COMMUTE_MODES[mode] || COMMUTE_MODES.transit;   // 모르는 값이면 대중교통
-  return Math.round(km / m.kmh * 60 + m.buffer);
+  if (km > FAR_KM) return null;
+  const { kmh, buffer } = COMMUTE_MODES[mode];
+  return Math.round(km / kmh * 60 + buffer);
 }
 
 // 대중교통 경로 요금 글자: '1,550원', 범위면 '1,500~2,500원', 요금이 없으면 ''
-// r 은 서버 /route 의 경로 하나 { minutes, ride_minutes, walk_minutes, summary, fare, fare_max }
+// r 은 서버 /route 의 경로 하나 { minutes, rides: [{ name, minutes }], walk_minutes, fare, fare_max }
 function fareText(r) {
   if (r.fare == null) return '';
   const won = n => n.toLocaleString('ko-KR');
   return r.fare_max == null ? `${won(r.fare)}원` : `${won(r.fare)}~${won(r.fare_max)}원`;
 }
 
-// 경로 고르기 칸 글자: '33분 · 1호선 · 1,550원' (요금이 없으면 요금 부분은 뺌)
-function routeLabel(r) {
-  return [`${r.minutes}분`, r.summary, fareText(r)].filter(Boolean).join(' · ');
+// 내 조건을 접었을 때 보여 줄 한 줄. workplace 는 고른 직장 이름 (없으면 null)
+function conditionText(c) {
+  const pay = c.mode === 'wage' ? `시급 ${fmt(c.wage)}원` : `월급 ${fmt(c.income)}만원`;
+  return `${pay} · 하루 ${c.hours}시간 · 월 ${c.days}일 · 예금리 ${c.savingRate}% · 직장 ${c.workplace || '없음'}`;
+}
+
+// 경로 고르기 칸의 글자 두 가지. 전체: '33분 · 1,550원' (요금이 없으면 요금은 뺌), 탈것마다: '버스 33(5분) · 1호선(15분) · 도보(13분)'
+function routeTotal(r) {
+  return [`${r.minutes}분`, fareText(r)].filter(Boolean).join(' · ');
+}
+function routeLegs(r) {
+  const legs = r.walk_minutes ? [...r.rides, { name: '도보', minutes: r.walk_minutes }] : r.rides;
+  return legs.map(leg => `${leg.name}(${leg.minutes}분)`);
 }
 
 // 통근 칸 아래 근거 문구. r 은 서버 /route 의 경로 하나(distance 는 m), departure 는 자가용 출발 시각 '2026-12-22T08:00'
 function routeNote(mode, r, departure) {
-  if (mode === 'transit') return `승차 ${r.ride_minutes}분 + 도보 ${r.walk_minutes}분 (대기 제외)`;
+  if (mode === 'transit') return '대기 시간 제외';
   const km = `${fmt(r.distance / 1000)}km`;
   if (mode === 'walk') return `카카오 도보 경로 ${km}`;
   const [y, m, d, h] = departure.split(/[-T:]/).map(Number);
   const day = '일월화수목금토'[new Date(y, m - 1, d).getDay()];
   return `${km} · ${m}/${d}(${day}) ${h}시 출발 기준 (주차 제외)`;
+}
+
+// 먼 통근의 경로를 못 받았을 때 넣어 달라는 글자. blank 는 아직 빈칸인 것 ['통근 시간', '교통비']. 다 넣었으면 ''
+function fillInText(blank) {
+  if (blank.length === 0) return '';
+  return `${blank.join('과 ')}${blank.includes('교통비') ? '를' : '을'} 직접 넣어 주세요.`;
 }
 
 // 대중교통 경로에서 좌표가 빠진 걷는 구간 [[출발, 도착], …]: 집 → 첫 정류장, 마지막 정류장 → 직장 (30m 안이면 뺌)
@@ -85,8 +106,7 @@ function walkGaps(r, start, end) {
   if (r.lines.length === 0) return [];
   const spot = ([latitude, longitude]) => ({ latitude, longitude });
   const first = spot(r.lines[0].points[0]), last = spot(r.lines[r.lines.length - 1].points.slice(-1)[0]);
-  const from = { latitude: start.latitude, longitude: start.longitude }, to = { latitude: end.latitude, longitude: end.longitude };
-  return [[from, first], [last, to]].filter(([a, b]) => distanceKm(a.latitude, a.longitude, b.latitude, b.longitude) > 0.03);
+  return [[start, first], [last, end]].filter(([a, b]) => distanceKm(a.latitude, a.longitude, b.latitude, b.longitude) > 0.03);
 }
 
 // 아직 안 넣은 값 안내: 빠진 채로 계산돼 실제보다 싸게 보이는 것을 알려 줌. 다 넣었으면 ''
@@ -126,14 +146,12 @@ function calcListing(x, ctx) {
   const total = cash + hidden;                                                // RHC
   const area = x.area > 0 ? x.area : null;                                    // 면적이 없으면 평·평당 표시 안 함
   return {
-    name: x.name, fixed, loan, loanInterest, depositLoss, fare: x.fare, commuteHours, timeCost, noCommute: !!x.noCommute,
-    cash, hidden,
-    total,
+    name: x.name, fixed, loanInterest, depositLoss, fare: x.fare, commuteHours, timeCost, noCommute: !!x.noCommute,
+    cash, hidden, total,
     nonTime: cash + depositLoss,                                              // 시간을 뺀 비용 (손익분기 계산용)
     area,
     pyeong: area && toPyeong(area),
     perPyeong: area && total / toPyeong(area),                                // 평당 월 비용
-    perSqm: area && total / area,                                             // ㎡당 월 비용
   };
 }
 
@@ -180,7 +198,7 @@ function verdictText(A, B, cmp) {
   if (be && be.wonPerHour === null) {
     breakeven = `매물 ${be.fast}는 돈도 덜 들고 통근도 월 ${fmt(be.hoursSaved)}시간 짧습니다.`;
   } else if (be) {
-    breakeven = `손익분기: 내 시간이 시간당 ${be.wonPerHour.toLocaleString('ko-KR')}원보다 비싸면 매물 ${be.fast}가 유리 ` + `(월 ${fmt(be.extra)}만원 더 들고 통근 ${fmt(be.hoursSaved)}시간 짧음)`;
+    breakeven = `손익분기: 내 시간이 시간당 ${be.wonPerHour.toLocaleString('ko-KR')}원보다 비싸면 매물 ${be.fast}가 유리 (월 ${fmt(be.extra)}만원 더 들고 통근 ${fmt(be.hoursSaved)}시간 짧음)`;
   }
   const areaWarning = cmp.areaGap === null ? '' :
     `면적 차이 ${Math.round(cmp.areaGap * 100)}% (A ${fmt(A.pyeong)}평 · B ${fmt(B.pyeong)}평) · 평당 비용도 보세요`;
@@ -265,6 +283,12 @@ function buildingLabel(b) {
   return onlyJibun ? `${b.dong} ${b.jibun}`.trim() : b.building_name;
 }
 
+// 고른 거래 한 줄: '2026.12.23 · 80,000 / 200 · 1층' (보증금 / 월세, 만원), 전세면 '전세 80,000'
+function dealText(d) {
+  const money = d.monthly_rent ? `${fmt(d.deposit)} / ${fmt(d.monthly_rent)}` : `전세 ${fmt(d.deposit)}`;
+  return `${d.deal_year}.${d.deal_month}.${d.deal_day} · ${money} · ${d.floor}층`;
+}
+
 // 계약한 달이 오늘부터 몇 개월 전인지 (날짜는 안 보고 달만 셈)
 function monthsAgoText(year, month, today = new Date()) {
   const months = (today.getFullYear() - year) * 12 + today.getMonth() + 1 - month;
@@ -277,21 +301,28 @@ function hasNumber(q) {
   return /\d/.test(q);
 }
 
-// 거래 d 로 채운 뒤 고치지 않은 칸의 이름 (주소로 집을 바꾸면 이 칸만 비움: 앞 건물의 값이 새 집 값으로 남지 않게)
-// now 는 지금 입력칸의 글자 { deposit, area, rent }. d 가 null 이면(거래로 채운 적 없음) 빈 목록
+// 거래 d 로 채운 뒤 고치지 않은 칸의 이름 (집을 바꾸거나 지우면 이 칸만 비움: 앞 건물의 값이 새 집 값으로 남지 않게)
+// now 는 지금 입력칸의 글자 { deposit, rent }. d 가 null 이면(거래로 채운 적 없음) 빈 목록
 function dealLeftovers(d, now) {
   if (!d) return [];
-  const filled = { deposit: d.deposit, area: areaKey(d), rent: d.monthly_rent };
+  const filled = { deposit: d.deposit, rent: d.monthly_rent };
   return Object.keys(filled).filter(k => now[k] !== '' && Number(now[k]) === filled[k]);
 }
 
 /* ── 지도 우클릭으로 고르기 ── */
+// 시·도 이름을 지역 목록처럼 짧게 (서버의 short_sido 와 같은 규칙): '전북특별자치도 전주시 …' → '전북 전주시 …'. 이미 짧으면 그대로
+function shortSido(address) {
+  return address.replace(/^(\S+?)(특별자치도|특별자치시|통합특별시)(?=\s|$)/, '$1');
+}
+
 // 카카오 지번 주소 → 번지 { region, dong, jibun } (실거래 자료와 같은 모양, 산 번지는 '산172-4'). 번지를 모르면 null
+// region 은 주소 글자에서 동 이름의 앞부분. 카카오의 지역 칸을 이어 붙이면 세종이 '세종특별자치시 세종시'가 되어 자료와 달라짐
 function lotOf(address) {
   if (!address.main_address_no) return null;
+  const full = shortSido(address.address_name), dong = address.region_3depth_name;
   const sub = address.sub_address_no ? '-' + address.sub_address_no : '';
   return {
-    region: `${address.region_1depth_name} ${address.region_2depth_name}`, dong: address.region_3depth_name,
+    region: full.slice(0, full.indexOf(` ${dong} `)), dong,
     jibun: (address.mountain_yn === 'Y' ? '산' : '') + address.main_address_no + sub,
   };
 }
@@ -302,19 +333,17 @@ function sameLot(b, lot) {
 }
 
 // 지도에서 누른 자리 → 직장·매물로 고를 수 있는 장소 { name, address, latitude, longitude, lot }
-// 실거래 자료가 있는 시·도(sidos) 밖이면 null. sidos 가 비어 있으면(지역 목록을 못 받음) 어디든 고를 수 있음
 // address 는 그 자리의 카카오 지번 주소. name 은 짧은 주소: '서울 종로구 홍파동 199' → '홍파동 199'
-function placeFromAddress(address, latitude, longitude, sidos) {
-  if (sidos.length && !sidos.includes(address.region_1depth_name)) return null;
-  const name = address.address_name.match(/\S+( 산)? \S+$/)[0];
-  return { name, address: address.address_name, latitude, longitude, lot: lotOf(address) };
+function placeFromAddress(address, latitude, longitude) {
+  const full = shortSido(address.address_name);
+  return { name: full.match(/\S+( 산)? \S+$/)[0], address: full, latitude, longitude, lot: lotOf(address) };
 }
 
-/* ── 지역 세 칸 (시·도 → 시·군·구 → 구). regions 는 서버 /regions 의 [{ code, sido, name }], name 은 '강남구'·'성남시 분당구' ── */
+/* ── 지역 세 칸 (시·도 → 시·군·구 → 구). regions 는 서버 /regions 의 [{ code, sido, name }], name 은 '강남구'·'성남시 분당구', 세종은 '' ── */
 // 칸에 넣을 이름들: 시·도(표 순서) / sido 를 주면 그 시·군·구(가나다순) / city 까지 주면 그 구(없는 곳이면 빈 목록)
 function regionNames(regions, sido, city) {
   if (!sido) return [...new Set(regions.map(r => r.sido))];
-  const parts = regions.filter(r => r.sido === sido).map(r => r.name.split(' '));
+  const parts = regions.filter(r => r.sido === sido && r.name).map(r => r.name.split(' '));
   const names = city ? parts.filter(x => x[0] === city && x[1]).map(x => x[1]) : parts.map(x => x[0]);
   return [...new Set(names)].sort((x, y) => x.localeCompare(y, 'ko'));
 }
@@ -327,6 +356,12 @@ function regionCode(regions, sido, city, gu) {
   let n = codes[0].length;
   while (!codes.every(c => c.startsWith(codes[0].slice(0, n)))) n--;
   return codes[0].slice(0, n);
+}
+
+// 지역을 골랐을 때 지도의 확대 단계 (클수록 멀리). 시·군·구까지 고르면 8, 시·도만 고르면 통째로 보이는 단계: 특별시·광역시 10, 나머지는 WIDE_LEVELS
+const WIDE_LEVELS = { 경기: 12, 강원: 12, 충북: 12, 충남: 12, 전북: 12, 전남광주: 12, 경북: 12, 경남: 12, 제주: 11, 세종: 8 };
+function regionLevel(sido, city) {
+  return city ? 8 : WIDE_LEVELS[sido] || 10;
 }
 
 // 직장 후보를 가까운 곳부터 보여 줄 기준: 고른 매물 → 고른 지역 → 지도 한가운데. /geocode 본문에 같이 보냄
@@ -343,7 +378,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, fareText, routeLabel, routeNote, walkGaps, missingText, monthlyFare,
-    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, monthsAgoText, hasNumber, dealLeftovers,
-    lotOf, sameLot, placeFromAddress, regionNames, regionCode, workplaceNear };
+  module.exports = { COMMUTE_MODES, FAR_KM, KTX_NOTE, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, conditionText, fareText, routeTotal, routeLegs, routeNote, fillInText, walkGaps, missingText, monthlyFare,
+    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, dealText, monthsAgoText, hasNumber, dealLeftovers,
+    shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, regionLevel, workplaceNear };
 }

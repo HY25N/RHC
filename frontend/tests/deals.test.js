@@ -89,6 +89,12 @@ test('monthsAgoText: calendar months, across years', () => {
   assert.equal(calc.monthsAgoText(2027, 1, today), '이번 달');         // PC 날짜가 늦어도 '-1개월 전'이 나오지 않게
 });
 
+test('dealText: the chosen deal in one line', () => {
+  const deal = { deal_year: 2026, deal_month: 12, deal_day: 3, deposit: 80000, monthly_rent: 200, floor: 1 };
+  assert.equal(calc.dealText(deal), '2026.12.3 · 80,000 / 200 · 1층');
+  assert.equal(calc.dealText({ ...deal, monthly_rent: 0, floor: -1 }), '2026.12.3 · 전세 80,000 · -1층');
+});
+
 /* ── 집 주소로 위치 찾기 ── */
 test('hasNumber: address row only when the query has a number', () => {
   for (const q of ['화곡동 70-2', '화곡로 100', '래미안2차']) assert.equal(calc.hasNumber(q), true, q);
@@ -96,17 +102,25 @@ test('hasNumber: address row only when the query has a number', () => {
 });
 
 test('dealLeftovers: inputs still holding the deal values', () => {
-  const deal = { deposit: 12000, monthly_rent: 0, exclusive_area: 84.9 };
-  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '12000', area: '85', rent: '0' }), ['deposit', 'area', 'rent']);
-  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '5000', area: '85', rent: '0' }), ['area', 'rent']);   // 보증금을 고쳤으면 남김
-  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '', area: '', rent: '' }), []);                       // 전세(월세 0)와 빈칸은 다름
-  assert.deepEqual(calc.dealLeftovers(null, { deposit: '12000', area: '85', rent: '0' }), []);               // 거래로 채운 적 없음
+  const deal = { deposit: 12000, monthly_rent: 0 };
+  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '12000', rent: '0' }), ['deposit', 'rent']);
+  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '5000', rent: '0' }), ['rent']);        // 보증금을 고쳤으면 남김
+  assert.deepEqual(calc.dealLeftovers(deal, { deposit: '', rent: '' }), []);                   // 전세(월세 0)와 빈칸은 다름
+  assert.deepEqual(calc.dealLeftovers(null, { deposit: '12000', rent: '0' }), []);             // 거래로 채운 적 없음
 });
 
 /* ── 지도 우클릭으로 고르기 ── */
-// 가짜 카카오 지번 주소 (좌표 → 주소 결과의 address 칸)
+test('shortSido: same names as the region table', () => {
+  assert.equal(calc.shortSido('전북특별자치도 전주시 완산구 서노송동 568-1'), '전북 전주시 완산구 서노송동 568-1');
+  assert.equal(calc.shortSido('세종특별자치시 보람동 718'), '세종 보람동 718');
+  assert.equal(calc.shortSido('전남광주통합특별시 서구 치평동 1200'), '전남광주 서구 치평동 1200');
+  assert.equal(calc.shortSido('대전충남통합특별시 서구'), '대전충남 서구');          // 앞으로 합쳐질 곳이 또 생겨도 됨
+  assert.equal(calc.shortSido('서울 종로구 홍파동 199'), '서울 종로구 홍파동 199');
+});
+
+// 가짜 카카오 지번 주소 (좌표 → 주소 결과의 address 칸). 세종은 시·군·구 칸에 '세종시'가 오지만 주소 글자에는 없음
 const kakao = (sido, gu, dong, main, sub = '', mountain = 'N') => ({
-  address_name: `${sido} ${gu} ${dong} ${mountain === 'Y' ? '산 ' : ''}${main}${sub && '-' + sub}`,
+  address_name: `${sido} ${gu === '세종시' ? '' : gu + ' '}${dong} ${mountain === 'Y' ? '산 ' : ''}${main}${sub && '-' + sub}`,
   region_1depth_name: sido, region_2depth_name: gu, region_3depth_name: dong,
   main_address_no: main, sub_address_no: sub, mountain_yn: mountain,
 });
@@ -116,6 +130,8 @@ test('lotOf: same shape as deal data', () => {
   assert.equal(calc.lotOf(kakao('서울', '강서구', '화곡동', '980', '16')).jibun, '980-16');
   assert.equal(calc.lotOf(kakao('서울', '강서구', '화곡동', '172', '4', 'Y')).jibun, '산172-4');
   assert.deepEqual(calc.lotOf(kakao('경기', '가평군', '가평읍 읍내리', '481')), { region: '경기 가평군', dong: '가평읍 읍내리', jibun: '481' });
+  assert.deepEqual(calc.lotOf(kakao('세종특별자치시', '세종시', '보람동', '718')), { region: '세종', dong: '보람동', jibun: '718' });
+  assert.deepEqual(calc.lotOf(kakao('전북특별자치도', '전주시 완산구', '서노송동', '568', '1')), { region: '전북 전주시 완산구', dong: '서노송동', jibun: '568-1' });
   assert.equal(calc.lotOf(kakao('서울', '종로구', '홍파동', '')), null);        // 번지를 모름
 });
 
@@ -128,26 +144,26 @@ test('sameLot: exact lot only', () => {
     assert.equal(calc.sameLot(x, lot), false, `${x.region} ${x.dong} ${x.jibun}`);
 });
 
-test('placeFromAddress: clicked spot with short name, only in collected sido', () => {
-  const sidos = ['서울', '경기', '인천'];
-  assert.deepEqual(calc.placeFromAddress(kakao('서울', '종로구', '홍파동', '199'), 37.57, 126.96, sidos), {
+test('placeFromAddress: clicked spot with short name', () => {
+  assert.deepEqual(calc.placeFromAddress(kakao('서울', '종로구', '홍파동', '199'), 37.57, 126.96), {
     name: '홍파동 199', address: '서울 종로구 홍파동 199', latitude: 37.57, longitude: 126.96,
     lot: { region: '서울 종로구', dong: '홍파동', jibun: '199' },
   });
-  assert.equal(calc.placeFromAddress(kakao('경기', '고양시 덕양구', '북한동', '1', '1', 'Y'), 37.6, 126.9, sidos).name, '북한동 산 1-1');
-  assert.equal(calc.placeFromAddress(kakao('경기', '성남시 분당구', '백현동', '532', '1'), 37.3, 127.1, sidos).lot.region, '경기 성남시 분당구');
-  assert.equal(calc.placeFromAddress(kakao('인천', '남동구', '구월동', '1138'), 37.4, 126.7, sidos).name, '구월동 1138');
-  assert.equal(calc.placeFromAddress(kakao('부산', '연제구', '연산동', '1000'), 35.1, 129.0, sidos), null);           // 자료가 없는 시·도
-  assert.equal(calc.placeFromAddress(kakao('서울', '종로구', '홍파동', '199'), 37.57, 126.96, []).name, '홍파동 199');   // 지역 목록을 못 받아도 고를 수 있음
+  const mountain = calc.placeFromAddress(kakao('경기', '고양시 덕양구', '북한동', '1', '1', 'Y'), 37.6, 126.9);
+  assert.deepEqual([mountain.name, mountain.lot.region, mountain.lot.jibun], ['북한동 산 1-1', '경기 고양시 덕양구', '산1-1']);
+  const sejong = calc.placeFromAddress(kakao('세종특별자치시', '세종시', '보람동', '718'), 36.48, 127.29);
+  assert.deepEqual([sejong.name, sejong.address], ['보람동 718', '세종 보람동 718']);          // 화면에 보이는 주소도 짧은 이름
 });
 
 /* ── 지역 세 칸 (시·도 → 시·군·구 → 구) ── */
 const REGIONS = [['11680', '서울', '강남구'], ['11110', '서울', '종로구'], ['41131', '경기', '성남시 수정구'], ['41135', '경기', '성남시 분당구'],
-  ['41360', '경기', '남양주시'], ['41570', '경기', '김포시'], ['41630', '경기', '양주시'], ['41820', '경기', '가평군'], ['28710', '인천', '강화군'], ['28125', '인천', '제물포구']]
+  ['41360', '경기', '남양주시'], ['41570', '경기', '김포시'], ['41630', '경기', '양주시'], ['41820', '경기', '가평군'], ['28710', '인천', '강화군'], ['28125', '인천', '제물포구'],
+  ['36110', '세종', ''], ['50110', '제주', '제주시'], ['50130', '제주', '서귀포시']]
   .map(([code, sido, name]) => ({ code, sido, name }));
 
 test('regionNames: what each box shows', () => {
-  assert.deepEqual(calc.regionNames(REGIONS), ['서울', '경기', '인천']);                    // 표에 적힌 순서 그대로
+  assert.deepEqual(calc.regionNames(REGIONS), ['서울', '경기', '인천', '세종', '제주']);    // 표에 적힌 순서 그대로
+  assert.deepEqual(calc.regionNames(REGIONS, '세종'), []);                                   // 시·군·구가 없음 → 둘째 칸도 꺼짐
   assert.deepEqual(calc.regionNames(REGIONS, '경기'), ['가평군', '김포시', '남양주시', '성남시', '양주시']);   // 가나다순, 성남시는 한 번만
   assert.deepEqual(calc.regionNames(REGIONS, '경기', '성남시'), ['분당구', '수정구']);
   assert.deepEqual(calc.regionNames(REGIONS, '경기', '김포시'), []);                         // 구가 없는 시 → 셋째 칸은 꺼짐
@@ -159,6 +175,8 @@ test('regionCode: code for the picked boxes, first digits when several places', 
   assert.equal(calc.regionCode(REGIONS, '', '', ''), '');                                    // 전체
   assert.equal(calc.regionCode(REGIONS, '경기', '', ''), '41');
   assert.equal(calc.regionCode(REGIONS, '인천', '', ''), '28');
+  assert.equal(calc.regionCode(REGIONS, '세종', '', ''), '36110');
+  assert.equal(calc.regionCode(REGIONS, '제주', '', ''), '501');
   assert.equal(calc.regionCode(REGIONS, '경기', '성남시', ''), '4113');                      // 성남시 전체
   assert.equal(calc.regionCode(REGIONS, '경기', '성남시', '분당구'), '41135');
   assert.equal(calc.regionCode(REGIONS, '경기', '김포시', ''), '41570');
@@ -203,6 +221,14 @@ test('kindForArea: picks a kind that exists, null when only blank deals', () => 
 });
 
 /* ── 직장 찾기의 기준 위치 ── */
+test('regionLevel: whole province, whole city, one district', () => {
+  assert.equal(calc.regionLevel('경북', ''), 12);
+  assert.equal(calc.regionLevel('제주', ''), 11);
+  assert.equal(calc.regionLevel('부산', ''), 10);
+  assert.equal(calc.regionLevel('세종', ''), 8);                    // 세종은 시·군·구가 없음
+  assert.equal(calc.regionLevel('경북', '포항시'), 8);
+});
+
 test('workplaceNear: home first, then picked region, then map center', () => {
   const at = (latitude, longitude) => ({ latitude, longitude });
   const A = { building_name: '가', ...at(37.36, 127.1) }, B = { building_name: '나', ...at(37.5, 126.9) }, center = at(37.57, 126.98);
