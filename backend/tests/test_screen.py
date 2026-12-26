@@ -131,7 +131,7 @@ def test_compare_two_homes(page):
     assert page.evaluate("kakao.lines.size") == 2
 
 
-@pytest.mark.parametrize("width", [1440, 1536, 1920])
+@pytest.mark.parametrize("width", [1200, 1440, 1536, 1920])
 def test_boxes_in_one_line(page, width):
     # 세 칸씩 한 줄에 나란히: 높이와 너비가 같고, 칸 이름이 두 줄로 꺾이지 않음. 계약 유형·계약 구분 단추도 한 줄
     page.set_viewport_size({"width": width, "height": 790})
@@ -230,11 +230,11 @@ def deals_in_sight(page):
         return [...document.querySelectorAll('#dealRowsA tr')].filter(row => row.getBoundingClientRect().bottom <= end).length; }""")
 
 
-@pytest.mark.parametrize("height, count", [(730, 5), (950, 11)])
-def test_choose_deal_without_scrolling(page, height, count):
+@pytest.mark.parametrize("width, height, count", [(1536, 730, 5), (1536, 950, 11), (1200, 730, 9)])
+def test_choose_deal_without_scrolling(page, width, height, count):
     # 직장과 건물을 고르면, 오른쪽 칸을 내리지 않아도 거래 줄과 펼친 목록이 한 화면에 들어옴
     add_many_deals()
-    page.set_viewport_size({"width": 1536, "height": height})
+    page.set_viewport_size({"width": width, "height": height})
     pick_work(page)
     pick(page, "A", "하늘")
     page.click("#pickA")
@@ -376,7 +376,7 @@ def fill_two_homes(page):
     expect(page.locator("#areaWarn")).to_contain_text("면적 차이")
 
 
-@pytest.mark.parametrize("width, height", [(1536, 600), (1536, 730), (1440, 790), (1920, 945)])
+@pytest.mark.parametrize("width, height", [(1280, 585), (1366, 635), (1536, 600), (1536, 730), (1440, 790), (1920, 945)])
 def test_verdict_is_not_covered(page, width, height):
     # 창이 낮아도 판정 글자가 맨 위에 보임 (v1.12.2까지 높이 800px쯤 아래에서는 지도가 덮었음)
     page.set_viewport_size({"width": width, "height": height})
@@ -386,13 +386,39 @@ def test_verdict_is_not_covered(page, width, height):
     assert page.evaluate(on_top) == "verdict"
 
 
-def test_left_side_fits_in_laptop_window(page):
-    # 1536×730 창에서 지도·판정·결과 카드가 스크롤 없이 한눈에 들어옴
+@pytest.mark.parametrize("width, height", [(1280, 620), (1366, 660), (1536, 730)])
+def test_left_side_fits_in_laptop_window(page, width, height):
+    # 노트북 창에서 안내 줄이 다 나와도 지도·판정·결과 카드가 스크롤 없이 한눈에 들어옴
+    page.set_viewport_size({"width": width, "height": height})
     fill_two_homes(page)
     assert page.evaluate("(side => side.scrollHeight <= side.clientHeight)(document.querySelector('.side'))")
+    for box in ("#map", "#verdict", "#cardA", "#cardB"):
+        expect(page.locator(box)).to_be_in_viewport(ratio=0.99)
 
 
-@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("width, size, side_by_side", [(1536, 1, True), (1440, 1, True), (1280, 0.889, True), (1200, 0.833, True), (1199, 1, False)])
+def test_narrow_window_shrinks_screen(page, width, size, side_by_side):
+    # 창 폭이 1200~1439px 이면 1440px 짜리 화면을 그만큼 줄여서 보여 줌. 더 좁으면 글자를 읽기 힘들어서 줄이지 않고 한 줄로 쌓음
+    page.set_viewport_size({"width": 1000, "height": 730})     # 연 뒤에 창 크기를 바꿔도 따라감
+    page.set_viewport_size({"width": width, "height": 730})
+    page.wait_for_function("size => Math.abs(document.querySelector('h1').currentCSSZoom - size) < 0.001", arg=size)
+    left, right = page.locator(".side").bounding_box(), page.locator(".inputs-col").bounding_box()
+    assert (left["x"] + left["width"] < right["x"]) == side_by_side
+    scrolls = page.evaluate("document.documentElement.scrollHeight > innerHeight")
+    assert scrolls != side_by_side and page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_map_is_not_shrunk(page):
+    # 좁은 창에서도 지도 칸은 줄이지 않음: 줄이면 카카오 지도가 누른 자리를 잘못 앎 (진짜 지도에서 재 보니 46px 어긋남). 메뉴도 누른 자리에 나옴
+    page.set_viewport_size({"width": 1280, "height": 800})
+    assert page.evaluate("document.getElementById('map').currentCSSZoom") == pytest.approx(1)
+    page.click("#map", button="right", position={"x": 60, "y": 30})
+    expect(page.locator("#mapMenuMsg")).to_have_text("서울 종로구 무악동 89")
+    area, menu = page.locator("#map").bounding_box(), page.locator("#mapMenu").bounding_box()
+    assert menu["x"] - area["x"] == pytest.approx(60, abs=2) and menu["y"] - area["y"] == pytest.approx(30, abs=2)
+
+
+@pytest.mark.parametrize("width", [1440, 1200, 390])
 def test_card_names_in_one_line(page, width):
     # 결과 카드의 이름과 금액은 금액이 커도 한 줄이고, 카드 밖으로 나가지 않음 (v1.12.3까지 '예치 이자 손/실'처럼 꺾였음)
     page.set_viewport_size({"width": width, "height": 790})
@@ -618,9 +644,10 @@ def test_sejong_has_no_city_boxes(page):
     expect(page.locator("#guA option")).to_have_text(["구"])
 
 
-def test_long_sido_name_fits_in_one_line(page):
-    # 한 화면 배치에서 가장 좁은 창에서도 '전남광주'와 '전남광주 전체'가 두 줄로 꺾이지 않음 (꺾이면 칸이 높아짐)
-    page.set_viewport_size({"width": 1440, "height": 790})
+@pytest.mark.parametrize("width", [1440, 1200])
+def test_long_sido_name_fits_in_one_line(page, width):
+    # 칸이 가장 좁은 창과 가장 많이 줄인 창에서도 '전남광주'와 '전남광주 전체'가 두 줄로 꺾이지 않음 (꺾이면 칸이 높아짐)
+    page.set_viewport_size({"width": width, "height": 790})
     heights = []
     for sido in ("서울", "전남광주"):
         page.select_option("#sdA", sido)
