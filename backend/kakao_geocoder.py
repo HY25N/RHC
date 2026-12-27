@@ -189,10 +189,15 @@ def find_home(query, region=""):
                                      "latitude": float(d["y"]), "longitude": float(d["x"]), "lot": road_lot(d)})
     return list(results.values())[:HOME_RESULTS]
 
+def plain_name(name):
+    """이름 비교용: 띄어쓰기·기호를 빼고 영어는 소문자로. '중흥S-클래스 1단지' → '중흥s클래스1단지'"""
+    return re.sub(r"\W", "", name).lower()
+
 def get_coordinates_by_keyword(region, dong, building_name):
     """
     주소 검색에 실패한 건물(새 아파트)을 '지역 + 건물명' 키워드로 한 번 더 찾습니다.
-    찾은 장소의 주소가 '{지역} {동}'으로 시작할 때만 (위도, 경도)를, 아니면 (None, None)을 반환합니다.
+    찾은 장소의 주소가 '{지역} {동}'으로 시작하고 이름도 맞을 때만 (위도, 경도)를, 아니면 (None, None)을 반환합니다.
+    이름은 띄어쓰기·기호를 빼고 영어 대소문자 구분 없이 비교: 똑같은 곳 먼저, 없으면 한쪽 이름이 다른 쪽에 들어 있는 곳 ('가나자이'와 '가나자이아파트')
     카카오 연결·키·오류 응답이면 KakaoRequestError (주소 검색과 같음)
     """
     documents = _kakao_documents("keyword", {"query": f"{region} {building_name}"})
@@ -200,6 +205,13 @@ def get_coordinates_by_keyword(region, dong, building_name):
     # 같은 동 안의 장소만 남김 (이름이 같은 다른 동네 장소를 고르지 않도록, 역촌동 라움 ≠ 신사동 라움)
     prefix = f"{region} {dong} "
     places = [d for d in documents if d.get("address_name", "").startswith(prefix)]
+
+    # 그중 이름이 맞는 장소만 남김 (같은 동의 다른 건물을 고르지 않도록). 빈 이름은 어디에나 들어 있는 것으로 나오므로 뺌
+    name = plain_name(building_name)
+    named = [(plain_name(d.get("place_name", "")), d) for d in places]
+    same = [d for place, d in named if name and place == name]
+    similar = [d for place, d in named if name and place and (name in place or place in name)]
+    places = same or similar
     if not places:
         return None, None
 
@@ -211,7 +223,7 @@ def get_coordinates_by_keyword(region, dong, building_name):
 def find_building_location(region_code, dong, jibun, building_name):
     """
     건물 하나의 (위도, 경도). 화면에서 건물을 고를 때 /location 이 부름 → 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
-    1. 주소 '경기 성남시 분당구 {동}{지번}' 으로 검색  2. 없으면 '경기 성남시 분당구 {건물명}' 키워드 (같은 동만, 아파트 먼저)
+    1. 주소 '경기 성남시 분당구 {동}{지번}' 으로 검색  2. 없으면 '경기 성남시 분당구 {건물명}' 키워드 (같은 동의 이름이 맞는 곳만, 아파트 먼저)
     못 찾거나 모르는 지역 번호면 None. 카카오 연결·키·오류 응답이면 KakaoRequestError
     """
     region = region_name(region_code)

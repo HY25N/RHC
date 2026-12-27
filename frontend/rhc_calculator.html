@@ -949,7 +949,7 @@ const usedDeal = { A: null, B: null };                 // 지금 보증금·월�
 const kindOf   = { A: null, B: null };                 // 지금 보는 계약 구분 '신규' / '갱신' (계약 구분이 없는 옛 DB 면 null)
 const dealTypeOf = { A: null, B: null };               // 지금 보는 계약 유형 '전세' / '월세'
 const typed = p => dealsOf[p].filter(d => d.deal_type === dealTypeOf[p]);   // 지금 유형의 거래만
-const MAX_ROWS = 20;                                    // 면적마다 최근 계약 20건까지만 표시
+const MAX_ROWS = 20;                                    // 목록에 한 번에 보여줄 거래 수
 const SORTS = {                                         // 정렬 규칙 (값이 같으면 최근 계약이 위로)
   recent:   () => 0,
   depDesc:  (x, y) => y.deposit - x.deposit,
@@ -1002,11 +1002,11 @@ function fillAreas(p, area) {
   $('area' + p).value = area;
 }
 
-// 고른 면적·계약 구분의 최근 20건을 정렬해서 표로 그림. fillLatest 가 true 면 그중 최신 거래로 값을 채움 (note: 상태 문구에 덧붙일 안내)
+// 고른 면적·계약 구분의 거래를 모두 정렬한 다음 앞의 20건을 표로 그림. fillLatest 가 true 면 정렬과 상관없이 최신 거래로 값을 채움 (note: 상태 문구에 덧붙일 안내)
 function showDeals(p, fillLatest, note = '') {
   const area = +$('area' + p).value, kind = kindOf[p];
-  const recent = dealsFor(typed(p), area, kind).slice(0, MAX_ROWS);
-  if (fillLatest) applyDeal(p, recent[0], note);
+  const deals = dealsFor(typed(p), area, kind);       // 최신 계약이 맨 앞
+  if (fillLatest) applyDeal(p, deals[0], note);
   const flip = otherType(dealTypeOf[p]);               // 유형 버튼: 그 면적에 반대 유형이 없으면 끔
   const canFlip = dealsOf[p].some(d => areaKey(d) === area && d.deal_type === flip);
   $('type' + p).textContent = `${dealTypeOf[p]} ⇄`;
@@ -1020,7 +1020,7 @@ function showDeals(p, fillLatest, note = '') {
     $('kind' + p).title = can ? `누르면 ${other} 거래로 바뀝니다` : `이 면적은 ${other} 거래가 없어요`;
   }
   $('pick' + p).textContent = dealText(usedDeal[p]);
-  const rows = [...recent].sort(SORTS[$('sort' + p).value]);
+  const rows = [...deals].sort(SORTS[$('sort' + p).value]).slice(0, MAX_ROWS);
   $('dealRows' + p).replaceChildren(...rows.map(d => {
     const tr = document.createElement('tr');
     [`${d.deal_year}.${d.deal_month}.${d.deal_day}`, d.deal_type, fmt(d.deposit), fmt(d.monthly_rent), d.floor + '층']
