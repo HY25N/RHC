@@ -220,7 +220,7 @@ def test_deal_list_closes_without_choosing(page, close):
 
 
 def add_many_deals():
-    """하늘아파트에 거래 26건을 더함 (목록에는 최근 20건까지 나옴)"""
+    """하늘아파트에 거래 26건을 더함 (목록에는 20건까지 나옴)"""
     database.save_deals([deal(**SKY, deal_month=12, deal_day=day, deposit=10000, monthly_rent=80) for day in range(2, 28)], api.DB_PATH)
 
 
@@ -228,6 +228,31 @@ def deals_in_sight(page):
     """펼친 거래 목록에서 굴리지 않고 보이는 거래 수"""
     return page.evaluate("""() => { const end = document.getElementById('dealBoxA').getBoundingClientRect().bottom;
         return [...document.querySelectorAll('#dealRowsA tr')].filter(row => row.getBoundingClientRect().bottom <= end).length; }""")
+
+
+@pytest.mark.parametrize("sort, first, second", [
+    ("recent", ["2026.12.27", "10,000", "80"], ["2026.12.26", "10,000", "80"]),
+    ("depAsc", ["2026.9.1", "5,000", "100"], ["2026.12.27", "10,000", "80"]),
+    ("depDesc", ["2026.8.1", "20,000", "30"], ["2026.12.27", "10,000", "80"]),
+    ("rentAsc", ["2026.8.1", "20,000", "30"], ["2026.12.27", "10,000", "80"]),
+    ("rentDesc", ["2026.9.1", "5,000", "100"], ["2026.12.27", "10,000", "80"]),
+])
+def test_sort_looks_at_all_deals(page, sort, first, second):
+    # 21번째보다 오래된 거래도 정렬에 들어감 (둘째 줄: 값이 같으면 최근 계약이 위로). 채우는 값은 정렬과 상관없이 최신 거래
+    add_many_deals()
+    database.save_deals([deal(**SKY, deal_month=8, deposit=20000, monthly_rent=30)], api.DB_PATH)
+    pick(page, "A", "하늘")
+    page.click("#pickA")
+    page.select_option("#sortA", sort)
+    rows = page.locator("#dealRowsA tr")
+    expect(rows).to_have_count(20)
+    top = [rows.nth(i).locator("td").all_inner_texts() for i in range(2)]
+    assert [[t[0], t[2], t[3]] for t in top] == [first, second]
+    page.click("#kindA")                                  # 갱신 → 다시 신규: 정렬을 바꿔 둔 채로 값을 새로 채움
+    expect(page.locator("#pickA")).to_have_text("2026.11.1 · 9,000 / 70 · 3층")
+    page.click("#kindA")
+    expect(page.locator("#pickA")).to_have_text("2026.12.27 · 10,000 / 80 · 3층")
+    assert values(page, "A", "d r") == ["10000", "80"]
 
 
 @pytest.mark.parametrize("width, height, count", [(1536, 730, 5), (1536, 950, 11), (1200, 730, 9)])
