@@ -1,4 +1,4 @@
-# kakao_geocoder.py 시험: 시간 초과 재시도, 오류와 '주소 없음' 구별, 긴 시·도 이름 줄이기, 같은 동만 인정, 건물 위치(주소 → 키워드), 직장 찾기(주소 → 장소 후보), 집 주소 찾기
+# kakao_geocoder.py 시험: 시간 초과 재시도, 오류와 '주소 없음' 구별, 긴 시·도 이름 줄이기, 같은 동·맞는 이름만 인정, 건물 위치(주소 → 키워드), 직장 찾기(주소 → 장소 후보), 집 주소 찾기
 # 카카오 요청(session.get)은 미리 정한 응답을 순서대로 돌려주는 가짜로 바꿈
 
 import json
@@ -128,9 +128,39 @@ def test_keyword_requires_same_dong(fake):
     # '양평동1가'처럼 숫자가 붙은 동을 '양평동'과 헷갈리지 않음
     p = dict(other, address_name="서울 영등포구 양평동1가 273")
     plan += [Resp(docs=[p])]
-    assert kg.get_coordinates_by_keyword("서울 영등포구", "양평동", "x") == (None, None)
+    assert kg.get_coordinates_by_keyword("서울 영등포구", "양평동", "라움") == (None, None)
     plan += [Resp(docs=[p])]
-    assert kg.get_coordinates_by_keyword("서울 영등포구", "양평동1가", "x") != (None, None)
+    assert kg.get_coordinates_by_keyword("서울 영등포구", "양평동1가", "라움") != (None, None)
+
+
+def spot(name, lat, category="부동산 > 주거시설 > 아파트"):
+    """카카오 장소 하나 (서울 은평구 역촌동 안)"""
+    return {"place_name": name, "address_name": "서울 은평구 역촌동 2-100", "category_name": category, "y": str(lat), "x": "126.9"}
+
+
+SHOP = "가정,생활 > 편의점"
+
+
+@pytest.mark.parametrize("name, places, lat", [
+    ("가나자이", [spot("다라자이", 37.1)], None),                                      # 같은 동의 다른 건물
+    ("가나자이", [spot("다라자이", 37.1), spot("가나자이", 37.2)], 37.2),               # 다른 건물이 먼저 나와도 이름이 맞는 곳
+    ("가나 자이", [spot("가나자 이", 37.1)], 37.1),                                    # 띄어쓰기만 다름
+    ("가나S-클래스", [spot("가나S클래스", 37.1)], 37.1),                                # 기호만 다름
+    ("가나 SK Leaders` VIEW", [spot("가나SK LEADERS' VIEW", 37.1)], 37.1),             # 기호와 영어 대소문자만 다름
+    ("--", [spot("가나자이", 37.1)], None),                                           # 기호뿐인 이름은 빈 이름과 같음
+    ("가나자이", [spot("가나자이아파트", 37.1)], 37.1),                                # 카카오 이름이 더 긺
+    ("가나자이아파트", [spot("가나자이", 37.1)], 37.1),                                # 카카오 이름이 더 짧음
+    ("가나자이", [spot("가나자이2차", 37.1), spot("가나자이", 37.2, SHOP)], 37.2),      # 똑같은 이름이 포함하는 이름보다 먼저 (아파트가 아니어도)
+    ("가나자이", [spot("가나자이", 37.1, SHOP), spot("가나자이", 37.2)], 37.2),         # 둘 다 똑같으면 아파트 먼저
+    ("가나자이", [spot("편의점 가나자이점", 37.1, SHOP), spot("가나자이아파트", 37.2)], 37.2),   # 둘 다 포함하면 아파트 먼저
+    ("", [spot("가나자이", 37.1)], None),                                             # 빈 이름은 맞는 것으로 보지 않음
+    (" ", [spot("", 37.1)], None),
+    ("가나자이", [spot("", 37.1)], None),
+])
+def test_keyword_requires_same_name(fake, name, places, lat):
+    _, plan = fake
+    plan.append(Resp(docs=places))
+    assert kg.get_coordinates_by_keyword("서울 은평구", "역촌동", name) == ((lat, 126.9) if lat else (None, None))
 
 
 # ---------- 건물 위치 실시간 (find_building_location): 주소 → 없으면 키워드 ----------
