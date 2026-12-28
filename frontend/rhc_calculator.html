@@ -133,7 +133,8 @@
   .cost th:first-child { text-align: left; color: var(--mute); padding-left: 14px; }
   .cost thead th { height: 32px; border-bottom-color: var(--ink); font-weight: 700; } .cost thead th:first-child { padding-left: 0; font-weight: 400; }
   .cost .g th, .cost .g td { font-weight: 700; } .cost .g th:first-child { color: var(--ink); padding-left: 0; }
-  .cost tbody tr:last-child th { border-bottom: 0; } .cost tbody tr:nth-last-child(2) > * { border-bottom-color: var(--link); } /* 평당 비용은 위의 합에 들어가지 않기에 선으로 나눔*/
+  .cost tbody tr:last-child > * { border-bottom: 0; } .cost tbody tr:last-child th { padding-left: 0; }
+  .cost tbody tr:nth-last-child(2) > * { border-bottom-color: var(--ink); }   /* 평당 비용은 위의 합에 들어가지 않으므로 선으로 나눔 */
 
   /* 연 내용: 표 자리에 들어감 (거래는 지도 자리까지) */
   .panel { min-height: 0; padding: clamp(8px, 1.5vh, 16px) 20px clamp(10px, 1.6vh, 18px); display: flex; flex-direction: column; gap: clamp(6px, 1.2vh, 12px); border-color: var(--link); }
