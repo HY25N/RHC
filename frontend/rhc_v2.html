@@ -289,7 +289,7 @@ const blankHome = () => ({
   b: null, deals: [], dealState: '', lots: [],          // 고른 집, 그 거래, 거래를 받은 상태('loading'·'ok'·'none'·'fail'), 그 번지의 실거래 건물
   type: null, kind: null, area: null, sort: 'recent', deal: null,
   deposit: '', rent: '', mgmt: '', util: '',
-  pct: 50, amt: '', by: 'pct', rate: 3.5,               // 대출 비율·금액·금리. by = 마지막에 고친 쪽('pct'·'amt')
+  pct: 0, amt: '', by: 'pct', rate: 3.5,               // 대출 비율·금액·금리. by = 마지막에 고친 쪽('pct'·'amt')
   mode: 'transit', route: 0, min: '', fare: '', minEdited: false, fareEdited: false,
   place: '', paths: null,                               // 위치를 받은 상태, 받은 경로 { b, w, jobs: { 수단: { status, routes, departure } } }
 });

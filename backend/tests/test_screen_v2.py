@@ -680,6 +680,17 @@ def test_works_without_map(page):
 
 # ---------- 결과, 조건, 대출, 계산 방법 ----------
 
+def test_no_loan_by_default(page):
+    # 대출은 넣기 전까지 0. 보증금은 모두 내 돈으로 계산함
+    two_homes(page)
+    for k in "AB":
+        expect(page.locator(f"#loan{k}")).to_have_text("없음")
+    row = page.locator("#cost tr", has_text="대출 이자")
+    assert row.locator("td").all_inner_texts() == ["0.0", "0.0"]
+    page.click('[data-p="loan"][data-k="A"]')
+    assert [page.input_value(box) for box in ("#pct", "#amt")] == ["0", "0"]
+
+
 def test_loan_amount_is_kept(page):
     # 비율을 바꾸면 금액이, 금액을 바꾸면 비율이 바뀜. 먼저 넣은 금액은 나중에 보증금을 넣어도 그대로 (v1 은 비율대로 바꿨음)
     two_homes(page)
@@ -962,6 +973,7 @@ def test_open_loan_follows_deposit(page):
     # '대출'을 연 채로 카드의 보증금을 바꾸면 열린 칸도 같이 바뀜
     two_homes(page)
     page.click('[data-p="loan"][data-k="A"]')
+    page.fill("#pct", "50")
     page.fill("#depositA", "40000")
     expect(page.locator("#amt")).to_have_value("20,000")
     page.fill("#amt", "30000")
