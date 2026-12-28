@@ -302,14 +302,16 @@ const areaCode = () => { const [city, gu] = S.find.place.split('|'); return regi
 
 /* ── 4 집 고르기 ── */
 // 집 k 를 b 로 바꿈. 앞 집의 거래로 채운 값은 비우고, 직접 넣은 값은 남김
+let picks = 0;                                           // 집을 고른 순서
 function setHome(k, b) {
+  S[k].order = ++picks;
   S.find = { sido: '', place: '', type: '' };            // 다음 집을 찾을 때 앞의 지역이 남아 있지 않게
   const h = S[k];
   dropDeals(h);
   Object.assign(h, { b, place: '', paths: null, route: 0 });
   if (S.work) h.minEdited = h.fareEdited = false;       // 고친 통근 값은 앞 집의 길에 맞춘 것. 직장이 없으면 새로 채울 값도 없으므로 남김
   if (S.A.b && S.B.b) S.view = 'result';
-  if (b.region_code) { loadDeals(k); locate(k); } else if (b.lot) loadLots(k);
+  if (b.region_code) { h.ready = loadDeals(k); locate(k); } else if (b.lot) loadLots(k);
   syncCommute(k);
 }
 function dropDeals(h) {
@@ -325,6 +327,7 @@ async function loadDeals(k) {
   h.dealState = 'loading';
   try {
     const deals = listedDeals(await getJson('/deals?' + new URLSearchParams({ region_code, house_type, dong, jibun, building_name })));
+    if (S[other(k)].order < h.order) await S[other(k)].ready;       // 먼저 고른 집의 유형을 따라가게 기다림
     if (h.b !== b) return;                              // 그 사이 다른 집을 골랐으면 버림
     h.dealState = deals.length ? 'ok' : 'none';
     if (deals.length) {
