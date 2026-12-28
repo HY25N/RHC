@@ -116,12 +116,13 @@ def pick_work(page):
     if page.is_visible(".form"):
         page.fill("#fW", "우리회사")
         page.press("#fW", "Enter")
-        page.click('.field[data-f="W"] li button')
+        expect(page.locator("#fW")).to_have_value(re.compile("^우리회사|^서울"))
+        expect(page.locator('.field[data-f="W"] .pop')).to_have_count(0)      # 결과가 하나면 바로 고름
     else:
         page.click('[data-p="work"]')
         page.fill("#panel .find", "우리회사")
         page.press("#panel .find", "Enter")
-        page.click("#panel li button")
+        expect(page.locator("#panel")).to_be_hidden()
 
 
 def money(page, k):
@@ -196,6 +197,10 @@ def test_fits_every_window(page, width):
     for height in HEIGHTS:
         page.set_viewport_size({"width": width, "height": height})
         assert page.evaluate(BAD_SPOTS) == [], height
+    page.click("#condBtn")                                # 처음 화면에서 조건을 펼쳐도 한 화면
+    for height in HEIGHTS:
+        page.set_viewport_size({"width": width, "height": height})
+        assert page.evaluate(BAD_SPOTS) == [], ("조건", height)
     two_homes(page)
     assert check_windows(page, width) == []
 
@@ -715,6 +720,8 @@ def test_parts_add_up(page):
     for column in (0, 1):
         v = [float(x.replace("-", "0")) for x in page.locator(f"#cost td:nth-child({column + 2})").all_inner_texts()]
         assert round(sum(v[1:5]), 1) == v[0] and round(sum(v[6:8]), 1) == v[5]
+        total = float(page.locator("#bars strong").nth(column).inner_text().removesuffix("만원"))
+        assert round(v[0] + v[5], 1) == total
 
 
 def test_notes_about_blanks(page):
@@ -726,7 +733,6 @@ def test_notes_about_blanks(page):
     page.click('[data-p="work"]')
     page.fill("#panel .find", "우리회사")
     page.press("#panel .find", "Enter")
-    page.click("#panel li button")
     expect(note).to_have_text("빈칸은 0원으로 계산했어요.")
     for box in ("mgmtA", "utilA", "mgmtB", "utilB"):
         page.fill(f"#{box}", "0")
@@ -899,3 +905,204 @@ def test_first_place_comes_close(page):
     pick(page, "A", "하늘")
     expect(page.locator(".pin.A")).to_be_visible()
     assert map_spot(page) == [11, 37.57, 126.96]
+
+
+# ---------- 전체 검토에서 찾은 것 ----------
+
+def test_logo_and_back_to_result(page):
+    # 로고로 처음 화면에 갔다가, 고른 것을 그대로 두고 결과로 돌아올 수 있음. 직장만 바꿔도 결과로 감
+    two_homes(page)
+    page.click('[data-p="deal"][data-k="A"]')
+    page.locator(".deals tbody tr").nth(1).click()
+    page.click("#logo")
+    expect(page.locator("#sample")).to_have_text("결과 보기")
+    page.click("#sample")
+    expect(page.locator(".sum")).to_be_visible()
+    assert money(page, "A") == ["5,000", "100"]
+    page.click("#logo")
+    page.fill("#fW", "우리회사")
+    page.press("#fW", "Enter")
+    expect(page.locator(".sum")).to_be_visible()
+
+
+def test_missing_fare_is_told(page, monkeypatch):
+    # 자가용처럼 교통비를 모르면 0원으로 계산된 것을 알려 줌
+    monkeypatch.setattr(api, "find_car_routes", lambda *points: [route(41, None, rides=[], walk_minutes=0, toll=0)])
+    two_homes(page)
+    for box in ("mgmtA", "utilA", "mgmtB", "utilB"):
+        page.fill(f"#{box}", "5")
+    expect(page.locator("#note")).to_be_empty()
+    commute(page, "A")
+    page.click("#panel .seg >> text=자가용")
+    expect(page.locator("#note")).to_have_text("교통비가 빠져 있어요.")
+    page.fill("#fare", "15")
+    expect(page.locator("#note")).to_be_empty()
+
+
+def test_no_verdict_flashes_while_routes_load(page):
+    # 두 집의 경로를 모두 기다리는 동안 통근을 뺀 판정을 보여 주지 않음
+    late = []
+    page.route("**/route", late.append)
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    expect(page.locator("#depositB")).to_have_value("1,000")
+    expect(page.locator("#say")).to_have_text("통근 경로를 찾고 있어요")
+
+
+def test_tells_when_both_commutes_are_missing(page, monkeypatch):
+    monkeypatch.setattr(api, "find_building_location", lambda *building: None)
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    expect(page.locator("#note")).to_have_text("통근 시간이 빠져 있어요.")
+
+
+def test_open_loan_follows_deposit(page):
+    # '대출'을 연 채로 카드의 보증금을 바꾸면 열린 칸도 같이 바뀜
+    two_homes(page)
+    page.click('[data-p="loan"][data-k="A"]')
+    page.fill("#depositA", "40000")
+    expect(page.locator("#amt")).to_have_value("20,000")
+    page.fill("#amt", "30000")
+    page.fill("#depositA", "60000")
+    expect(page.locator("#pct")).to_have_value("50")
+
+
+def test_loan_amount_does_not_follow_to_another_deal(page):
+    # 다른 거래로 바꾸면 비율을 따름. 금액을 그대로 두면 보증금이 싼 거래에서 대출 100%가 됨
+    two_homes(page)
+    page.click('[data-p="loan"][data-k="A"]')
+    page.fill("#amt", "8000")
+    page.click('[data-p="deal"][data-k="A"]')
+    page.locator(".deals tbody tr").nth(1).click()
+    expect(page.locator("#loanA")).to_have_text("80%, 연 3.5%")
+
+
+def test_rate_keeps_two_decimals(page):
+    two_homes(page)
+    page.click('[data-p="loan"][data-k="A"]')
+    page.fill("#rate", "3.75")
+    page.press("#rate", "Tab")
+    assert page.input_value("#rate") == "3.75"
+    page.click('[data-p="cond"]')
+    page.fill("#saving", "3.25")
+    page.press("#saving", "Tab")
+    assert page.input_value("#saving") == "3.25"
+
+
+@pytest.mark.parametrize("width", [320, 360, 390])
+def test_phone_guidance_does_not_overflow(page, width):
+    # 금액이나 통근이 아직 없을 때의 큰 안내 글씨도 옆으로 넘치지 않음
+    page.set_viewport_size({"width": width, "height": 800})
+    pick_work(page)
+    page.fill("#fA", "무악동 7")
+    page.click(".field .addr")
+    pick(page, "B", "바다")
+    expect(page.locator("#say")).to_have_text("보증금과 월세를 넣어 주세요")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_route_shows_after_leaving_the_box(page, monkeypatch):
+    # 칸을 누른 채 기다리는 동안 도착한 경로는, 칸에서 나오면 목록에 나타남
+    monkeypatch.setattr(api, "find_walk_routes", lambda *points: [route(33, None, rides=[], walk_minutes=33)])
+    two_homes(page)
+    commute(page, "A")
+    late = []
+    page.route("**/route", late.append)
+    page.click("#panel .seg >> text=도보")
+    page.wait_for_timeout(50)
+    page.click("#min")
+    late[0].fallback()
+    expect(page.locator("#wayA")).to_have_text("도보 33분")
+    page.click("#say")
+    expect(page.locator("#panel .item")).to_have_count(1)
+    expect(page.locator("#min")).to_have_value("33")
+
+
+def test_new_home_is_on_map_after_deals_close(page):
+    # 지도를 숨긴 동안 새 집의 위치가 도착하면, 닫았을 때 옛 자리가 아니라 새 집이 보이게 맞춤
+    two_homes(page)
+    page.hover("#kmap")
+    page.mouse.wheel(0, 100)
+    page.wait_for_function("mapMoved")
+    late = []
+    page.route("**/location?*", late.append)
+    pick(page, "A", "파도")
+    page.click('[data-p="deal"][data-k="A"]')
+    page.evaluate("() => { window.fitted = 0; map.setBounds = () => { fitted += 1; }; }")
+    late[0].fallback()
+    expect(page.locator("#wayA")).to_have_text("대중교통 50분")
+    page.keyboard.press("Escape")
+    page.wait_for_function("fitted > 0")
+
+
+def test_area_with_other_kind_only(page):
+    # 그 면적에 갱신만 있으면 '0건'이 아니라 '갱신 1건'
+    database.save_deals([deal(**dict(SKY, exclusive_area=84.9), deposit=20000, monthly_rent=90, contract_type="갱신")], api.DB_PATH)
+    two_homes(page)
+    page.click('[data-p="deal"][data-k="A"]')
+    expect(page.locator('#panel select[aria-label="면적"] option')).to_have_text(["60㎡, 2건", "85㎡, 갱신 1건"])
+
+
+def test_field_shows_chosen_home_after_leaving(page):
+    # 글자만 고치고 고르지 않은 채 나오면 고른 집의 이름으로 돌아옴. Esc 는 목록만 닫음
+    pick(page, "A", "하늘")
+    page.fill("#fA", "바다")
+    expect(page.locator(".field .pop li")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(page.locator(".field .pop")).to_have_count(0)
+    expect(page.locator("#fA")).to_have_value("하늘아파트")
+    page.fill("#fA", "바다")
+    page.click("h1 >> visible=true")
+    expect(page.locator("#fA")).to_have_value("하늘아파트")
+
+
+def test_workplace_is_asked_once(page, monkeypatch):
+    # Enter 를 여러 번 눌러도 카카오에는 한 번만 물어봄. 결과가 나온 뒤의 Enter 는 첫 결과로 감
+    monkeypatch.setattr(api, "find_workplace", lambda query, near: [WORK, dict(WORK, name="우리회사 별관")])
+    asked = []
+    page.on("request", lambda r: r.url.endswith("/geocode") and asked.append(r))
+    page.fill("#fW", "우리회사")
+    for _ in range(3):
+        page.press("#fW", "Enter")
+    expect(page.locator(".field .pop li")).to_have_count(2)
+    page.press("#fW", "Enter")
+    expect(page.locator(".field .pop li button").first).to_be_focused()
+    assert len(asked) == 1
+
+
+def test_filters_wake_up_when_regions_arrive(page):
+    late = []
+    page.route("**/regions", late.append)
+    page.reload(wait_until="commit")
+    page.wait_for_selector("#fA")
+    page.click("#fA")
+    expect(page.locator('.field select[aria-label="시·도"]')).to_be_disabled()
+    late[0].fallback()
+    expect(page.locator('.field select[aria-label="시·도"]')).to_be_enabled()
+
+
+def test_list_is_usable_on_low_window(page):
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.fill("#fB", "하늘")
+    row = page.locator(".field .pop li button")
+    expect(row).to_have_count(1)
+    row.click()
+    expect(page.locator("#fB")).to_have_value("하늘아파트")
+
+
+def test_cost_per_pyeong(page):
+    # 면적이 다를 때 볼 평당 비용. 거래가 없는 집은 면적을 몰라 '-'
+    two_homes(page)
+    expect(page.locator("#cost tr").last).to_contain_text("평당 비용")
+    assert page.locator("#cost tr").last.locator("td").all_inner_texts() == ["7.2", "14.5"]
+
+
+def test_map_menu_keeps_open_search(page):
+    # '집 바꾸기'에 글자를 넣는 중에 이름표를 지워도 넣던 글자는 그대로
+    two_homes(page)
+    box, _ = finder(page, "B")
+    box.fill("하늘")
+    page.click(".pin.W button")
+    expect(box).to_have_value("하늘")
