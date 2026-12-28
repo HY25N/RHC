@@ -52,6 +52,15 @@ def test_index_is_gzipped_when_asked(client):
     assert r.headers.get("content-encoding") == "gzip"
 
 
+def test_v2_served(client):
+    # 새 화면은 다 만들 때까지 /v2 에서만 열림. 첫 화면은 그대로
+    r = client.get("/v2")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert r.content == (BACKEND.parent / "frontend" / "rhc_v2.html").read_bytes()
+    assert r.headers["cache-control"] == "no-cache"
+    assert "/v2" not in client.get("/openapi.json").json()["paths"]
+
+
 def test_health_and_regions(client):
     assert client.get("/health").json() == {"status": "ok"}
     regions = client.get("/regions").json()
