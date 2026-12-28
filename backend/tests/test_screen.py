@@ -448,6 +448,20 @@ def test_first_home_changed_while_second_waits(page):
     expect(page.locator("#depositB")).to_have_value("1,000")
 
 
+def test_typed_value_matches_result(page):
+    # 월세를 넣는 사이 거래가 도착하면 거래로 채움. 칸에 보이는 값과 계산에 쓴 값이 늘 같음
+    late = []
+    page.route("**/deals?*", lambda asked: late.append(asked) if "하늘" in unquote(asked.request.url) else asked.fallback())
+    pick(page, "B", "바다")
+    pick(page, "A", "하늘")
+    page.fill("#rentA", "55")
+    late[0].fallback()
+    expect(page.locator("#depositA")).to_have_value("10,000")
+    page.press("#rentA", "Tab")
+    expect(page.locator("#rentA")).to_have_value("80")
+    expect(page.locator("#cost tr").nth(1).locator("td").first).to_have_text("80.0")
+
+
 # ---------- 직장과 통근 ----------
 
 def test_places_are_sent_in_body(page):
@@ -510,6 +524,21 @@ def test_car_and_walk(page, monkeypatch):
     expect(page.locator("#wayA")).to_have_text("도보 33분")
     assert commute(page, "A") == ["33", ""]
     expect(page.locator("#panel .notes")).not_to_contain_text("교통비")
+
+
+def test_mode_changed_back_while_loading(page, monkeypatch):
+    # 자가용 경로를 기다리다 대중교통에 다녀와도, 대중교통 시간을 자가용 시간으로 보여 주지 않음
+    monkeypatch.setattr(api, "find_car_routes", lambda *points: [route(41, None, rides=[], walk_minutes=0)])
+    two_homes(page)
+    late = []
+    page.route("**/route", lambda asked: late.append(asked) if '"car"' in asked.request.post_data else asked.fallback())
+    commute(page, "A")
+    for mode in ("자가용", "대중교통", "자가용"):
+        page.click(f"#panel .seg >> text={mode}")
+    expect(page.locator("#wayA")).to_have_text("찾는 중")
+    assert commute(page, "A") == ["", ""]
+    late[0].fallback()
+    expect(page.locator("#wayA")).to_have_text("자가용 41분")
 
 
 def test_edited_commute_is_kept(page):
@@ -749,6 +778,25 @@ def test_loan_amount_is_kept(page):
     page.fill("#depositA", "12000")
     expect(page.locator("#loanA")).to_have_text("25%, 연 3.5%")
     expect(page.locator("#loanText")).to_contain_text("월 8.8만원")
+
+
+def test_loan_over_deposit(page):
+    # 대출은 보증금까지만 계산하므로 비율도 100% 까지만 보여 줌
+    two_homes(page)
+    page.click('[data-p="loan"][data-k="A"]')
+    page.fill("#pct", "150")
+    expect(page.locator("#loanA")).to_have_text("100%, 연 3.5%")
+
+
+@pytest.mark.parametrize("panel, box", [("way", "#min"), ("loan", "#pct")])
+def test_escape_while_typing(page, panel, box):
+    # 칸을 비운 채 Esc 로 닫아도 화면에서 오류가 나지 않음 (page 가 끝날 때 봄)
+    two_homes(page)
+    page.click(f'[data-p="{panel}"][data-k="A"]')
+    page.fill(box, "")
+    page.press(box, "Escape")
+    expect(page.locator("#panel")).to_be_hidden()
+    expect(page.locator("#wayA")).to_have_text("대중교통 20분")
 
 
 def test_conditions(page):
