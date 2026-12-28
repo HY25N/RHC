@@ -433,7 +433,21 @@ def test_second_home_follows_first(page):
     expect(page.locator("#depositA")).to_have_value("10,000")
     expect(page.locator("#depositB")).to_have_value("1,000")
 
-    
+
+def test_first_home_changed_while_second_waits(page):
+    # 첫 집의 거래를 기다리는 사이 첫 집을 바꿔도, 두 집이 서로를 기다리며 멈추지 않음
+    late = []
+    page.route("**/deals?*", lambda asked: late.append(asked) if "하늘" in unquote(asked.request.url) else asked.fallback())
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    page.wait_for_timeout(100)
+    pick(page, "A", "파도")
+    page.wait_for_timeout(100)
+    late[0].fallback()
+    expect(page.locator("#depositA")).to_have_value("2,000")
+    expect(page.locator("#depositB")).to_have_value("1,000")
+
+
 # ---------- 직장과 통근 ----------
 
 def test_places_are_sent_in_body(page):
