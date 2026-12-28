@@ -331,3 +331,38 @@ test('listingReady: 보증금이나 월세가 있어야 계산할 매물로 봄 
   assert.equal(calc.listingReady({ deposit: 5000, rent: 0 }), true);    // 전세
   assert.equal(calc.listingReady({ deposit: 0, rent: 50 }), true);      // 보증금 없는 월세
 });
+
+// ---------- 새 화면(v2)의 결과 문구와 반올림 ----------
+
+test('splitRounded parts add up to the rounded total', () => {
+  assert.deepEqual(calc.splitRounded([43.75, 13.0625]), [43.8, 13]);              // 하나씩 반올림하면 43.8 + 13.1 = 56.9 로 합계 56.8 과 어긋남
+  assert.deepEqual(calc.splitRounded([]), []);
+  for (const parts of [[36.458, 34.375], [10, 0.04, 43.75, 7.26], [0.05, 0.05, 0.05], [33.33, 33.33, 33.34]]) {
+    const sum = calc.splitRounded(parts).reduce((a, b) => a + b, 0), total = parts.reduce((a, b) => a + b, 0);
+    near(sum, Math.round(total * 10) / 10, 1e-9);
+  }
+});
+
+const cmp = (kw = {}) => ({ winner: 'A', diff: 57.53, yearly: 690.4, breakeven: null, areaGap: null, noCommute: null, ...kw });
+const faster = (fast, wonPerHour) => ({ fast, extra: 1, hoursSaved: 22.7, wonPerHour });
+
+test('resultText: cheaper home is also the faster one', () => {
+  assert.deepEqual(calc.resultText(cmp({ breakeven: faster('A', null) }), true), { say: 'A가 월 57.5만원 싸요', sub: ['1년 690만원, 통근 월 23시간을 아껴요.'] });
+});
+
+test('resultText: cheaper but farther tells when the other is better', () => {
+  assert.deepEqual(calc.resultText(cmp({ breakeven: faster('B', 44838) }), true),
+    { say: 'A가 월 57.5만원 싸요', sub: ['1년 690만원을 아껴요.', '1시간이 44,838원보다 귀하면 B가 나아요.'] });
+});
+
+test('resultText: faster home wins even though it costs more money', () => {
+  // 시간을 뺀 비용은 A 가 더 들지만 시간까지 치면 A 가 쌈 → 시간의 값이 이보다 낮으면 B 가 나음
+  assert.deepEqual(calc.resultText(cmp({ breakeven: faster('A', 5000) }), true).sub, ['1년 690만원, 통근 월 23시간을 아껴요.', '1시간이 5,000원보다 귀할 때예요.']);
+});
+
+test('resultText: same commute, tie, one commute missing, no money yet', () => {
+  assert.deepEqual(calc.resultText(cmp(), true).sub, ['1년 690만원을 아껴요.']);
+  assert.deepEqual(calc.resultText(cmp({ winner: null }), true), { say: '두 집이 비슷해요', sub: ['한 달 비용이 거의 같아요.'] });
+  assert.deepEqual(calc.resultText(cmp({ winner: null, noCommute: 'B' }), true), { say: 'B 통근 시간을 넣어 주세요', sub: ['한쪽만 있으면 비교할 수 없어요.'] });
+  assert.deepEqual(calc.resultText(cmp(), false), { say: '보증금과 월세를 넣어 주세요', sub: [] });
+});

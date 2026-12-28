@@ -69,6 +69,7 @@ def page(browser, tmp_path, monkeypatch):
     monkeypatch.setattr(api, "find_building_location", lambda code, dong, jibun, name: SPOTS.get(name, SPOTS["하늘아파트"]))
     monkeypatch.setattr(api, "find_workplace", lambda query, near: [WORK])
     monkeypatch.setattr(api, "find_home", lambda query, region: [HOUSE])
+    monkeypatch.setattr(api, "region_center", lambda region: None)
     monkeypatch.setattr(api, "find_transit_routes", lambda lat, *rest: [route(20, 1650) if lat > 37.5 else route(50, 2800)])
     monkeypatch.setattr(api, "find_walk_routes", lambda *points: [])
     server = TestClient(api.app)
@@ -437,6 +438,21 @@ def test_route_changes_commute(page, monkeypatch):
     expect(page.locator("#panel .legs span")).to_have_text(["버스 470 20분", "도보 6분"])
 
 
+def test_commute_notes_are_in_sight(page, monkeypatch):
+    # 경로가 여러 개여도 안내가 목록 밑에 가려지지 않음. 탈것마다 걸리는 시간은 고른 경로 바로 아래
+    page.set_viewport_size({"width": 1200, "height": 680})
+    monkeypatch.setattr(api, "find_transit_routes", lambda *points: [route(50 + i, None, f"버스 {i}") for i in range(4)])
+    two_homes(page)
+    pick(page, "A", "파도")
+    commute(page, "A")
+    for text in ("KTX와 고속버스는 빠졌을 수 있어요.", "교통비는 직접 넣어 주세요."):
+        note = page.locator("#panel .notes p", has_text=text)
+        expect(note).to_be_in_viewport(ratio=0.99)
+        assert note.evaluate("e => !e.closest('.scroll')")
+    page.locator("#panel .item").nth(1).click()
+    assert page.locator("#panel .item").nth(1).evaluate("e => e.nextElementSibling.className").startswith("legs")
+
+
 def test_car_and_walk(page, monkeypatch):
     # 자가용은 통행료를 보여 주고 교통비는 직접 넣음. 걸으면 교통비가 없음
     monkeypatch.setattr(api, "find_car_routes", lambda *points: [route(41, None, rides=[], walk_minutes=0, toll=2400)])
@@ -539,3 +555,186 @@ def test_location_not_found(page, monkeypatch):
     expect(page.locator("#wayA")).to_have_text("넣기")
     commute(page, "A")
     expect(page.locator("#panel .notes")).to_have_text("건물 위치를 찾지 못했어요.")
+
+
+# ---------- 지도 ----------
+
+def map_spot(page):
+    """지도의 지금 단계와 한가운데 [단계, 위도, 경도]"""
+    return page.evaluate("[map.getLevel(), map.getCenter().getLat(), map.getCenter().getLng()]")
+
+
+def test_map_shows_pins_and_routes(page):
+    two_homes(page)
+    expect(page.locator(".pin")).to_have_count(3)
+    expect(page.locator(".pin.A")).to_contain_text("A 하늘아파트")
+    page.wait_for_function("kakao.lines.size === 2")
+    page.click(".pin.W button")                           # 직장을 지우면 경로와 통근 시간도 사라짐
+    expect(page.locator(".pin")).to_have_count(2)
+    page.wait_for_function("kakao.lines.size === 0")
+    expect(page.locator("#wayA")).to_have_text("넣기")
+    page.click(".pin.A button")
+    expect(page.locator("#nameA")).to_have_text("집 고르기")
+    assert money(page, "A") == ["", ""]
+
+
+def test_same_building_pins_do_not_overlap(page):
+    # 같은 건물이면 B 이름표를 위로 쌓아 둘 다 지울 수 있게
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "하늘")
+    expect(page.locator(".pin.B")).to_have_class(re.compile("stack"))
+
+
+def test_pick_on_map(page):
+    # 지도 우클릭 → 그 번지의 실거래 건물까지 이어서 고름
+    page.click("#kmap", button="right")
+    expect(page.locator("#menu")).to_contain_text("서울 종로구 무악동 89")
+    page.click("#menu >> text=A 집으로")
+    expect(page.locator("#fA")).to_have_value("무악동 89")
+    page.click("#kmap", button="right")
+    page.click("#menu >> text=직장으로")
+    expect(page.locator("#fW")).to_have_value("서울 종로구 무악동 89")
+    pick(page, "B", "바다")
+    expect(page.locator("#dealA")).to_have_text("건물 1곳 있음")
+
+
+def test_menu_opens_where_clicked(page):
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.click("#kmap", button="right", position={"x": 60, "y": 30})
+    expect(page.locator("#menu")).to_contain_text("무악동 89")
+    area, menu = page.locator("#kmap").bounding_box(), page.locator("#menu").bounding_box()
+    assert menu["x"] - area["x"] == pytest.approx(60, abs=2) and menu["y"] - area["y"] == pytest.approx(30, abs=2)
+    page.keyboard.press("Escape")
+    expect(page.locator("#menu")).to_be_hidden()
+
+
+@pytest.mark.parametrize("sido, city, spot", [("부산", "", [10, 35.18, 129.07]), ("경북", "", [12, 36.57, 128.5]), ("세종", "", [8, 36.48, 127.28]),
+                                              ("경기", "성남시 전체", [8, 37.42, 127.12])])
+def test_region_moves_map(page, sido, city, spot):
+    # 아직 아무것도 고르지 않았을 때만 지역을 따라감
+    page.click("#fA")
+    page.select_option('.field select[aria-label="시·도"]', sido)
+    if city:
+        page.select_option('.field select[aria-label="시·군·구"]', label=city)
+    page.wait_for_timeout(50)
+    assert map_spot(page) == spot
+    pick_work(page)
+    before = map_spot(page)
+    page.click("#fA")
+    page.select_option('.field select[aria-label="시·도"]', "대구")
+    page.wait_for_timeout(50)
+    assert map_spot(page) == before
+
+
+def test_late_region_answer_is_dropped(page):
+    page.evaluate("kakao.waiting = []")
+    page.click("#fA")
+    page.select_option('.field select[aria-label="시·도"]', "부산")
+    page.select_option('.field select[aria-label="시·도"]', "대구")
+    page.evaluate("kakao.waiting.reverse().forEach(answer => answer())")          # 부산의 답이 더 늦게 옴
+    assert map_spot(page) == [10, 35.87, 128.6]
+
+
+def test_map_comes_back_after_deals(page):
+    # '거래'를 열면 지도 자리까지 쓰고, 닫으면 지도가 크기를 다시 재고 보던 곳과 확대가 그대로 돌아옴
+    two_homes(page)
+    page.wait_for_timeout(100)
+    page.hover("#kmap")
+    page.mouse.wheel(0, 100)                              # 사용자가 지도를 움직임
+    page.evaluate("""() => { map.setLevel(5); map.setCenter(new kakao.maps.LatLng(37.5, 127.05));
+        window.sized = 0; map.relayout = () => { sized += document.getElementById('kmap').offsetWidth > 0 ? 1 : -100; }; }""")
+    page.click('[data-p="deal"][data-k="A"]')
+    expect(page.locator("#kmap")).to_be_hidden()
+    page.evaluate("map.setCenter(new kakao.maps.LatLng(0, 0))")                   # 숨은 동안 가운데가 틀어져도
+    page.click(".deals tbody tr >> nth=1")
+    page.keyboard.press("Escape")
+    expect(page.locator("#kmap")).to_be_visible()
+    page.wait_for_function("sized > 0")
+    assert map_spot(page) == [5, 37.5, 127.05]
+
+
+def test_works_without_map(page):
+    page.route("**/dapi.kakao.com/**", lambda asked: asked.abort())
+    page.reload()
+    expect(page.locator("#mapMsg")).to_have_text("지도를 불러오지 못했어요.")
+    two_homes(page)
+    expect(page.locator("#say")).to_have_text("B가 월 20.6만원 싸요")
+
+
+# ---------- 결과, 조건, 대출, 계산 방법 ----------
+
+def test_loan_amount_is_kept(page):
+    # 비율을 바꾸면 금액이, 금액을 바꾸면 비율이 바뀜. 먼저 넣은 금액은 나중에 보증금을 넣어도 그대로 (v1 은 비율대로 바꿨음)
+    two_homes(page)
+    page.click('[data-p="loan"][data-k="A"]')
+    page.fill("#pct", "80")
+    assert page.input_value("#amt") == "8,000"
+    page.fill("#amt", "3000")
+    assert page.input_value("#pct") == "30"
+    page.fill("#depositA", "6000")
+    expect(page.locator("#loanA")).to_have_text("50%, 연 3.5%")
+    page.fill("#depositA", "")
+    page.fill("#depositA", "12000")
+    expect(page.locator("#loanA")).to_have_text("25%, 연 3.5%")
+    expect(page.locator("#loanText")).to_contain_text("월 8.8만원")
+
+
+def test_conditions(page):
+    # 처음 화면과 결과 화면에서 같은 조건을 고침. 시급으로 바꾸면 그 칸이 나옴
+    page.click("#condBtn")
+    page.fill("#income", "500")
+    expect(page.locator("#condText")).to_have_text("월급 500만원, 월 22일 근무")
+    two_homes(page)
+    before = page.inner_text("#say")
+    page.click('[data-p="cond"]')
+    assert page.input_value("#income") == "500"
+    page.select_option('#panel select[aria-label="소득 방식"]', "wage")
+    page.fill("#wage", "20000")
+    expect(page.locator("#vCond")).to_have_text("시급 20,000원, 월 22일")
+    expect(page.locator("#hourText")).to_have_text("통근 1시간 = 10,000원")
+    assert page.inner_text("#say") != before
+
+
+def test_parts_add_up(page):
+    # 표의 항목을 더하면 늘 소계와 같고, 소계를 더하면 막대의 합계와 같음
+    two_homes(page)
+    page.fill("#mgmtA", "7.77")
+    page.fill("#utilA", "3.33")
+    for column in (0, 1):
+        v = [float(x.replace("-", "0")) for x in page.locator(f"#cost td:nth-child({column + 2})").all_inner_texts()]
+        assert round(sum(v[1:5]), 1) == v[0] and round(sum(v[6:8]), 1) == v[5]
+
+
+def test_notes_about_blanks(page):
+    # 안 넣은 것을 한 줄로 알려 주고, 넣으면(0 도 넣은 것) 사라짐
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    note = page.locator("#note")
+    expect(note).to_have_text("직장을 넣으면 통근도 비교해요.")
+    page.click('[data-p="work"]')
+    page.fill("#panel .find", "우리회사")
+    page.press("#panel .find", "Enter")
+    page.click("#panel li button")
+    expect(note).to_have_text("빈칸은 0원으로 계산했어요.")
+    for box in ("mgmtA", "utilA", "mgmtB", "utilB"):
+        page.fill(f"#{box}", "0")
+    expect(note).to_be_empty()
+    expect(page.locator("#size")).to_have_text("A가 10.6평 넓어요")
+
+
+def test_how_it_is_counted(page):
+    # 계산 방법: 식, 자료와 수집일, 카카오 표시
+    page.click("#howBtn")
+    how = page.locator("#how")
+    for text in ("대출 이자", "예금리", "국토교통부", "카카오맵", "카카오모빌리티"):
+        expect(how).to_contain_text(text)
+    expect(page.locator("#dataInfo")).to_have_text(re.compile(r"^국토교통부 실거래가, \d+월 \d+일 수집$"))
+    page.click("h1 >> visible=true")
+    expect(how).to_be_hidden()
+
+
+def test_link_preview_and_icon(page):
+    for name in ("og:title", "og:description", "og:url"):
+        assert page.locator(f'meta[property="{name}"]').get_attribute("content")
+    assert page.locator('link[rel="icon"]').get_attribute("href").startswith("data:image/svg+xml")

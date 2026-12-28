@@ -205,6 +205,29 @@ function verdictText(A, B, cmp) {
   return { verdict, breakeven, areaWarning };
 }
 
+// 새 화면의 결과 문구 { say: 큰 글씨 한 줄, sub: 그 아래 문장들 }. cmp 는 compareListings 의 답, ready 는 두 집 모두 보증금이나 월세가 있는지
+function resultText(cmp, ready) {
+  if (!ready) return { say: '보증금과 월세를 넣어 주세요', sub: [] };
+  if (cmp.noCommute) return { say: `${cmp.noCommute} 통근 시간을 넣어 주세요`, sub: ['한쪽만 있으면 비교할 수 없어요.'] };
+  if (!cmp.winner) return { say: '두 집이 비슷해요', sub: ['한 달 비용이 거의 같아요.'] };
+  const w = cmp.winner, be = cmp.breakeven, year = `1년 ${fmt(Math.round(cmp.yearly))}만원`, value = be && be.wonPerHour && `1시간이 ${fmt(be.wonPerHour)}원보다 귀`;
+  const sub = be && be.fast === w ? [`${year}, 통근 월 ${fmt(Math.round(be.hoursSaved))}시간을 아껴요.`, value && `${value}할 때예요.`]
+    : [`${year}을 아껴요.`, value && `${value}하면 ${be.fast}가 나아요.`];
+  return { say: `${w}가 월 ${fmt(cmp.diff)}만원 싸요`, sub: sub.filter(Boolean) };
+}
+
+// 항목을 소수 한 자리로 나눠 적기: 앞에서부터 더해 가며 반올림해서, 적힌 값을 더하면 늘 반올림한 합계와 같음
+function splitRounded(parts) {
+  const tenth = n => Math.round(n * 10) / 10;
+  let sum = 0, shown = 0;
+  return parts.map(x => {
+    sum += x;
+    const part = tenth(tenth(sum) - shown);
+    shown = tenth(sum);
+    return part;
+  });
+}
+
 /* ── 거래 목록 거르기 (신규/갱신 버튼, 면적 목록) ──
    거래 d 는 서버 /deals 의 한 줄 (최신순). d.contract_type 은 '신규' / '갱신' / '' (모름) */
 const KINDS = ['신규', '갱신'];
@@ -378,7 +401,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, FAR_KM, KTX_NOTE, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, toPyeong, conditionText, fareText, routeTotal, routeLegs, routeNote, fillInText, walkGaps, missingText, monthlyFare,
+  module.exports = { COMMUTE_MODES, FAR_KM, KTX_NOTE, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, resultText, splitRounded, toPyeong, conditionText, fareText, routeTotal, routeLegs, routeNote, fillInText, walkGaps, missingText, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, dealText, monthsAgoText, hasNumber, dealLeftovers,
     shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, regionLevel, workplaceNear };
 }

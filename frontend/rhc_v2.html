@@ -11,7 +11,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>실질 주거비 계산기</title>
+<!-- 메신저나 SNS 에 주소를 보냈을 때 같이 나오는 제목과 설명 -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rhc-mznd.onrender.com/">
+<meta property="og:title" content="RHC · 실질 주거비 계산기">
+<meta property="og:description" content="월세뿐 아니라 보증금 이자와 출퇴근 시간까지 돈으로 바꿔, 두 집의 한 달 실제 주거비를 비교합니다.">
+<!-- 탭 아이콘(집 모양): 파일을 따로 두지 않고 여기에 넣음. %23 은 # -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4e89'/%3E%3Cpath d='M16 6 26 15h-3v10H9V15H6z' fill='%23fff'/%3E%3Cpath d='M14 18h4v7h-4z' fill='%231d4e89'/%3E%3C/svg%3E">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<!-- 카카오맵 SDK. appkey 는 JavaScript 키, services 는 누른 곳의 주소를 알아낼 때 씀 -->
+<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=206d050fccf6464679c2d2bfec7fec03&libraries=services"></script>
 <style>
   :root {
     color-scheme: light dark;
@@ -45,7 +54,7 @@
   .logo { display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; font-size: 18px; font-weight: 700; }
   .ghost { height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
   .how { position: absolute; top: calc(100% - 4px); right: 20px; width: 330px; padding: 18px 20px; display: grid; gap: 10px; }
-  .how strong { display: block; }
+  .how strong, .how span { display: block; white-space: nowrap; }
   .app { flex: 1; min-height: 0; display: grid; gap: var(--gap); padding: var(--gap) 20px; grid-template-columns: clamp(370px, 28vw, 440px) minmax(0, 1fr) minmax(0, 1.1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "left sum sum" "left detail map"; }
   .left { grid-area: left; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); }
   .sum { grid-area: sum; } .detail { grid-area: detail; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); } .map { grid-area: map; }
@@ -102,7 +111,7 @@
   .sum { min-width: 0; grid-template-columns: minmax(0, 1fr); padding: clamp(14px, 2.6vh, 28px) clamp(20px, 2vw, 32px) clamp(12px, 2vh, 22px); display: grid; gap: clamp(10px, 1.9vh, 22px); }
   .say { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
   .say h1 { font-size: clamp(34px, 5.8vh, 50px); line-height: 1.2; letter-spacing: -.025em; white-space: nowrap; }
-  .say .sub { font-size: 16px; white-space: nowrap; }
+  .say .sub { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 16px; } .say .sub span { white-space: nowrap; }
   .warn { color: var(--warn); white-space: nowrap; }
   .bars { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(6px, 1.3vh, 14px); }
   .who { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
@@ -145,19 +154,22 @@
   .filters { display: flex; gap: 6px; }
   .msg { flex: none; padding: 2px 12px; }
   .legs { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 4px 12px; font-size: 14px; } .legs span { white-space: nowrap; }
-  .notes { padding: 4px 12px; font-size: 14px; line-height: 1.7; }
+  .notes { flex: none; padding: 0 12px; font-size: 14px; line-height: 1.6; } .notes:empty { display: none; }
   .pay p { display: flex; justify-content: space-between; line-height: 2; }
   .addr { border-top: 1px solid var(--line); border-radius: 0; color: var(--link); font-weight: 500; flex: none; }
 
-  /* 지도 자리 */
-  .map { position: relative; overflow: hidden; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--land); }
-  .map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 3px solid var(--p); border-radius: 50%; background: #fff; }
-  .pin { position: absolute; display: flex; align-items: center; max-width: 170px; padding: 0 2px 0 10px; border-radius: 6px; background: var(--p); color: #fff; font-size: 14px; font-weight: 700; line-height: 28px; transform: translate(-50%, calc(-100% - 10px)); }
-  .pin.down { transform: translate(-50%, 10px); } .pin.up { transform: translate(-50%, calc(-100% - 42px)); }
+  /* 지도: 이름표는 점 위(직장은 아래)에 놓임 */
+  .map { position: relative; overflow: hidden; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--well); }
+  .kmap { width: 100%; height: 100%; }                 /* 카카오 지도가 position 을 relative 로 바꾸므로 크기를 직접 정함 */
+  .pin { position: relative; display: flex; align-items: center; max-width: 180px; padding: 0 2px 0 10px; border-radius: 6px; background: var(--p); color: #fff; font-size: 14px; font-weight: 700; line-height: 28px; transform: translateY(-12px); box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
+  .pin::after { content: ''; box-sizing: border-box; position: absolute; left: calc(50% - 6px); bottom: -18px; width: 12px; height: 12px; border: 3px solid var(--p); border-radius: 50%; background: #fff; }
+  .pin.A { --p: #1d4e89; } .pin.B { --p: #b8432f; } .pin.W { --p: #1f7a5a; transform: translateY(12px); }
+  .pin.W::after { top: -18px; bottom: auto; } .pin.B.stack { transform: translateY(-46px); } .pin.B.stack::after { display: none; }
   .pin button { flex: none; width: 26px; height: 28px; padding: 0; border: 0; background: none; font-size: 13px; }
-  .hint { position: absolute; left: 14px; bottom: 14px; padding: 5px 12px; border-radius: 8px; background: var(--panel); font-size: 14px; white-space: nowrap; }
-  .menu { position: absolute; z-index: 5; padding: 6px; min-width: 130px; }
+  .hint { position: absolute; z-index: 3; left: 14px; bottom: 14px; padding: 5px 12px; border-radius: 8px; background: var(--panel); font-size: 14px; white-space: nowrap; }
+  @media (pointer: coarse) { .hint { display: none; } }
+  .nomap { position: absolute; inset: 0; display: grid; place-content: center; }
+  .menu { position: absolute; z-index: 5; padding: 6px; min-width: 130px; } .menu p { padding: 4px 12px; white-space: nowrap; }
 
   /* 좁은 창·휴대폰: 결과 → 표 → 지도 → 넣는 곳 순서로 쌓고, 연 내용은 아래에서 올라옴 */
   .veil { display: none; }
@@ -176,7 +188,6 @@
     .mini { display: block; margin: 0 -20px; padding: 12px 20px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 17px; }
     .ph .link { min-height: 44px; } .item { min-height: 46px; } .deals td { height: 44px; }
     .dealgrid { display: flex; flex-direction: column; gap: 10px; } .stack { gap: 8px; }
-    .hint.desk { display: none; }
   }
 </style>
 </head>
@@ -188,7 +199,9 @@
     <div class="how pop" id="how" hidden>
       <p><strong>실제 지출</strong><span class="mute">월세, 관리비, 공과금, 대출 이자, 교통비</span></p>
       <p><strong>숨은 비용</strong><span class="mute">보증금 이자, 통근 시간</span></p>
-      <p><strong>자료</strong><span class="mute">국토교통부, 12월 25일 수집</span></p>
+      <p><strong>계산식</strong><span class="mute">대출 이자 = 대출 × 금리 ÷ 12</span><span class="mute">보증금 이자 = (보증금 − 대출) × 예금리 ÷ 12</span><span class="mute">통근 시간 = 시급 × 시간 가치 × 왕복 시간</span></p>
+      <p><strong>빠진 것</strong><span class="mute">기다리는 시간, 주차, 기름값, 정기권 할인</span></p>
+      <p><strong>자료</strong><span class="mute" id="dataInfo">국토교통부 실거래가</span><span class="mute">카카오맵, 카카오모빌리티(자가용 경로)</span></p>
     </div>
   </header>
   <main class="app start" id="app">
@@ -214,7 +227,7 @@
       <section class="card home" id="homeB" aria-label="B 집"></section>
     </div>
     <section class="card sum" aria-label="결과">
-      <div class="say"><div><h1 id="say" aria-live="polite"></h1><p class="mute sub" id="sub"></p></div><p class="warn" id="note"></p></div>
+      <div class="say"><div style="min-width:0"><h1 id="say" aria-live="polite"></h1><p class="mute sub" id="sub"></p></div><p class="warn" id="note"></p></div>
       <div class="bars" id="bars"></div>
       <div class="key mute"><span><i></i>실제 지출</span><span><i class="h"></i>숨은 비용</span><span class="end" id="size"></span></div>
     </section>
@@ -222,8 +235,11 @@
       <section class="card tbl" id="tbl" aria-label="항목별 비용"><table class="cost"><thead><tr><th scope="col">만원/월</th><th scope="col" style="color:var(--link);width:27%">A</th><th scope="col" style="color:var(--b);width:27%">B</th></tr></thead><tbody id="cost"></tbody></table></section>
       <section class="card panel" id="panel" hidden></section>
     </div>
-    <div class="map" id="map" aria-label="지도 자리">
-      <p class="hint desk" id="mapHint">우클릭해도 고를 수 있어요</p>
+    <div class="map" id="map" aria-label="지도">
+      <div class="kmap" id="kmap"></div>
+      <p class="hint" id="mapHint">우클릭해도 고를 수 있어요</p>
+      <p class="mute nomap" id="mapMsg" hidden>지도를 불러오지 못했어요.</p>
+      <div class="menu pop" id="menu" hidden></div>
     </div>
   </main>
 </div>
@@ -569,7 +585,9 @@ function drawPanel() {
   const box = $('panel'), open = S.panel;
   if (finding) finding.stop(); finding = null;
   box.hidden = $('veil').hidden = !open; $('tbl').hidden = !!open && wide.matches;
-  $('app').classList.toggle('wide', !!open && open.p === 'deal');
+  const hide = !!open && open.p === 'deal';             // '거래'는 지도 자리까지 씀
+  if (hide && map && $('kmap').offsetWidth) mapKept = map.getCenter();
+  $('app').classList.toggle('wide', hide);
   if (!open) { box.replaceChildren(); return; }
   const { p, k } = open, h = S[k], title = { find: '집 바꾸기', deal: '거래', way: '통근', loan: '대출', work: '직장', cond: '조건' }[p];
   const body = { find: findBody, work: workBody, cond: () => [condFields(), el('p', { class: 'mute', id: 'hourText' })], deal: dealBody, way: wayBody, loan: loanBody }[p](h, k);
@@ -614,10 +632,10 @@ function wayBody(h, k) {
     seg('통근 수단', ['transit', 'car', 'walk'].map(m => [m, COMMUTE_MODES[m].label]), h.mode, m => { Object.assign(h, { mode: m, route: 0, minEdited: false, fareEdited: false }); syncCommute(k); redraw(); }),
     el('div', { class: 'scroll' },
       !h.b ? el('p', { class: 'mute' }, '집을 먼저 골라 주세요.') : !S.work ? el('p', { class: 'mute' }, '직장을 넣으면 경로가 나와요.') : '',
-      routes.map((x, i) => el('button', { class: 'item', type: 'button', 'aria-pressed': String(x === r), on: { click: () => { Object.assign(h, { route: i, minEdited: false, fareEdited: false }); syncCommute(k); redraw(); } } },
-        el('span', { class: 'cut' }, x.rides.map(y => y.name).join(', ') || '추천 경로'), el('span', { class: 'v' }, [`${x.minutes}분`, fareText(x)].filter(Boolean).join(', ')))),
-      r && r.rides.length ? el('p', { class: 'legs mute' }, [...r.rides, ...(r.walk_minutes ? [{ name: '도보', minutes: r.walk_minutes }] : [])].map(y => el('span', {}, `${y.name} ${y.minutes}분`))) : '',
-      el('div', { class: 'notes mute' }, wayNotes(h).map(t => el('p', {}, t)), again ? retry(again) : '')),
+      routes.flatMap((x, i) => [el('button', { class: 'item', type: 'button', 'aria-pressed': String(x === r), on: { click: () => { Object.assign(h, { route: i, minEdited: false, fareEdited: false }); syncCommute(k); redraw(); } } },
+        el('span', { class: 'cut' }, x.rides.map(y => y.name).join(', ') || '추천 경로'), el('span', { class: 'v' }, [`${x.minutes}분`, fareText(x)].filter(Boolean).join(', '))),
+      x === r && x.rides.length ? el('p', { class: 'legs mute' }, [...x.rides, ...(x.walk_minutes ? [{ name: '도보', minutes: x.walk_minutes }] : [])].map(y => el('span', {}, `${y.name} ${y.minutes}분`))) : ''])),
+    el('div', { class: 'notes mute' }, wayNotes(h).map(t => el('p', {}, t)), again ? retry(again) : ''),
     el('div', { class: 'n2' }, box('min', '편도 분', 'min'), box('fare', '월 교통비 만원', 'fare'))];
 }
 function loanBody(h) {
@@ -627,17 +645,6 @@ function loanBody(h) {
 
 /* ── 9 그리기 ── */
 const listing = k => { const h = S[k]; return { name: k, deposit: num(h.deposit), loanAmount: num(h.amt), loanRate: num(h.rate), rent: num(h.rent), mgmt: num(h.mgmt), util: num(h.util), commuteMin: num(h.min), noCommute: h.min === '', fare: num(h.fare), area: h.deal ? areaKey(h.deal) : 0 }; };
-function split(total, parts) {                          // 앞에서부터 더해 가며 반올림: 항목을 더하면 늘 합계와 같음
-  let sum = 0, shown = 0; return parts.map(x => { sum += x; const v = Math.round(sum * 10) / 10 - shown; shown = Math.round(sum * 10) / 10; return v; });
-}
-function sayText(ready, cmp) {
-  if (!ready) return ['보증금과 월세를 넣어 주세요', ''];
-  if (cmp.noCommute) return wayText(S[cmp.noCommute]) === '찾는 중' ? ['통근 경로를 찾고 있어요', ''] : [`${cmp.noCommute} 통근 시간을 넣어 주세요`, '한쪽만 있으면 비교할 수 없어요.'];
-  if (!cmp.winner) return ['두 집이 비슷해요', '한 달 비용이 거의 같아요.'];
-  const w = cmp.winner, be = cmp.breakeven, hrs = be && Math.round(be.hoursSaved), year = `1년 ${fmt(Math.round(cmp.yearly))}만원`;
-  const sub = !be || !hrs ? `${year}을 아껴요.` : be.fast === w ? `${year}, 통근 월 ${hrs}시간을 아껴요.` : `${year}을 아끼고, 통근은 월 ${hrs}시간 길어요.`;
-  return [`${w}가 월 ${fmt(cmp.diff)}만원 싸요`, sub];
-}
 function dealLine(h) {
   if (h.deal) return `${h.deal.deal_month}.${h.deal.deal_day} ${h.kind || h.type}` + (h.deal.floor ? `, ${h.deal.floor}층` : '');
   return h.lots.length ? `건물 ${h.lots.length}곳 있음` : { loading: '불러오는 중', fail: '불러오지 못함' }[h.dealState] || '없음';
@@ -659,8 +666,9 @@ function paint() {
     for (const key in boxes[k]) { const i = boxes[k][key]; i.show(h[key]); i.classList.toggle('blank', h[key] === ''); }
   });
   document.querySelectorAll('.row').forEach(x => x.setAttribute('aria-expanded', String(!!S.panel && S.panel.p === x.dataset.p && S.panel.k === x.dataset.k)));
-  const [say, sub] = sayText(both, cmp);
-  $('say').textContent = say; $('sub').textContent = sub || '\u00a0'; if ($('mini')) $('mini').textContent = say;
+  const waiting = both && cmp.noCommute && wayText(S[cmp.noCommute]) === '찾는 중';
+  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : resultText(cmp, both);
+  $('say').textContent = say; $('sub').replaceChildren(...(sub.length ? sub : ['\u00a0']).map(x => el('span', {}, x))); if ($('mini')) $('mini').textContent = say;
   const blank = ['A', 'B'].some(k => S[k].mgmt === '' || S[k].util === '');
   $('note').textContent = !both ? '' : !S.work && r.A.noCommute && r.B.noCommute ? '직장을 넣으면 통근도 비교해요.' : S.work && S.work.approx ? '직장 위치가 대략적이에요.' : blank ? '빈칸은 0원으로 계산했어요.' : '';
   $('size').textContent = both && cmp.areaGap ? (r.A.area > r.B.area ? 'A' : 'B') + `가 ${fmt(Math.abs(r.A.pyeong - r.B.pyeong))}평 넓어요` : '';
@@ -670,17 +678,134 @@ function paint() {
     return el('div', { class: 'bar' + k }, el('div', { class: 'who' }, el('span', { class: 'badge ' + k }, k), el('span', { class: 'cut', style: 'font-size:16px;font-weight:500' }, S[k].b ? buildingLabel(S[k].b) : k + ' 집'), el('strong', {}, ok[k] ? fmt(x.total) + '만원' : '')),
       el('div', { class: 'bar' }, el('i', { class: 'cash', style: w(x.cash) }), el('i', { class: 'hid', style: w(x.hidden) }), both && cmp.winner === k ? el('i', { class: 'save' }, gap > .13 ? `−${fmt(cmp.diff)}만원` : '') : ''));
   }));
-  const cell = k => { const x = r[k], [a, b, d, e] = split(x.cash, [num(S[k].rent), num(S[k].mgmt) + num(S[k].util), x.loanInterest, x.fare]), [f, g] = split(x.hidden, [x.depositLoss, x.timeCost]), none = S[k].mgmt === '' && S[k].util === ''; return ok[k] ? [x.cash, a, b, d, e, x.hidden, f, g].map((v, i) => (i === 2 && none ? '-' : one(v))) : Array(8).fill('-'); };
+  const cell = k => { const x = r[k], [a, b, d, e] = splitRounded([num(S[k].rent), num(S[k].mgmt) + num(S[k].util), x.loanInterest, x.fare]), [f, g] = splitRounded([x.depositLoss, x.timeCost]), none = S[k].mgmt === '' && S[k].util === ''; return ok[k] ? [x.cash, a, b, d, e, x.hidden, f, g].map((v, i) => (i === 2 && none ? '-' : one(v))) : Array(8).fill('-'); };
   const cA = cell('A'), cB = cell('B');
   $('cost').replaceChildren(...['실제 지출', '월세', '관리비, 공과금', '대출 이자', '교통비', '숨은 비용', '보증금 이자', '통근 시간'].map((t, i) => el('tr', { class: i % 5 ? null : 'g' }, el('th', { scope: 'row' }, t), el('td', {}, cA[i]), el('td', {}, cB[i]))));
   if ($('hourText')) $('hourText').textContent = `통근 1시간 = ${fmt(Math.round(hourly * 100 * c.timeValue))}원`;
   if ($('loanText')) { const x = r[S.panel.k]; $('loanText').replaceChildren(...[['대출 이자', x.loanInterest], ['보증금 이자', x.depositLoss]].map(([t, v]) => el('p', {}, el('span', { class: 'mute' }, t), el('span', {}, `월 ${fmt(v)}만원`)))); }
-  $('mapHint').hidden = S.view !== 'start';
+  $('mapHint').hidden = S.view !== 'start' || !map;
+  syncMap();
 }
 
-/* ── 10 지도 ── */
-const mapCenter = () => null;
-function moveToRegion() {}
+/* ── 10 지도 (카카오맵) ── */
+// 지도는 이 구역에서만 다룸. paint 가 syncMap 을 부르면, 상태(S)와 달라진 이름표와 경로만 고침
+const PIN = { A: { color: '#1d4e89', weight: 5, z: 3 }, B: { color: '#b8432f', weight: 3, z: 2 }, W: { color: '#1f7a5a', z: 1 } };   // 카카오 지도는 늘 밝아서 다크 모드에서도 같은 색. 길이 겹치면 가는 B 가 굵은 A 위에 보임
+let map = null, mapMoved = false;                       // 카카오 지도 (못 불러오면 null), 마지막으로 맞춘 뒤 사용자가 움직였는지
+let mapKept = null;                                     // '거래'를 열어 지도를 숨기기 직전의 한가운데
+const shown = { A: null, B: null, W: null };            // 지금 놓인 이름표 { at: 좌표를 가진 집·직장, name, pin }
+const drawn = { A: null, B: null };                     // 지금 그린 경로 { r, lines }
+
+function initMap() {
+  if (!window.kakao || !kakao.maps) { $('mapMsg').hidden = false; return; }          // 지도 없이도 계산은 됨
+  const box = $('kmap');
+  map = new kakao.maps.Map(box, { center: new kakao.maps.LatLng(37.5666, 126.9784), level: 8 });
+  ['mousedown', 'touchstart', 'wheel'].forEach(t => box.addEventListener(t, () => { mapMoved = true; }, { passive: true }));
+  new ResizeObserver(() => {                            // 칸 크기가 바뀌면 지도가 크기를 다시 재게 함
+    if (!box.offsetWidth) return;                       // 숨어 있는 동안에는 재지 않음
+    map.relayout();
+    if (mapMoved && mapKept) map.setCenter(mapKept); else if (!mapMoved) fitMap();
+    mapKept = null;
+  }).observe(box);
+  if (kakao.maps.services) kakao.maps.event.addListener(map, 'rightclick', e => openMenu(e.latLng.getLat(), e.latLng.getLng(), e.point.x, e.point.y));
+  kakao.maps.event.addListener(map, 'bounds_changed', closeMenu);
+}
+const mapCenter = () => { const c = map && map.getCenter(); return c && { latitude: c.getLat(), longitude: c.getLng() }; };
+const latLng = p => new kakao.maps.LatLng(p.latitude, p.longitude);
+
+function syncMap() {
+  if (!map) return;
+  let placed = false, changed = false;
+  [['A', S.A.b], ['B', S.B.b], ['W', S.work]].forEach(([k, p]) => {
+    const at = located(p) ? p : null, old = shown[k];
+    if ((old ? old.at : null) === at) return;
+    if (old) old.pin.setMap(null);
+    shown[k] = null;
+    if (!at) return;
+    const label = el('div', { class: `pin ${k}` }, el('span', { class: 'cut' }, k === 'W' ? '직장' : `${k} ${buildingLabel(at)}`),
+      el('button', { type: 'button', 'aria-label': (k === 'W' ? '직장' : k + ' 집') + ' 지우기', on: { click: () => { if (k === 'W') setWork(null); else clearHome(k); syncFields(); redraw(); } } }, '✕'));
+    const pin = new kakao.maps.CustomOverlay({ position: latLng(at), content: label, yAnchor: k === 'W' ? 0 : 1, zIndex: PIN[k].z });
+    pin.setMap(map); shown[k] = { at, label, pin }; placed = true;
+  });
+  const { A, B } = shown;
+  if (B) B.label.classList.toggle('stack', !!A && A.at.latitude === B.at.latitude && A.at.longitude === B.at.longitude);      // 같은 자리면 B 를 위로 쌓음
+  ['A', 'B'].forEach(k => {
+    const r = pickedRoute(S[k]);
+    if ((drawn[k] ? drawn[k].r : null) === r) return;
+    if (drawn[k]) drawn[k].lines.forEach(line => line.setMap(null));
+    drawn[k] = null;
+    if (!r) return;
+    drawn[k] = { r, lines: [] }; changed = true;
+    addLines(k, [...r.lines, ...(r.walks || [])]);
+    if (S[k].mode === 'transit' && !r.walks) loadWalks(k, r);
+  });
+  if (placed || changed) fitMap(placed);
+}
+function addLines(k, lines) {                           // 타는 구간은 실선, 걷는 구간은 점선
+  drawn[k].lines.push(...lines.map(l => new kakao.maps.Polyline({ map, path: l.points.map(([lat, lng]) => new kakao.maps.LatLng(lat, lng)), zIndex: PIN[k].z === 3 ? 1 : 2,
+    strokeColor: PIN[k].color, strokeOpacity: .75, strokeWeight: l.walk ? 4 : PIN[k].weight, strokeStyle: l.walk ? 'shortdot' : 'solid' })));
+}
+// 집 → 첫 정류장, 마지막 정류장 → 직장의 걷는 길을 받아 이어 그림. 그림에만 쓰고, 못 받으면 그리지 않음
+async function loadWalks(k, r) {
+  r.walks = [];
+  const spot = ({ latitude, longitude }) => ({ latitude, longitude });
+  const found = await Promise.all(walkGaps(r, S[k].b, S.work).map(async ([from, to]) => {
+    try { const res = await post('/route', { start: spot(from), end: spot(to), mode: 'walk' }); return res.ok ? (await res.json()).routes[0].lines : []; } catch (err) { return []; }
+  }));
+  r.walks = found.flat();
+  if (drawn[k] && drawn[k].r === r) addLines(k, r.walks);
+}
+// 이름표와 경로가 모두 보이게 맞춤. placed = 방금 새 이름표가 놓였는지
+function fitMap(placed = false) {
+  const spots = Object.values(shown).filter(Boolean).map(x => x.at);
+  if (!spots.length || !$('kmap').offsetWidth) return;
+  const moved = mapMoved, c = spots[0];
+  mapMoved = false;
+  if (spots.every(p => p.latitude === c.latitude && p.longitude === c.longitude)) {
+    if (placed && !moved && map.getLevel() > 8) map.setLevel(8);                      // 멀리 보던 중이면 다가감. 사용자가 맞춰 둔 크기면 그대로
+    map.setCenter(latLng(c)); return;
+  }
+  const bounds = new kakao.maps.LatLngBounds();
+  spots.forEach(p => bounds.extend(latLng(p)));
+  ['A', 'B'].forEach(k => drawn[k] && drawn[k].r.lines.forEach(l => l.points.forEach(([lat, lng]) => bounds.extend(new kakao.maps.LatLng(lat, lng)))));
+  map.setBounds(bounds, 60, 70, 50, 70);                // 위·오른쪽·아래·왼쪽 여백(px): 이름표가 잘리지 않게
+  if (map.getLevel() < 3) map.setLevel(3);
+}
+
+// 아직 아무것도 고르지 않았으면, 검색에서 고른 지역으로 지도를 옮김
+let regionAsked = '';
+function moveToRegion() {
+  const [city, gu] = S.find.place.split('|'), name = [S.find.sido, city, gu].filter(Boolean).join(' '), level = regionLevel(S.find.sido, city);
+  const chosen = () => S.work || S.A.b || S.B.b;
+  regionAsked = name;
+  if (!map || !kakao.maps.services || !name || chosen()) return;
+  new kakao.maps.services.Geocoder().addressSearch(name, (found, status) => {
+    if (status !== kakao.maps.services.Status.OK || regionAsked !== name || chosen()) return;
+    map.setLevel(level); map.setCenter(new kakao.maps.LatLng(Number(found[0].y), Number(found[0].x))); mapMoved = false;
+  });
+}
+
+// 우클릭 메뉴: 누른 자리의 주소를 보여 주고 직장·A·B 로 고르게 함. 좌표와 주소는 저장하지 않음
+let clicked = null;
+function closeMenu() { clicked = null; $('menu').hidden = true; }
+function openMenu(lat, lng, x, y) {
+  const spot = clicked = { x, y }, { Geocoder, Status } = kakao.maps.services;
+  showMenu('주소를 찾는 중이에요.');
+  new Geocoder().coord2Address(lng, lat, (found, status) => {
+    if (clicked !== spot) return;                       // 그 사이 닫았거나 다른 곳을 눌렀으면 버림
+    if (status === Status.ERROR) { showMenu('주소를 가져오지 못했어요.'); return; }
+    if (status !== Status.OK || !found[0].address) { showMenu('주소가 없는 곳이에요.'); return; }
+    const p = placeFromAddress(found[0].address, lat, lng);
+    const home = k => () => setHome(k, { building_name: p.name, latitude: p.latitude, longitude: p.longitude, lot: p.lot });
+    showMenu(p.address, [['직장으로', () => setWork({ name: p.address, address: p.address, latitude: p.latitude, longitude: p.longitude })], ['A 집으로', home('A')], ['B 집으로', home('B')]]);
+  });
+}
+function showMenu(text, choices = []) {
+  const menu = $('menu'), box = $('kmap');
+  menu.replaceChildren(el('p', { class: 'mute' }, text), ...choices.map(([t, go]) => el('button', { class: 'item', type: 'button', on: { click: () => { closeMenu(); go(); syncFields(); redraw(); } } }, t)));
+  menu.hidden = false;
+  menu.style.left = Math.max(0, Math.min(clicked.x, box.offsetWidth - menu.offsetWidth)) + 'px';
+  menu.style.top = Math.max(0, Math.min(clicked.y, box.offsetHeight - menu.offsetHeight)) + 'px';
+}
 
 /* ── 11 처음 화면 ── */
 let list = null;                                        // 떠 있는 찾기 목록
@@ -705,6 +830,7 @@ document.querySelectorAll('.field').forEach(f => {
 });
 const how = on => { $('how').hidden = !on; $('howBtn').setAttribute('aria-expanded', String(on)); };
 document.addEventListener('mousedown', e => { if (list && !e.target.closest('.field')) closeList(); if (!e.target.closest('#how, #howBtn')) how(false); });
+document.addEventListener('mousedown', e => { if (!$('menu').contains(e.target)) closeMenu(); }, true);      // 카카오 지도가 누름을 가로채도 닫히게 먼저 받음
 $('howBtn').onclick = () => how($('how').hidden);
 $('condBtn').onclick = () => { const on = $('startCond').hidden; $('startCond').hidden = !on; $('condBtn').setAttribute('aria-expanded', String(on)); $('startCond').replaceChildren(...(on ? [condFields()] : [])); };
 $('sample').onclick = async () => {
@@ -714,11 +840,18 @@ $('sample').onclick = async () => {
 };
 $('logo').onclick = () => { S.panel = null; drawPanel(); $('startCond').hidden = false; $('condBtn').click(); S.view = 'start'; syncFields(); paint(); };
 $('veil').onclick = closePanel;
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeList(); how(false); closePanel(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeList(); how(false); closeMenu(); closePanel(); } });
 wide.addEventListener('change', () => { $('tbl').hidden = !!S.panel && wide.matches; });
 
 /* ── 12 시작 ── */
+(async () => {
+  try {
+    const { collected_at } = await getJson('/data-info');
+    if (collected_at) { const [, m, d] = collected_at.split('-').map(Number); $('dataInfo').textContent = `국토교통부 실거래가, ${m}월 ${d}일 수집`; }
+  } catch (err) { console.error('[RHC] /data-info 요청 실패', err); }
+})();
 (async () => { try { regions = await getJson('/regions'); } catch (err) { console.error('[RHC] /regions 요청 실패', err); } })();
+initMap();
 paint();
 </script>
 </body>
