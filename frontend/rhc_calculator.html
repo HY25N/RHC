@@ -1,1593 +1,908 @@
 <!DOCTYPE html>
 <!--
-  RHC · 실질 주거비 계산기 (단일 파일 버전)
-  ─────────────────────────────────────────────
-  파일 구성 (Ctrl+F 로 "[숫자]" 검색하면 바로 이동)
-    [1] HEAD   : 메타, 폰트, 카카오맵 SDK 로드, 좁은 창에 맞춰 줄이기
-    [2] CSS    : 2-1 색상 토큰 / 2-2 기본 / 2-3 레이아웃(데스크탑 한 화면) / 2-4 입력 / 2-5 판정·결과 카드·표 / 2-6 건물 검색 / 2-7 거래 목록 / 2-8 지도 / 2-9 직장 위치 / 2-10 통근 시간
-    [3] HTML   : 3-1 제목 / 왼쪽: 3-4 지도 · 3-5 판정 · 3-6 결과 카드 / 오른쪽: 3-2 내 조건 · 3-3 매물 A·B
-    [4] JS     : 4-1 설정값 / 4-2 유틸 / 4-3 입력 읽기 / 4-4 화면 갱신 / 4-5 입력 동기화 / 4-6 건물 검색 / 4-7 거래 목록 / 4-8 지도 / 4-9 직장 위치 / 4-10 통근 시간 / 4-11 이벤트·시작
-  계산 함수: 같은 폴더의 rhc_calc.js (화면과 따로 테스트 → frontend/tests/calc.test.js)
-  단위: 금액은 모두 "만원/월", 시급은 내부적으로 "만원/시간"으로 계산합니다.
-  실행: backend 에서 uvicorn api:app 을 켜고 http://127.0.0.1:8000/ 로 열기 (VS Code Live Server 로 열어도 되지만 서버는 켜 둬야 함)
+  RHC · 실질 주거비 계산기
+  - 왼쪽 = 넣는 곳, 오른쪽 위 = 결과, 오른쪽 아래 = 표(또는 연 내용) | 지도
+  - 줄을 누르면 그 내용이 표 자리에 열림. A·B 카드와 결과는 움직이지 않음
+  - 계산 함수: 같은 폴더의 rhc_calc.js. 단위: 금액은 만원/월
+  - 실행: backend 에서 uvicorn api:app 을 켜고 http://127.0.0.1:8000/ 로 열기
 -->
 <html lang="ko">
-
-<!-- ═══════════════ [1] HEAD ═══════════════ -->
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>RHC · 실질 주거비 계산기</title>
-  <!-- 메신저나 SNS 에 주소를 보냈을 때 같이 나오는 제목과 설명 -->
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://rhc-mznd.onrender.com/">
-  <meta property="og:title" content="RHC · 실질 주거비 계산기">
-  <meta property="og:description" content="월세뿐 아니라 보증금 이자와 출퇴근 시간까지 돈으로 바꿔, 두 집의 한 달 실제 주거비를 비교합니다.">
-  <!-- 탭 아이콘(집 모양): 파일을 따로 두지 않고 여기에 넣음. %23 은 # -->
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4e89'/%3E%3Cpath d='M16 6 26 15h-3v10H9V15H6z' fill='%23fff'/%3E%3Cpath d='M14 18h4v7h-4z' fill='%231d4e89'/%3E%3C/svg%3E">
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
-  <!-- 카카오맵 SDK: 공식 가이드의 로드 방식 그대로 사용 (SDK 내부 파일·타일 주소를 직접 쓰지 말 것). appkey 는 JavaScript 키, services 는 누른 곳의 주소를 알아낼 때 씀 -->
-  <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=206d050fccf6464679c2d2bfec7fec03&libraries=services"></script>
-  <!-- 창 폭이 1200~1439px 이면 1440px 짜리 화면을 그만큼 줄여서 보여 줌. --z 는 줄이는 비율이고 CSS 의 zoom 이 씀 (화면이 그려지기 전에 정하려고 여기에 둠) -->
-  <script>
-    const fitWidth = () => document.documentElement.style.setProperty('--z', innerWidth < 1200 ? 1 : Math.min(1, innerWidth / 1440));
-    addEventListener('resize', fitWidth);
-    fitWidth();
-  </script>
-
-  <!-- ═══════════════ [2] CSS ═══════════════ -->
-  <style>
-    /* ── 2-1 색상 토큰 (라이트 / 다크) ─────────────────── */
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>실질 주거비 계산기</title>
+<!-- 메신저나 SNS 에 주소를 보냈을 때 같이 나오는 제목과 설명 -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rhc-mznd.onrender.com/">
+<meta property="og:title" content="RHC · 실질 주거비 계산기">
+<meta property="og:description" content="월세뿐 아니라 보증금 이자와 출퇴근 시간까지 돈으로 바꿔, 두 집의 한 달 실제 주거비를 비교합니다.">
+<!-- 탭 아이콘(집 모양): 파일을 따로 두지 않고 여기에 넣음. %23 은 # -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4e89'/%3E%3Cpath d='M16 6 26 15h-3v10H9V15H6z' fill='%23fff'/%3E%3Cpath d='M14 18h4v7h-4z' fill='%231d4e89'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<!-- 카카오맵 SDK. appkey 는 JavaScript 키, services 는 누른 곳의 주소를 알아낼 때 씀 -->
+<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=206d050fccf6464679c2d2bfec7fec03&libraries=services"></script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f3f6f8; --panel: #fff; --ink: #14212b; --mute: #5d6b76; --line: #d8e0e6; --edge: #b9c5ce; --well: #e9eef2;
+    --a: #1d4e89; --at: #dfe8f2; --b: #b8432f; --bt: #f7e3df; --ok: #1f7a5a; --warn: #855000; --link: #1d4e89;
+    --land: #e8edf0; --road: #fff; --park: #d9e6db; --river: #bfd6e6;
+    /* 창이 낮으면 줄 높이와 글씨가 함께 줄어 한 화면에 들어옴 */
+    --row: clamp(34px, 5vh, 46px); --box: clamp(34px, 4.9vh, 44px); --gap: clamp(8px, 1.5vh, 14px); --bar: clamp(20px, 3.7vh, 36px);
+  }
+  @media (prefers-color-scheme: dark) {
     :root {
-      color-scheme: light dark;   /* 스크롤 막대와 숫자 칸의 화살표도 다크 모드를 따라가게 */
-      --bg: #f3f6f8;      /* 페이지 배경 */
-      --panel: #ffffff;   /* 카드 배경 */
-      --ink: #14212b;     /* 본문 글자 */
-      --mute: #5d6b76;    /* 보조 글자 */
-      --line: #d8e0e6;    /* 테두리 */
-      --ok: #1f7a5a;      /* 유리한 쪽 강조 */
-      --warn: #9a5b00;    /* 주의 문구 (빠진 값, 면적 차이, 먼 통근) */
-      /* --c1·--c2: 결과 막대(실제 지출비·암묵적 비용), --c1·--c4: 매물 A·B 표시 */
-      --c1: #1d4e89;
-      --c2: #5b8fb9;
-      --c4: #c8503c;
-      /* 지도 이름표·경로 선 A·B: 카카오 지도는 늘 밝아서 다크 모드에서도 진한 색 그대로 */
-      --mapA: #1d4e89;
-      --mapB: #c8503c;
+      --bg: #0f171d; --panel: #17222b; --ink: #e8eef2; --mute: #9aa8b3; --line: #2a3945; --edge: #435563; --well: #0f171d;
+      --a: #3f78b8; --at: #20364b; --b: #c9583f; --bt: #46291f; --ok: #4cc79b; --warn: #e0b25a; --link: #8fbdf0;
+      --land: #1b2831; --road: #2b3a45; --park: #1f3329; --river: #1d3a4d;
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0f171d; --panel: #17222b; --ink: #e8eef2; --mute: #9aa8b3; --line: #2a3945; --ok: #4cc79b; --warn: #e0b25a;
-        --c1: #6ea8e6; --c2: #4a7ba3; --c4: #e57a67;
-      }
-    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.5 "IBM Plex Sans KR", system-ui, "Malgun Gothic", sans-serif; font-variant-numeric: tabular-nums; word-break: keep-all; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; white-space: nowrap; }
+  h1, h2, p, ul { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+  .mute { color: var(--mute); }
+  .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-    /* ── 2-2 기본 ─────────────────────────────────────── */
-    * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-    html, body { height: 100%; }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--ink);
-      font: 400 15px/1.6 "IBM Plex Sans KR", system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-    }
-    main { zoom: var(--z); height: calc(100vh / var(--z)); padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }   /* 데스크탑 한 화면 (2-3). 줄인 만큼 높이를 늘려야 창을 꽉 채움 */
-    h1 { font-size: 22px; line-height: 1.3; margin: 0; font-weight: 700; white-space: nowrap; }
-    h2 { font-size: 16px; margin: 0; font-weight: 700; }
-    .sub  { color: var(--mute); font-size: 13px; margin: 0; }
-    .note { color: var(--mute); font-size: 12px; margin: 0 0 4px; }
-    .datainfo { color: var(--mute); font-size: 13px; margin: 0; white-space: nowrap; }   /* 제목 줄 오른쪽 '실거래 데이터 기준일' */
-    .formula {
-      background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c1);
-      border-radius: 6px; padding: 6px 12px; font-size: 13px; min-width: 0;
-      overflow-x: auto; white-space: nowrap; font-weight: 500;
-    }
+  /* 틀: 왼쪽 = 넣는 곳, 오른쪽 위 = 결과, 오른쪽 아래 = 표(또는 연 내용) | 지도 */
+  .page { height: 100vh; display: flex; flex-direction: column; }
+  header { position: relative; z-index: 30; flex: none; display: flex; align-items: center; justify-content: space-between; height: clamp(48px, 7vh, 64px); padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .logo { display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; font-size: 18px; font-weight: 700; }
+  .ghost { height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .how { position: absolute; top: calc(100% - 4px); right: 20px; width: 330px; padding: 18px 20px; display: grid; gap: 10px; }
+  .how strong, .how span { display: block; white-space: nowrap; }
+  .app { flex: 1; min-height: 0; display: grid; gap: var(--gap); padding: var(--gap) 20px; grid-template-columns: clamp(370px, 28vw, 440px) minmax(0, 1fr) minmax(0, 1.1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "left sum sum" "left detail map"; }
+  .left { grid-area: left; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); }
+  .sum { grid-area: sum; } .detail { grid-area: detail; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); } .map { grid-area: map; }
+  .app.wide { grid-template-areas: "left sum sum" "left detail detail"; } .app.wide .map { display: none; }
+  .card, .pop { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  .pop { box-shadow: 0 12px 32px rgba(20, 33, 43, .18); }
 
-    /* ── 2-3 레이아웃: 데스크탑 한 화면 ─────────────────
-       위 = 제목 줄, 아래 = 왼쪽(.side: 지도 · 판정 · 결과 카드) | 오른쪽(.inputs-col: 내 조건 · 매물 A·B, 이 칸만 스크롤) */
-    section, .cond { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
-    .top { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
-    .top .title { display: flex; align-items: center; gap: 18px; min-width: 0; }
-    .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(760px, 43vw, 820px); gap: 16px; }   /* 오른쪽은 화면 폭에 따라 760~820px */
-    .side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }   /* 창이 아주 낮으면 이 칸도 스크롤 */
-    .side > *, .inputs-col > * { flex-shrink: 0; }    /* 줄이 눌려 사라지지 않게 (지도만 늘었다 줄었다) */
-    .mapsec { zoom: calc(1 / var(--z)); position: relative; flex: 1 1 auto !important; display: flex; flex-direction: column; padding: 10px; }   /* 지도는 줄이지 않음: 줄이면 카카오 지도가 누른 자리를 잘못 앎. position: 우클릭 메뉴의 기준 */
-    .result { display: flex; flex-direction: column; gap: 10px; }        /* 위 = 판정 띠, 아래 = 결과 A | B */
-    .result section { padding: 14px 16px; }
-    .verdict { border-left: 4px solid var(--ok); padding: 10px 16px !important;
-               display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }   /* 1줄 = 판정, 2줄 = 손익분기 · 면적 경고 */
-    .inputs-col { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 6px; }
-    .cond { padding: 14px 18px; }
-    .condhead { display: flex; align-items: center; gap: 12px; cursor: pointer; }   /* 누르면 접히고 펼쳐지는 제목 줄. 펼치면 제목 옆에 월급/시급 고르기, 접으면 넣은 값 한 줄 */
-    .condhead::after { content: '▲'; margin-left: auto; color: var(--mute); font-size: 12px; }
-    .cond:not([open]) .condhead::after { content: '▼'; }
-    .condhead::-webkit-details-marker { display: none; }                          /* 사파리의 기본 세모는 지움 */
-    .cond:not([open]) #mode, .cond[open] #condText { display: none; }
-    .condhead h2 { white-space: nowrap; }
-    #condText { color: var(--mute); font-size: 13px; word-break: keep-all; }
-    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }          /* 내 조건 2칸 */
-    .inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }   /* 매물 A | B */
-    .inputs section { padding-top: 12px; }              /* 거래 고르기까지 한 화면에 들어오게 위쪽 여백을 줄임 */
-    .inputs h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-    .inputs h2::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c1); }   /* 지도 이름표 색 */
-    .inputs section + section h2::before { background: var(--c4); }
-    /* 매물 A·B 의 같은 칸을 늘 같은 높이에: 한쪽만 거래 목록이나 경로 칸이 생겨도 두 매물이 줄을 맞춰 같이 내려감
-       (두 칸이 줄 높이를 나눠 씀. --row 는 4-11 에서 넣음. 줄끼리는 여백이 겹치지 않아 반씩 나눔) */
-    @media (min-width: 721px) {
-      @supports (grid-template-rows: subgrid) {
-        .inputs { gap: 0 14px; align-items: stretch; }
-        .inputs section { grid-row: 1 / span 30; display: grid; grid-template: subgrid / minmax(0, 1fr); align-content: start; }
-        .inputs section > * { grid-row: var(--row); grid-column: 1; }
-        .inputs section > label, .inputs section > .trio, .inputs section > .status { margin: 4px 0; }
-        .inputs section > .est, .inputs section > .hint { margin: 0 0 4px; }
-        .inputs section > .deals { margin: -4px 0 4px; }
-        .inputs section > ul { left: 0; right: 0; }      /* 떠 있는 검색 목록 */
-      }
-    }
-    /* 1200px보다 좁은 창은 줄이면 글자를 읽기 힘들어서, 한 줄로 쌓고 페이지 전체가 스크롤 (입력 → 지도 → 결과) */
-    @media (max-width: 1199px) {
-      main { height: auto; }
-      .layout { grid-template-columns: 1fr; }
-      .side { overflow: visible; }
-      .inputs-col { order: -1; overflow: visible; padding-right: 0; }
-      .mapsec { min-height: 360px; }
-      .top { flex-wrap: wrap; }
-    }
-    @media (max-width: 720px) {
-      .cols, .inputs { grid-template-columns: 1fr; }
-      .top .title { flex-wrap: wrap; }
-      .datainfo { white-space: normal; }
-    }
+  /* 처음 화면: 같은 틀에서 결과 자리까지 지도가 넓게 씀 */
+  .app.start { padding: 0; gap: 0; grid-template-areas: "left map map" "left map map"; grid-template-columns: clamp(400px, 33vw, 480px) 1fr 1fr; }
+  .app.start .sum, .app.start .detail, .app.start .left { display: none; }
+  .app:not(.start) .form { display: none; }
+  .app.start .map { border: 0; border-radius: 0; }
+  .form { grid-area: left; padding: clamp(16px, 5vh, 56px) 40px 12px; background: var(--panel); display: flex; flex-direction: column; gap: clamp(14px, 3vh, 30px); }
+  .form h1 { font-size: 34px; line-height: 1.3; letter-spacing: -.02em; white-space: nowrap; }
+  .field { position: relative; display: grid; gap: 6px; }
+  .field > label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .field input { height: clamp(44px, 6.6vh, 50px); padding: 0 16px; border-radius: 8px; border: 1px solid var(--edge); background: var(--panel); font-size: 16px; width: 100%; }
+  .field .pop { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .field .pop.work:not(:has(li, .msg:not([hidden]))) { display: none; }      /* 직장: 보여 줄 것이 없으면 상자도 숨김 */
+  .line { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
+  .link { padding: 0; border: 0; background: none; color: var(--link); font-weight: 500; min-height: 36px; }
+  .sample { height: 50px; border: 1px solid var(--link); border-radius: 8px; background: none; color: var(--link); font-size: 16px; font-weight: 700; width: 100%; }
 
-    /* ── 2-4 입력창 ───────────────────────────────────── */
-    label {
-      display: flex; justify-content: space-between; align-items: center;
-      gap: 10px; margin: 8px 0; color: var(--mute); font-size: 14px;
-    }
-    input, select {
-      width: 120px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px;
-      background: var(--bg); color: var(--ink); font: inherit; text-align: center;
-    }
-    input[type="number"] { padding-left: 24px; }         /* 오른쪽의 위아래 화살표 자리만큼 왼쪽도 비워서 숫자가 한가운데에 오게 */
-    input:focus-visible, select:focus-visible, .pick:focus-visible { outline: 2px solid var(--c1); outline-offset: 1px; }
-    select#mode  { width: 140px; padding: 4px 8px; font-size: 13px; }
-    select#tv    { width: 190px; }                       /* 시간 가치 단계 이름이 길어서 넓게 */
-    input.readonly { background: transparent; border-style: dashed; }
-    .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }   /* 세 칸을 한 줄에. 너비가 같아서 위아래 줄이 맞음 */
-    .trio label { flex-direction: column; align-items: stretch; gap: 3px; margin: 0; font-size: 13px; text-align: center; white-space: nowrap; }   /* 이름은 칸 위에 */
-    .trio .wide { grid-column: span 2; }                /* 두 칸 너비 (매물 이름) */
-    .trio input, .trio select { width: 100%; height: 37px; }
-    .hint { color: var(--mute); font-size: 13px; margin: -4px 0 8px; text-align: right; }   /* 입력칸 아래 작은 안내 글씨 */
-    .hint:empty { display: none; }
-    .inputs .hint, .inputs .est, .inputs .status { text-align: center; word-break: keep-all; }   /* 매물 칸의 안내 글씨는 가운데 */
+  /* 입력 */
+  .badge { flex: none; width: 24px; height: 24px; border-radius: 6px; color: #fff; font-size: 14px; font-weight: 700; line-height: 24px; text-align: center; }
+  .A { background: var(--a); } .B { background: var(--b); }
+  .num { display: grid; gap: 3px; min-width: 0; color: var(--mute); font-size: 14px; line-height: 1.4; white-space: nowrap; }
+  .num input { width: 100%; height: var(--box); padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 16px; text-align: right; }
+  .num input.blank { background: none; border: 1px dashed var(--mute); }
+  input::placeholder { color: var(--mute); opacity: 1; }
+  .n2, .n3, .n4 { display: grid; gap: 8px 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); } .n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sel { position: relative; display: flex; min-width: 0; flex: 1; }
+  .sel select { appearance: none; width: 100%; height: var(--box); padding: 0 26px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); text-overflow: ellipsis; }
+  .sel svg { position: absolute; right: 8px; top: calc(50% - 8px); pointer-events: none; }
+  .sel select:disabled { color: var(--mute); }
+  .seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--well); }
+  .seg button { flex: 1; min-width: 0; height: calc(var(--box) - 6px); padding: 0 4px; border: 0; border-radius: 6px; background: none; color: var(--mute); }
+  .seg button[aria-pressed="true"] { background: var(--panel); color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(20, 33, 43, .2); }
+  .seg button:disabled { opacity: .45; cursor: default; }
 
-    /* ── 2-5 판정 · 결과 카드 · 표 ───────────────────── */
-    .result p  { word-break: keep-all; overflow-wrap: anywhere; }        /* 줄이 낱말 사이에서 바뀜. 한 줄보다 긴 이름만 중간에서 끊음 */
-    #verdict   { flex-basis: 100%; font-size: 16px; line-height: 1.45; font-weight: 700; margin: 0; }
-    #breakeven { color: var(--mute); font-size: 13px; line-height: 1.5; margin: 0; }
-    #breakeven:empty { display: none; }
-    #areaWarn, #missing { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 0; }
-    #areaWarn:empty, #missing:empty { display: none; }
+  /* 왼쪽 카드 */
+  .box { padding: 2px 18px; }
+  .home { padding: clamp(6px, 1.2vh, 12px) 18px 2px; display: grid; grid-template: minmax(var(--row), 1fr) auto minmax(0, 3fr) / minmax(0, 1fr); gap: clamp(4px, 1vh, 10px); min-height: 0; }
+  .home > div:last-child { display: grid; grid-auto-rows: minmax(var(--row), 1fr); } .home .row { height: auto; min-height: var(--row); }
+  .row { display: flex; align-items: center; gap: 10px; width: 100%; height: var(--row); padding: 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; }
+  .row.first { border-top: 0; }
+  .row .v { margin-left: auto; }
+  .row svg, .sel svg { flex: none; stroke: var(--mute); }
+  .row:hover .v, .row:hover .name { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--edge); }
+  .row[aria-expanded="true"] { color: var(--link); font-weight: 700; } .row[aria-expanded="true"] .mute { color: var(--link); } .row[aria-expanded="true"] svg { stroke: var(--link); }
+  .row .name { font-size: 18px; font-weight: 700; }
 
-    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }     /* 휴대폰: 카드를 위아래로 쌓음. 윗줄보다 뒤에 있어야 먹힘 */
-    .card .tbls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }   /* 실제 지출비 | 암묵적 비용 */
-    .card .empty { color: var(--mute); font-size: 14px; margin: 14px 0 0; }
-    .card .cname { color: var(--mute); font-size: 13px; }
-    .card b { display: block; font-size: 26px; line-height: 1.2; margin-top: 2px; }
-    .card b small { color: var(--mute); font-size: 13px; font-weight: 400; }
-    .card .bar { display: flex; height: 10px; border-radius: 4px; overflow: hidden; background: var(--bg); margin: 8px 0 2px; }
-    .card td { padding: 2px; line-height: 1.4; white-space: nowrap; }    /* 자리가 모자라면 꺾지 않고 옆 표의 남는 자리를 씀 */
-    .card tr.grp td { font-weight: 700; padding-top: 4px; }              /* 묶음 제목 줄: 실제 지출비 / 암묵적 비용 */
-    .card tr:not(.grp) td:first-child { color: var(--mute); padding-left: 12px; }
-    .card .per { color: var(--mute); font-size: 13px; margin: 4px 0 0; text-align: right; }   /* 면적·평당 비용 */
-    .card .per:empty { display: none; }
-    .win { border-color: var(--ok) !important; }                         /* 덜 드는 쪽 카드 */
-    .win b { color: var(--ok); }
-    .legend { color: var(--mute); font-size: 13px; margin: 0; }
+  /* 결과 */
+  .sum { min-width: 0; grid-template-columns: minmax(0, 1fr); padding: clamp(14px, 2.6vh, 28px) clamp(20px, 2vw, 32px) clamp(12px, 2vh, 22px); display: grid; gap: clamp(10px, 1.9vh, 22px); }
+  .say { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+  .say h1 { font-size: clamp(34px, 5.8vh, 50px); line-height: 1.2; letter-spacing: -.025em; white-space: nowrap; }
+  .say .sub { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 16px; } .say .sub span { white-space: nowrap; }
+  .warn { color: var(--warn); white-space: nowrap; }
+  .bars { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(6px, 1.3vh, 14px); }
+  .who { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .who strong { margin-left: auto; font-size: 20px; line-height: 1.3; white-space: nowrap; }
+  .bar { display: flex; height: var(--bar); border-radius: 6px; overflow: hidden; }
+  .bar i { min-width: 0; transition: width .25s; }
+  .bar .cash { background: var(--c); }
+  .bar .hid { border: 1.5px solid var(--c); border-left: 0; background: repeating-linear-gradient(135deg, var(--c) 0 1px, var(--ct) 1px 6px); }
+  .bar .save { flex: 1; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--ok); border-left: 0; border-radius: 0 6px 6px 0; color: var(--ok); font-size: 14px; font-style: normal; font-weight: 700; white-space: nowrap; }
+  .barA { --c: var(--a); --ct: var(--at); } .barB { --c: var(--b); --ct: var(--bt); }
+  .key { display: flex; gap: 18px; font-size: 14px; line-height: 1.4; white-space: nowrap; } .key span { display: flex; align-items: center; gap: 6px; } .key .end { margin-left: auto; }
+  .key i { width: 16px; height: 12px; border-radius: 3px; border: 1px solid var(--mute); background: var(--mute); } .key i.h { background: repeating-linear-gradient(135deg, var(--mute) 0 1px, var(--well) 1px 5px); }
+  @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
 
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: right; }
-    th:first-child, td:first-child { text-align: left; }
-    th { color: var(--mute); font-weight: 500; }
-    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  /* 표 */
+  .tbl { padding: clamp(10px, 1.8vh, 20px) 22px clamp(4px, 1vh, 12px); min-height: 0; }
+  .cost { width: 100%; height: 100%; border-collapse: collapse; }
+  .cost th, .cost td { padding: 0; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; white-space: nowrap; }
+  .cost th:first-child { text-align: left; color: var(--mute); padding-left: 14px; }
+  .cost thead th { height: 32px; border-bottom-color: var(--ink); font-weight: 700; } .cost thead th:first-child { padding-left: 0; font-weight: 400; }
+  .cost .g th, .cost .g td { font-weight: 700; } .cost .g th:first-child { color: var(--ink); padding-left: 0; }
+  .cost tbody tr:last-child > * { border-bottom: 0; } .cost tbody tr:last-child th { padding-left: 0; }
+  .cost tbody tr:nth-last-child(2) > * { border-bottom-color: var(--ink); }   /* 평당 비용은 위의 합에 들어가지 않으므로 선으로 나눔 */
 
-    /* ── 2-6 건물 검색 ────────────────────────────────── */
-    input.search { text-align: left; }
-    label.q { display: block; }                         /* 지역 세 칸, 그 아래에 집 종류와 검색어 */
-    .qrow { display: flex; gap: 6px; margin-top: 5px; }   /* 윗줄: 지역 세 칸(시·도, 시·군·구, 구), 아랫줄: 집 종류 + 검색어 입력칸 */
-    .qrow select, .qrow input { flex: 1 1 0; width: 100%; min-width: 0; }   /* 너비는 flex 가 정함. 100% 는 좁은 화면에서 칸이 줄어들게 */
-    .qrow select { padding: 7px 6px; font-size: 13px; }
-    .qrow select:disabled { color: var(--mute); }
-    .qrow select[id^="sd"] { flex: 0 0 88px; }          /* '전남광주'가 한 줄에 들어가는 너비 */
-    .qrow select[id^="ht"] { flex: 0 0 106px; }
-    .qrow input  { padding: 7px 8px; }
-    /* 지역·집 종류 선택 목록이 항상 아래로 열리게 (최신 크롬·엣지에서만 적용, 다른 브라우저는 원래 모양) */
-    select.gu, select.gu::picker(select) { appearance: base-select; }
-    @supports (appearance: base-select) {               /* 글자는 가운데, 화살표는 오른쪽 끝에 (화살표 자리는 비워 둠) */
-      select.gu { position: relative; justify-content: center; padding-right: 18px; }
-      select.gu::picker-icon { position: absolute; right: 6px; }
-    }
-    select.gu::picker(select) {
-      position-try-fallbacks: none;                     /* 아래 공간이 모자라도 위로 뒤집지 않음 */
-      max-height: min(240px, 100%);                     /* 최대 약 10줄, 화면 아래가 좁으면 남은 만큼만 (안에서 스크롤) */
-      overflow-y: auto;
-      border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink);
-    }
-    select.gu option:hover { background: var(--bg); }
-    .results { list-style: none; margin: 2px 0 0; padding: 0; max-height: 220px; overflow-y: auto;
-               border: 1px solid var(--line); border-radius: 6px;
-               position: absolute; left: 18px; right: 18px; z-index: 20;          /* 아래 칸을 밀어내지 않고 위에 떠서 펼쳐짐 */
-               background: var(--panel); box-shadow: 0 8px 20px rgba(20, 33, 43, .14); }
-    .inputs section, .cols > div { position: relative; }   /* 떠 있는 목록의 기준 (매물 칸 / 내 조건 오른쪽 칸) */
-    .cols .results { left: 0; right: 0; }
-    .results li { padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px; }
-    .results li:last-child { border-bottom: 0; }
-    .results li:hover, .results li:focus-visible { background: var(--bg); outline: none; }
-    .results small { color: var(--mute); margin-left: 6px; }
-    .results li.addr { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); }   /* '이 주소로 찾기': 목록을 내려도 맨 아래에 보임 */
-    .results li.addr:hover, .results li.addr:focus-visible { background: var(--bg); }
-    .status { color: var(--mute); font-size: 13px; margin: 0 0 8px; min-height: 1.6em; }   /* 글자가 생겨도 높이가 바뀌지 않게 (한 줄) */
-    #workMsg { margin: 0; text-align: right; }          /* 직장 주소 칸 아래 한 줄 */
+  /* 연 내용: 표 자리에 들어감 (거래는 지도 자리까지) */
+  .panel { min-height: 0; padding: clamp(8px, 1.5vh, 16px) 20px clamp(10px, 1.6vh, 18px); display: flex; flex-direction: column; gap: clamp(6px, 1.2vh, 12px); border-color: var(--link); }
+  .ph { flex: none; display: flex; align-items: center; gap: 10px; min-height: 32px; } .ph h2 { font-size: 17px; }
+  .ph .link { margin-left: auto; }
+  .mini { display: none; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: clamp(34px, 4.8vh, 44px); padding: 0 12px; border: 0; border-radius: 8px; background: none; text-align: left; }
+  .item:hover { background: var(--bg); } .item[aria-pressed="true"] { background: var(--bg); font-weight: 700; } .item .v { flex: none; margin-left: auto; white-space: nowrap; }
+  .dealgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 1.7fr); gap: 24px; }
+  .stack { display: grid; gap: clamp(6px, 1.2vh, 12px); align-content: start; }
+  .deals { width: 100%; border-collapse: collapse; }
+  .deals th { position: sticky; top: 0; z-index: 1; height: 30px; background: var(--panel); color: var(--mute); font-weight: 400; text-align: right; font-size: 14px; } .deals th:first-child, .deals td:first-child { text-align: left; padding-left: 12px; } .deals th:last-child, .deals td:last-child { padding-right: 12px; }
+  .deals td { height: clamp(32px, 4.6vh, 42px); padding: 0; text-align: right; white-space: nowrap; border-top: 1px solid var(--line); }
+  .deals tbody tr { cursor: pointer; } .deals tbody tr:hover, .deals tbody tr.on { background: var(--bg); } .deals tr.on { font-weight: 700; }
+  .deals td button { width: 100%; height: 100%; padding: 0; border: 0; background: none; font-weight: inherit; text-align: left; }
+  .find { height: var(--box); width: 100%; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); font-size: 16px; }
+  .filters { display: flex; gap: 6px; }
+  .msg { flex: none; padding: 2px 12px; }
+  .legs { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 4px 12px; font-size: 14px; } .legs span { white-space: nowrap; }
+  .notes { flex: none; padding: 0 12px; font-size: 14px; line-height: 1.6; } .notes:not(:has(p, button)) { display: none; }
+  .pay p { display: flex; justify-content: space-between; line-height: 2; }
+  .addr { border-top: 1px solid var(--line); border-radius: 0; color: var(--link); font-weight: 500; flex: none; }
 
-    /* ── 2-7 거래 목록 ────────────────────────────────── */
-    .deals { position: relative; margin: 0 0 8px; }
-    .pick { flex: 1; min-width: 0; position: relative; padding: 8px 24px; border: 1px solid var(--line); border-radius: 6px;
-            background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }   /* 고른 거래 한 줄 */
-    .pick::after { content: '▼'; font-size: 10px; line-height: 2.1; position: absolute; right: 10px; }
-    .dealbox { position: absolute; top: 100%; left: -8px; right: -8px; z-index: 20;    /* 고른 거래 줄 바로 아래에 떠서 펼쳐짐 (직장 목록처럼 아래 칸을 밀어내지 않음) */
-               max-height: 460px; overflow-y: auto; padding: 0 8px 4px; scroll-margin-bottom: 8px;
-               border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: 0 8px 20px rgba(20, 33, 43, .14); }
-    .dealbox thead th { position: sticky; top: 0; background: var(--panel); }
-    .dealbox tbody tr { cursor: pointer; }
-    .dealbox tbody tr:hover { background: var(--bg); }
-    .dealbox tbody tr.on { background: var(--bg); font-weight: 700; }
-    .kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 8px 0; }   /* 계약 유형 · 계약 구분을 한 줄에 */
-    .kindrow { display: flex; justify-content: space-between; align-items: center;   /* '계약 구분' 이름과 단추 (label 과 같은 모양) */
-               gap: 10px; color: var(--mute); font-size: 14px; white-space: nowrap; }
-    .kind { width: 120px; padding: 7px 9px; border: 1px solid var(--c1); border-radius: 6px; background: var(--bg);
-            color: var(--c1); font: inherit; font-weight: 700; cursor: pointer; }   /* 신규/갱신 바꾸기 버튼 */
-    .kind:disabled { opacity: .5; cursor: default; }
-    .deals select[id^="area"] { flex: 1 1 auto; width: auto; min-width: 0; font-size: 13px; padding: 8px 4px; }   /* '135㎡ · 40.8평 (신규 123 · 갱신 123)' 까지 잘리지 않게 남은 너비를 다 씀 */
+  /* 지도: 이름표는 점 위(직장은 아래)에 놓임 */
+  .map { position: relative; overflow: hidden; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--well); }
+  .kmap { width: 100%; height: 100%; }                 /* 카카오 지도가 position 을 relative 로 바꾸므로 크기를 직접 정함 */
+  .pin { position: relative; display: flex; align-items: center; max-width: 180px; padding: 0 2px 0 10px; border-radius: 6px; background: var(--p); color: #fff; font-size: 14px; font-weight: 700; line-height: 28px; transform: translateY(-12px); box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
+  .pin::after { content: ''; box-sizing: border-box; position: absolute; left: calc(50% - 6px); bottom: -18px; width: 12px; height: 12px; border: 3px solid var(--p); border-radius: 50%; background: #fff; }
+  .pin.A { --p: #1d4e89; } .pin.B { --p: #b8432f; } .pin.W { --p: #1f7a5a; transform: translateY(12px); }
+  .pin.W::after { top: -18px; bottom: auto; } .pin.B.stack { transform: translateY(-46px); } .pin.B.stack::after { display: none; }
+  .pin button { flex: none; width: 26px; height: 28px; padding: 0; border: 0; background: none; font-size: 13px; }
+  .hint { position: absolute; z-index: 3; left: 14px; bottom: 14px; padding: 5px 12px; border-radius: 8px; background: var(--panel); font-size: 14px; white-space: nowrap; }
+  @media (pointer: coarse) { .hint { display: none; } }
+  .nomap { position: absolute; inset: 0; display: grid; place-content: center; }
+  .menu { position: absolute; z-index: 5; padding: 6px; min-width: 130px; } .menu p { padding: 4px 12px; white-space: nowrap; }
 
-    /* ── 2-8 지도 ─────────────────────────────────────── */
-    .mapbox { flex: 1; min-height: calc(140px * var(--z)); border: 1px solid var(--line); border-radius: 6px; }   /* 남은 높이를 다 씀. 창이 낮으면 140px 까지 줄어 판정을 덮지 않음 */
-    .pin { position: relative; transform: translateY(-6px);      /* 꼬리 끝이 건물 위치를 가리키도록 위로 올림 */
-           padding: 3px 9px; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700;
-           white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
-    .pin::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px;
-                  border: 6px solid transparent; border-bottom: 0; }   /* 아래로 뾰족한 꼬리 */
-    .pin.A { background: var(--mapA); }  .pin.A::after { border-top-color: var(--mapA); }
-    .pin.B { background: var(--mapB); }  .pin.B::after { border-top-color: var(--mapB); }
-    .pin.B.stack { transform: translateY(-36px); }    /* A와 같은 위치면 B 이름표를 A 위로 쌓음 */
-    .pin button { margin: 0 -5px 0 4px; padding: 0 5px; border: 0; border-radius: 8px; background: none; color: inherit;
-                  font: inherit; opacity: .8; cursor: pointer; }            /* 이름표의 ✕: 고른 것 지우기 */
-    .pin button:hover, .pin button:focus-visible { opacity: 1; background: rgba(255, 255, 255, .25); outline: none; }
-    .mapmenu { position: absolute; z-index: 10; min-width: 150px; padding: 4px; border: 1px solid var(--line); border-radius: 8px;
-               background: var(--panel); box-shadow: 0 8px 20px rgba(20, 33, 43, .25); font-size: 14px; }   /* 지도 우클릭 메뉴 */
-    .mapmenu p { margin: 0; padding: 5px 10px; color: var(--mute); font-size: 13px; white-space: nowrap; }
-    .mapmenu button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none;
-                      color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-    .mapmenu button:hover, .mapmenu button:focus-visible { background: var(--bg); outline: none; }
-
-    /* ── 2-9 직장 위치 ────────────────────────────────── */
-    label.addr { white-space: nowrap; }                 /* 좁은 화면에서도 '직장 주소' 글자가 세로로 깨지지 않게 */
-    .addrrow { display: flex; gap: 6px; min-width: 0; }
-    input.addr { width: 160px; min-width: 0; }          /* 좁은 화면에서는 입력칸이 줄어듦 */
-    .btn { padding: 7px 14px; border: 0; border-radius: 6px; background: var(--c1); color: #fff; font: inherit; cursor: pointer; }
-    .btn:disabled { opacity: .6; cursor: default; }
-    .pin.W { background: #1f7a5a; }  .pin.W::after { border-top-color: #1f7a5a; }   /* 직장 이름표: 초록 (다크 모드에서도 흰 글자가 보이게 고정색) */
-
-    /* ── 2-10 통근 시간 ───────────────────────────────── */
-    .est { color: var(--mute); font-size: 13px; margin: -4px 0 8px; }   /* 통근 칸 아래 근거 문구: 교통비 · 시간 */
-    .est:not(:has(span:not(:empty))) { display: none; }
-    .est span:not(:empty) + span:not(:empty)::before { content: ' · '; }
-    .far { color: var(--warn); text-wrap: balance; }    /* 먼 통근에서 할 일: KTX 를 타면 고치기, 경로가 없으면 넣기. 두 줄이면 고르게 나눔 */
-    label.rt select { flex: 1; width: auto; min-width: 0; padding: 6px 8px; font-size: 13px; line-height: 1.45; text-align-last: center; word-break: keep-all; }   /* 경로 이름이 길어서 남은 너비를 다 씀 */
-    /* 경로 칸: 접혔을 때는 탈것마다 걸리는 시간(길면 여러 줄), 펼치면 줄마다 전체 시간과 요금을 먼저 (최신 크롬·엣지에서만 적용, 다른 브라우저는 한 줄로 이어서) */
-    label.rt select, label.rt select::picker(select) { appearance: base-select; }
-    label.rt select::picker(select) { max-width: anchor-size(width); border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
-    label.rt selectedcontent { flex: 1; }               /* 접힌 칸의 글자가 남은 너비를 다 쓰게 (가운데 정렬) */
-    label.rt option { display: block; padding: 6px 10px; line-height: 1.5; white-space: normal; }
-    label.rt option:hover, label.rt option:checked { background: var(--bg); }
-    label.rt option::checkmark { display: none; }
-    label.rt option b { display: block; }
-    label.rt span { white-space: nowrap; }              /* 탈것 이름과 시간이 두 줄로 갈라지지 않게 */
-    label.rt option i, label.rt selectedcontent b { display: none; }
-  </style>
+  /* 좁은 창·휴대폰: 결과 → 표 → 지도 → 넣는 곳 순서로 쌓고, 연 내용은 아래에서 올라옴 */
+  .veil { display: none; }
+  @media (max-width: 1099px) {
+    :root { --row: 46px; --box: 44px; --gap: 12px; --bar: 34px; }
+    .page { height: auto; min-height: 100vh; } header { height: 60px; padding: 0 16px; } .ghost { height: 44px; }
+    .app, .app.wide { display: flex; flex-direction: column; width: 100%; max-width: 640px; margin: 0 auto; padding: 12px; }
+    .app .sum { order: 1; } .app .detail { order: 2; } .app .map, .app.wide .map { order: 3; display: block; height: 230px; } .app .left { order: 4; display: flex; flex-direction: column; }
+    .app.start { max-width: none; padding: 0; } .app.start .form { padding: 32px 20px; } .form h1 { font-size: 30px; } .app.start .map { height: 320px; flex: 1; }
+    .sum { padding: 22px 20px 18px; gap: 18px; } .say { display: grid; gap: 6px; } .say h1 { font-size: clamp(27px, 8.2vw, 38px); } h1, .say .sub span, .warn { white-space: normal !important; } .say .sub { font-size: clamp(14px, 4vw, 16px); }
+    .key { flex-wrap: wrap; gap: 4px 16px; } .key .end { margin-left: 0; }
+    .home { padding: 8px 18px 2px; gap: 10px; } .home .num:first-child { margin: 0; } .tbl { padding: 14px 20px 6px; } .cost th, .cost td { height: 36px; }
+    .how { right: 12px; width: min(330px, calc(100vw - 24px)); }
+    .veil { display: block; position: fixed; inset: 0; z-index: 40; border: 0; background: rgba(10, 18, 24, .45); }
+    .panel { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-width: 640px; margin: 0 auto; max-height: 82vh; max-height: 82dvh; border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding: 0 20px 20px; }
+    .mini { display: block; margin: 0 -20px; padding: 12px 20px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 17px; }
+    .ph .link { min-height: 44px; } .item { min-height: 46px; } .deals td { height: 44px; }
+    .dealgrid { display: flex; flex-direction: column; gap: 10px; } .stack { gap: 8px; }
+  }
+</style>
 </head>
-
-<!-- ═══════════════ [3] HTML ═══════════════ -->
 <body>
-<main>
-
-  <!-- 3-1 제목 · 공식 · 데이터 기준일 (한 줄) -->
-  <header class="top">
-    <div class="title">
-      <h1>RHC · 실질 주거비 계산기</h1>
-      <div class="formula">RHC = 고정 주거비(월세 + 관리비 + 공과금) + 보증금 비용(대출 이자 + 예치 이자 손실) + 통근 비용(교통비 + 시간 가치)</div>
+<div class="page">
+  <header>
+    <button class="logo" id="logo" type="button"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1d4e89"/><path d="M16 6 26 15h-3v10H9V15H6z" fill="#fff"/><path d="M14 18h4v7h-4z" fill="#1d4e89"/></svg>실질 주거비 계산기</button>
+    <button class="ghost" id="howBtn" type="button" aria-expanded="false">계산 방법</button>
+    <div class="how pop" id="how" hidden>
+      <p><strong>실제 지출</strong><span class="mute">월세, 관리비, 공과금, 대출 이자, 교통비</span></p>
+      <p><strong>숨은 비용</strong><span class="mute">보증금 이자, 통근 시간</span></p>
+      <p><strong>계산식</strong><span class="mute">대출 이자 = 대출 × 금리 ÷ 12</span><span class="mute">보증금 이자 = (보증금 − 대출) × 예금리 ÷ 12</span><span class="mute">통근 시간 = 시급 × 시간 가치 × 왕복 시간</span></p>
+      <p><strong>예금리 기본값</strong><span class="mute" id="rateNote"></span></p>
+      <p><strong>빠진 것</strong><span class="mute">기다리는 시간, 주차, 기름값, 정기권 할인</span></p>
+      <p><strong>자료</strong><span class="mute" id="dataInfo">국토교통부 실거래가</span><span class="mute">카카오맵, 카카오모빌리티(자가용 경로)</span></p>
     </div>
-    <p class="datainfo" id="dataInfo" hidden></p>
   </header>
-
-  <div class="layout">
-
-    <!-- 왼쪽: 지도 · 판정 · 결과 카드 (입력하면 바로 바뀌는 것) -->
-    <aside class="side">
-      <p class="sub">보증금에 묶인 돈의 이자와 통근 시간까지 돈으로 바꿔, 두 집의 진짜 한 달 비용을 비교합니다.</p>
-
-      <!-- 3-4 지도 (매물 A·B · 직장 위치, 남은 높이를 다 씀) -->
-      <section class="mapsec">
-        <div class="mapbox" id="map"></div>
-        <div class="mapmenu" id="mapMenu" hidden>
-          <p id="mapMenuMsg"></p>
-          <div id="mapMenuBtns">
-            <button type="button" data-pick="W">직장으로</button>
-            <button type="button" data-pick="A">매물 A로</button>
-            <button type="button" data-pick="B">매물 B로</button>
-          </div>
-        </div>
-        <p class="status" id="mapMsg" style="margin:6px 2px 0">지도를 우클릭하면 그 자리를 직장이나 매물로 고를 수 있어요.</p>
+  <main class="app start" id="app">
+    <section class="form" aria-label="조건 넣기">
+      <div><h1>어느 집이 더 쌀까요?</h1><p class="mute" style="font-size:16px">이자와 통근 시간까지 비교해요.</p></div>
+      <div style="display:grid;gap:clamp(12px,2vh,18px)">
+        <div class="field" data-f="W"><label for="fW">직장</label><input id="fW" type="search" maxlength="100" autocomplete="off" placeholder="역, 회사, 주소"></div>
+        <div class="field" data-f="A"><label for="fA"><span class="badge A">A</span>집</label><input id="fA" type="search" maxlength="100" autocomplete="off" placeholder="건물명, 주소"></div>
+        <div class="field" data-f="B"><label for="fB"><span class="badge B">B</span>집</label><input id="fB" type="search" maxlength="100" autocomplete="off" placeholder="건물명, 주소"></div>
+      </div>
+      <div style="display:grid;gap:8px">
+        <div class="line"><span class="mute cut" id="condText"></span><button class="link" id="condBtn" type="button" aria-expanded="false">바꾸기</button></div>
+        <div id="startCond" hidden></div>
+        <button class="sample" id="sample" type="button">예시 보기</button>
+      </div>
+    </section>
+    <div class="left">
+      <section class="card box" aria-label="내 조건">
+        <button class="row first" type="button" data-p="work"><span class="mute">직장</span><span class="v cut" id="vWork"></span></button>
+        <button class="row" type="button" data-p="cond"><span class="mute">조건</span><span class="v cut" id="vCond"></span></button>
       </section>
-
-      <div class="result">
-        <!-- 3-5 판정 (어느 쪽이 덜 드는지 + 손익분기) -->
-        <section class="verdict">
-          <p id="verdict"></p>
-          <p id="breakeven"></p>
-          <p id="missing"></p>
-          <p id="areaWarn"></p>
-        </section>
-        <!-- 3-6 결과 카드 (매물마다 '실제 지출비'와 '암묵적 비용', 내용은 JS 가 채움) -->
-        <div class="cards">
-          <section class="card" id="cardA"></section>
-          <section class="card" id="cardB"></section>
-        </div>
-      </div>
-      <p class="legend"><span class="dot" style="background:var(--c1)"></span>실제 지출비 &nbsp; <span class="dot" style="background:var(--c2)"></span>암묵적 비용 &nbsp; (단위: 만원/월)</p>
-    </aside>
-
-    <!-- 오른쪽: 입력 (이 칸만 스크롤) -->
-    <div class="inputs-col">
-
-      <!-- 3-2 내 조건 -->
-      <details class="cond" id="cond" open>
-        <summary class="condhead">
-          <h2>내 조건</h2>
-          <select id="mode" aria-label="소득 입력 방식">
-            <option value="income">월급으로 계산</option>
-            <option value="wage">시급으로 계산</option>
-          </select>
-          <span id="condText"></span>
-        </summary>
-        <div class="cols">
-          <div>
-            <div class="trio">
-              <label id="rowInc">세후 월급 (만원)<input id="inc" type="number" value="330" min="0"></label>
-              <label id="rowWage" hidden>세후 시급 (원)<input id="wage" type="number" value="12000" min="0" step="100"></label>
-              <label>하루 근무 (시간)<input id="hrs" type="number" value="8" min="1" step="0.5"></label>
-              <label>월 근무일 (일)<input id="days" type="number" value="22" min="1"></label>
-            </div>
-            <label id="rowCalc" hidden>월 소득 (만원, 자동 계산)<input id="incCalc" class="readonly" readonly tabindex="-1"></label>
-            <label>통근 시간 가치<select id="tv"></select></label>
-            <p class="hint" id="hv"></p>
-          </div>
-          <div>
-            <label>예금리 (연 %)<input id="sv" type="number" step="0.05" min="0"></label>
-            <p class="hint" id="svNote"></p>
-            <label class="addr">직장 주소
-              <span class="addrrow">
-                <input class="search addr" id="work" type="search" maxlength="100" placeholder="주소·역·회사 이름" autocomplete="off">
-                <button class="btn" id="workBtn" type="button">찾기</button>
-              </span>
-            </label>
-            <p class="status" id="workMsg">주소나 역·회사 이름을 넣고 찾기</p>
-            <ul class="results" id="workRes" hidden></ul>
-          </div>
-        </div>
-      </details>
-
-      <div class="inputs">
-        <!-- 3-3 매물 A / B
-             입력칸 id 규칙: 접두어 + A 또는 B
-             n 이름 · d 보증금 · l 대출비율 · a 대출금액 · y 대출금리
-             r 월세 · m 관리비 · u 공과금 · t 편도통근(분) · f 월교통비 -->
-        <section>
-          <h2>매물 A</h2>
-          <label class="q" for="qA">
-            <span class="qrow">
-              <select class="search gu" id="sdA" aria-label="시·도 선택"><option value="">전체</option></select>
-              <select class="search gu" id="ctA" aria-label="시·군·구 선택" disabled><option value="">시·군·구</option></select>
-              <select class="search gu" id="guA" aria-label="구 선택" disabled><option value="">구</option></select>
-            </span>
-            <span class="qrow">
-              <select class="search gu" id="htA" aria-label="집 종류 선택">
-                <option value="">집 종류 전체</option>
-                <option value="아파트">아파트</option>
-                <option value="오피스텔">오피스텔</option>
-                <option value="연립다세대">연립다세대</option>
-              </select>
-              <input class="search" id="qA" type="search" aria-label="건물 검색" maxlength="100" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
-            </span>
-          </label>
-          <p class="status" id="sA"></p>
-          <ul class="results" id="resA" hidden></ul>
-          <div class="deals" id="dealsA" hidden>
-            <div class="kinds">
-              <div class="kindrow">계약 유형<button class="kind" id="typeA" type="button">월세 ⇄</button></div>
-              <div class="kindrow" id="kindRowA" hidden>계약 구분<button class="kind" id="kindA" type="button">신규 ⇄</button></div>
-            </div>
-            <label>면적 (전용)<select id="areaA"></select></label>
-            <label>거래<button class="pick" id="pickA" type="button"></button></label>
-            <div class="dealbox" id="dealBoxA" hidden>
-              <label>정렬<select id="sortA">
-                <option value="recent">최근 계약순</option>
-                <option value="depDesc">보증금 높은순</option>
-                <option value="depAsc">보증금 낮은순</option>
-                <option value="rentDesc">월세 높은순</option>
-                <option value="rentAsc">월세 낮은순</option>
-              </select></label>
-              <table>
-                <thead><tr><th>계약일</th><th>유형</th><th>보증금</th><th>월세</th><th>층</th></tr></thead>
-                <tbody id="dealRowsA"></tbody>
-              </table>
-            </div>
-          </div>
-          <div class="trio">
-            <label class="wide">이름<input id="nA" placeholder="예: 역세권 오피스텔"></label>
-            <label>보증금 (만원)<input id="dA" type="number" placeholder="예: 5000"></label>
-          </div>
-          <div class="trio">
-            <label>대출 비율 (%)<input id="lA" type="number" value="50" min="0" max="100"></label>
-            <label>대출 금액 (만원)<input id="aA" type="number" min="0" placeholder="자동 계산"></label>
-            <label>대출 금리 (%)<input id="yA" type="number" value="3.5" step="0.1" min="0"></label>
-          </div>
-          <p class="hint" id="dcA"></p>
-          <div class="trio">
-            <label>월세 (만원)<input id="rA" type="number" placeholder="예: 80"></label>
-            <label>관리비 (만원)<input id="mA" type="number" placeholder="예: 10"></label>
-            <label>공과금 (만원)<input id="uA" type="number" step="0.5" placeholder="예: 12"></label>
-          </div>
-          <div class="trio">
-            <label>통근 수단<select id="cmA">
-              <option value="transit">대중교통</option>
-              <option value="car">자가용</option>
-              <option value="walk">도보</option>
-            </select></label>
-            <label>편도 통근 (분)<input id="tA" type="number" placeholder="예: 30"></label>
-            <label>월 교통비 (만원)<input id="fA" type="number" step="0.1" placeholder="예: 6.5"></label>
-          </div>
-          <label class="rt" id="rtRowA" hidden>경로<select id="rtA"><button><selectedcontent></selectedcontent></button></select></label>
-          <p class="est"><span id="feA"></span><span id="estA"></span></p>
-          <p class="hint far" id="farA"></p>
-        </section>
-        <section>
-          <h2>매물 B</h2>
-          <label class="q" for="qB">
-            <span class="qrow">
-              <select class="search gu" id="sdB" aria-label="시·도 선택"><option value="">전체</option></select>
-              <select class="search gu" id="ctB" aria-label="시·군·구 선택" disabled><option value="">시·군·구</option></select>
-              <select class="search gu" id="guB" aria-label="구 선택" disabled><option value="">구</option></select>
-            </span>
-            <span class="qrow">
-              <select class="search gu" id="htB" aria-label="집 종류 선택">
-                <option value="">집 종류 전체</option>
-                <option value="아파트">아파트</option>
-                <option value="오피스텔">오피스텔</option>
-                <option value="연립다세대">연립다세대</option>
-              </select>
-              <input class="search" id="qB" type="search" aria-label="건물 검색" maxlength="100" placeholder="건물명, 동·번지, 도로명 주소" autocomplete="off">
-            </span>
-          </label>
-          <p class="status" id="sB"></p>
-          <ul class="results" id="resB" hidden></ul>
-          <div class="deals" id="dealsB" hidden>
-            <div class="kinds">
-              <div class="kindrow">계약 유형<button class="kind" id="typeB" type="button">월세 ⇄</button></div>
-              <div class="kindrow" id="kindRowB" hidden>계약 구분<button class="kind" id="kindB" type="button">신규 ⇄</button></div>
-            </div>
-            <label>면적 (전용)<select id="areaB"></select></label>
-            <label>거래<button class="pick" id="pickB" type="button"></button></label>
-            <div class="dealbox" id="dealBoxB" hidden>
-              <label>정렬<select id="sortB">
-                <option value="recent">최근 계약순</option>
-                <option value="depDesc">보증금 높은순</option>
-                <option value="depAsc">보증금 낮은순</option>
-                <option value="rentDesc">월세 높은순</option>
-                <option value="rentAsc">월세 낮은순</option>
-              </select></label>
-              <table>
-                <thead><tr><th>계약일</th><th>유형</th><th>보증금</th><th>월세</th><th>층</th></tr></thead>
-                <tbody id="dealRowsB"></tbody>
-              </table>
-            </div>
-          </div>
-          <div class="trio">
-            <label class="wide">이름<input id="nB" placeholder="예: 역세권 오피스텔"></label>
-            <label>보증금 (만원)<input id="dB" type="number" placeholder="예: 5000"></label>
-          </div>
-          <div class="trio">
-            <label>대출 비율 (%)<input id="lB" type="number" value="50" min="0" max="100"></label>
-            <label>대출 금액 (만원)<input id="aB" type="number" min="0" placeholder="자동 계산"></label>
-            <label>대출 금리 (%)<input id="yB" type="number" value="3.5" step="0.1" min="0"></label>
-          </div>
-          <p class="hint" id="dcB"></p>
-          <div class="trio">
-            <label>월세 (만원)<input id="rB" type="number" placeholder="예: 80"></label>
-            <label>관리비 (만원)<input id="mB" type="number" placeholder="예: 10"></label>
-            <label>공과금 (만원)<input id="uB" type="number" step="0.5" placeholder="예: 12"></label>
-          </div>
-          <div class="trio">
-            <label>통근 수단<select id="cmB">
-              <option value="transit">대중교통</option>
-              <option value="car">자가용</option>
-              <option value="walk">도보</option>
-            </select></label>
-            <label>편도 통근 (분)<input id="tB" type="number" placeholder="예: 30"></label>
-            <label>월 교통비 (만원)<input id="fB" type="number" step="0.1" placeholder="예: 6.5"></label>
-          </div>
-          <label class="rt" id="rtRowB" hidden>경로<select id="rtB"><button><selectedcontent></selectedcontent></button></select></label>
-          <p class="est"><span id="feB"></span><span id="estB"></span></p>
-          <p class="hint far" id="farB"></p>
-        </section>
-      </div>
-
-      <p class="note">시간 비용 = 시급 × 시간 가치 × 왕복 통근 × 근무일 · 대출 이자 = 대출 × 금리 ÷ 12 · 예치 이자 손실 = (보증금 − 대출) × 예금리 ÷ 12<br>
-        거래: 국토교통부 실거래가 (갱신 계약은 시세보다 낮을 수 있음) · 통근은 대기시간·주차·정기권 할인, KTX 등 기차와 고속버스 제외(시외버스는 일부만 나오고, 버스가 드문 곳은 실제로 더 걸릴 수 있음) · 주소·장소 검색, 대중교통·도보 경로: 카카오맵 오픈 API · 자가용 경로: 카카오모빌리티</p>
+      <section class="card home" id="homeA" aria-label="A 집"></section>
+      <section class="card home" id="homeB" aria-label="B 집"></section>
     </div>
-  </div>
-</main>
+    <section class="card sum" aria-label="결과">
+      <div class="say"><div style="min-width:0"><h1 id="say" aria-live="polite"></h1><p class="mute sub" id="sub"></p></div><p class="warn" id="note"></p></div>
+      <div class="bars" id="bars"></div>
+      <div class="key mute"><span><i></i>실제 지출</span><span><i class="h"></i>숨은 비용</span><span class="end" id="size"></span></div>
+    </section>
+    <div class="detail">
+      <section class="card tbl" id="tbl" aria-label="항목별 비용"><table class="cost"><thead><tr><th scope="col">만원/월</th><th scope="col" style="color:var(--link);width:27%">A</th><th scope="col" style="color:var(--b);width:27%">B</th></tr></thead><tbody id="cost"></tbody></table></section>
+      <section class="card panel" id="panel" hidden></section>
+    </div>
+    <div class="map" id="map" aria-label="지도">
+      <div class="kmap" id="kmap"></div>
+      <p class="hint" id="mapHint">우클릭해도 고를 수 있어요</p>
+      <p class="mute nomap" id="mapMsg" hidden>지도를 불러오지 못했어요.</p>
+      <div class="menu pop" id="menu" hidden></div>
+    </div>
+  </main>
+</div>
+<button class="veil" id="veil" type="button" aria-label="닫기" hidden></button>
 
-<!-- ═══════════════ [4] JS ═══════════════ -->
-<script src="rhc_calc.js"></script>   <!-- 계산 함수 (hourlyWage, calcListing, estimateCommute …) -->
+<script src="rhc_calc.js"></script>
 <script>
-/* ── 4-1 설정값 ─────────────────────────────────────── */
-const API_BASE = location.port === '5500' ? 'http://127.0.0.1:8000' : '';           // 백엔드 주소: Live Server(5500)면 로컬 서버, 서버가 보낸 화면이면 같은 주소
-const picked = { A: null, B: null };                                                // 지금 고른 집 (건물 검색, 주소, 지도에서)
-const SERVER_DOWN = '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';           // 서버가 꺼졌거나 인터넷이 끊겼을 때의 안내 (PC 에서 서버 켜는 법은 맨 위 주석)
+/* ── 1 설정값 ── */
+const API_BASE = location.port === '5500' ? 'http://127.0.0.1:8000' : '';           // Live Server(5500)로 열면 로컬 서버, 서버가 보낸 화면이면 같은 주소
+const DOWN = '서버에 연결하지 못했어요.';
+const MAX_ROWS = 20;                                    // 거래 목록에 한 번에 보여줄 거래 수
+const MAX_BUILDINGS = 50, MAX_PLACES = 10;              // 서버가 한 번에 주는 건물 / 주소·직장의 최대 개수
+const EXAMPLE = {                                       // '예시 보기'로 고르는 두 집과 직장
+  A: { region_code: '11110', house_type: '오피스텔', dong: '교북동', jibun: '126', building_name: '경희궁자이', region: '서울 종로구' },
+  B: { region_code: '41360', house_type: '아파트', dong: '다산동', jibun: '4433', building_name: '롯데낙천대', region: '경기 남양주시' },
+  work: '세종대로 110',
+};
 
-/* ── 4-2 유틸 ───────────────────────────────────────── */
-const $   = id => document.getElementById(id);
-const num = id => numberOf($(id).value);
-const located = b => b && b.latitude != null;           // 위치를 아는 집인지 (아직 못 받았거나 못 찾았으면 좌표가 없음)
+/* ── 2 도구 ── */
+const $ = id => document.getElementById(id);
+const num = v => numberOf(String(v).replace(/,/g, ''));
+const el = (tag, props = {}, ...kids) => {              // el('button', { class, on: { click } }, 자식…). 글자는 textContent 처럼 들어가 특수문자가 있어도 안전
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'on') Object.entries(v).forEach(([t, f]) => e.addEventListener(t, f));
+    else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...kids.flat().filter(x => x != null && x !== '')); return e;
+};
+const icon = d => { const s = document.createElement('span'); s.innerHTML = `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`; return s.firstChild; };
+const RIGHT = 'M6 4l4 4-4 4', DOWN_ARROW = 'M4 6l4 4 4-4';
+const one = n => n.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const located = b => !!b && b.latitude != null;         // 위치를 아는 집인지
+const wide = matchMedia('(min-width: 1100px)');         // 넓은 창: 연 내용이 표 자리에. 좁으면 아래에서 올라옴
 
-// 서버에서 값을 받음. 오류 답이면 예외를 냄
 async function getJson(path) {
   const res = await fetch(API_BASE + path);
-  if (!res.ok) throw new Error('HTTP ' + res.status);
+  if (!res.ok) throw Object.assign(new Error('HTTP ' + res.status), { status: res.status });
   return res.json();
 }
+// 좌표와 직장 이름은 주소창과 서버 기록에 남지 않게 본문(POST)으로 보냄
+const post = (path, body) => fetch(API_BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-// 서버에 본문(POST)으로 물어봄: 좌표와 직장 이름이 주소창과 서버 기록에 남지 않게
-function post(path, body) {
-  return fetch(API_BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+/* ── 3 상태 ── */
+let regions = [];                                       // 서버 /regions 의 지역 목록
+const blankHome = () => ({
+  b: null, deals: [], dealState: '', lots: [],          // 고른 집, 그 거래, 거래를 받은 상태('loading'·'ok'·'none'·'fail'), 그 번지의 실거래 건물
+  type: null, kind: null, area: null, sort: 'recent', deal: null,
+  deposit: '', rent: '', mgmt: '', util: '',
+  pct: 0, amt: '', by: 'pct', rate: 3.5,               // 대출 비율·금액·금리. by = 마지막에 고친 쪽('pct'·'amt')
+  mode: 'transit', route: 0, min: '', fare: '', minEdited: false, fareEdited: false,
+  place: '', paths: null,                               // 위치를 받은 상태, 받은 경로 { b, w, jobs: { 수단: { status, routes, departure } } }
+});
+const S = { view: 'start', work: null, A: blankHome(), B: blankHome(), panel: null, find: { sido: '', place: '', type: '' },
+  cond: { mode: 'income', income: 330, wage: 12000, hours: 8, days: 22, savingRate: DEFAULT_SAVING_RATE, timeValue: DEFAULT_TIME_VALUE } };
+const other = k => (k === 'A' ? 'B' : 'A');
+const typed = h => h.deals.filter(d => d.deal_type === h.type);
+const areaCode = () => { const [city, gu] = S.find.place.split('|'); return regionCode(regions, S.find.sido, city, gu); };
+
+/* ── 4 집 고르기 ── */
+let picks = 0;                                          // 집을 고른 순서
+// 집 k 를 b 로 바꿈. 앞 집의 거래로 채운 값은 비우고, 직접 넣은 값은 남김
+function setHome(k, b) {
+  S[k].order = ++picks;
+  S.find = { sido: '', place: '', type: '' };            // 다음 집을 찾을 때 앞의 지역이 남아 있지 않게
+  const h = S[k];
+  dropDeals(h);
+  Object.assign(h, { b, place: '', paths: null, route: 0 });
+  if (S.work) h.minEdited = h.fareEdited = false;       // 고친 통근 값은 앞 집의 길에 맞춘 것. 직장이 없으면 새로 채울 값도 없으므로 남김
+  if (S.A.b && S.B.b) S.view = 'result';
+  if (b.region_code) { h.ready = loadDeals(k); locate(k); } else if (b.lot) loadLots(k);
+  syncCommute(k);
 }
-
-// 떠 있는 목록(건물·주소·직장 찾기)을 비우고 닫음
-function clearList(list) {
-  list.hidden = true;
-  list.replaceChildren();
+function dropDeals(h) {
+  if (num(h.deposit)) h.by = 'pct';                     // 다른 집이나 거래로 바꾸면 대출은 비율을 따름 (금액을 지키면 싼 보증금에서 100%가 됨)
+  dealLeftovers(h.deal, { deposit: h.deposit === '' ? '' : String(num(h.deposit)), rent: h.rent === '' ? '' : String(num(h.rent)) }).forEach(key => { h[key] = ''; });
+  Object.assign(h, { deals: [], dealState: '', lots: [], type: null, kind: null, area: null, deal: null, sort: 'recent' });
+  setLoan(h);
 }
+function clearHome(k) { dropDeals(S[k]); Object.assign(S[k], { b: null, place: '', paths: null }); syncCommute(k); }
 
-// 떠 있는 목록에 한 줄 더하고 펼침: 굵은 글자 title, 흐린 글자 note, 누르거나 Enter 를 치면 onPick
-function addRow(list, title, note, onPick) {
-  const li = document.createElement('li');
-  li.tabIndex = 0;
-  li.textContent = title;                               // textContent 사용: 이름에 특수문자가 있어도 안전
-  const small = document.createElement('small');
-  small.textContent = note;
-  li.append(small);
-  li.addEventListener('click', onPick);
-  li.addEventListener('keydown', e => { if (e.key === 'Enter') onPick(); });
-  list.append(li);
-  list.hidden = false;
-  return li;
-}
-
-/* ── 4-3 입력 읽기 ─────────────────────────────────── */
-// 계산 함수(hourlyWage, calcListing 등)는 rhc_calc.js 에 있음. 여기서는 입력칸 값만 모아 넘김
-
-// 매물 p('A' 또는 'B')의 입력칸 값을 계산 함수에 넘길 모양으로 모음
-function readListing(p) {
-  return {
-    name: $('n' + p).value || ('매물 ' + p),
-    deposit: num('d' + p), loanAmount: num('a' + p), loanRate: num('y' + p),
-    rent: num('r' + p), mgmt: num('m' + p), util: num('u' + p),
-    commuteMin: num('t' + p), noCommute: $('t' + p).value === '', fare: num('f' + p),   // noCommute: 빈칸(아직 모름)과 0분을 구별
-    area: usedDeal[p] ? areaKey(usedDeal[p]) : 0,     // 고른 거래의 면적. 거래가 없으면 모름(0): 평당 비용과 면적 안내가 안 나옴
-  };
-}
-
-/* ── 4-4 화면 갱신 ──────────────────────────────────── */
-
-// 내 조건: 선택한 방식에 따라 입력칸 보이기/숨기기
-function renderIncomeUI(mode, hourly, days, hrs, timeValue) {
-  // 1. 월급/시급 입력칸 전환
-  $('rowInc').hidden  = mode !== 'income';
-  $('rowWage').hidden = mode !== 'wage';
-
-  // 2. 시급으로 계산일 때
-  $('rowCalc').hidden = mode === 'income';
-  $('incCalc').value  = fmt(hourly * hrs * days);   // 시급×시간×일수 = 월 소득
-
-  // 3. 통근 1시간을 얼마로 보는지 (적용 시급 × 시간 가치 %)
-  const won = n => Math.round(n).toLocaleString('ko-KR');
-  $('hv').textContent = `시급 ${won(hourly * 10000)}원 × ${timeValue}% = 시간당 ${won(hourly * 10000 * timeValue / 100)}원`;
-}
-
-// 매물마다 보증금 칸 아래 내역 한 줄
-function renderDepositCost(A, B) {
-  [['A', A], ['B', B]].forEach(([p, r]) => {
-    $('dc' + p).textContent = r.loanInterest || r.depositLoss               // 보증금이 없으면 이 줄은 비움
-      ? `보증금 비용 = 대출 이자 ${fmt(r.loanInterest)} + 예치 손실 ${fmt(r.depositLoss)} (만원)` : '';
-  });
-}
-
-// 결과 카드 하나: 합계, 막대(실제 지출비 / 암묵적 비용), 항목 내역. max 는 두 매물 중 큰 합계 (막대 길이 기준)
-function renderCard(p, r, max, win) {
-  const card = $('card' + p);
-  const w = n => (max > 0 ? Math.max(0, n) / max * 100 : 0).toFixed(1) + '%';
-  card.classList.toggle('win', win);
-  card.innerHTML = `
-    <span class="cname"></span>
-    <b>${fmt(r.total)}만원<small> / 월</small></b>
-    <div class="bar"><i style="width:${w(r.cash)};background:var(--c1)"></i><i style="width:${w(r.hidden)};background:var(--c2)"></i></div>
-    <div class="tbls">
-      <table><tbody>
-        <tr class="grp"><td>실제 지출비</td><td>${fmt(r.cash)}</td></tr>
-        <tr><td>고정 주거비</td><td>${fmt(r.fixed)}</td></tr>
-        <tr><td>대출 이자</td><td>${fmt(r.loanInterest)}</td></tr>
-        <tr><td>교통비</td><td>${fmt(r.fare)}</td></tr>
-      </tbody></table>
-      <table><tbody>
-        <tr class="grp"><td>암묵적 비용</td><td>${fmt(r.hidden)}</td></tr>
-        <tr><td>예치 이자 손실</td><td>${fmt(r.depositLoss)}</td></tr>
-        <tr><td>통근 ${fmt(r.commuteHours)}시간</td><td>${fmt(r.timeCost)}</td></tr>
-      </tbody></table>
-    </div>
-    <p class="per"></p>`;
-  setCardName(card, p, r);
-  if (r.area) card.querySelector('.per').textContent =                // 면적을 모르면 이 줄은 비워서 숨김
-    `${fmt(r.pyeong)}평 · 평당 월 ${fmt(r.perPyeong)}만원`;
-}
-
-// 카드 제목 (textContent: 건물명에 특수문자가 있어도 안전)
-function setCardName(card, p, r) {
-  card.querySelector('.cname').textContent = r.name === `매물 ${p}` ? r.name : `매물 ${p} · ${r.name}`;
-}
-
-// 아직 비어 있는 매물: 숫자 대신 안내 (빈칸을 0으로 계산한 엉뚱한 값을 보이지 않게)
-function renderEmptyCard(p, r) {
-  const card = $('card' + p);
-  card.classList.remove('win');
-  card.innerHTML = `<span class="cname"></span><p class="empty">건물을 고르거나 보증금·월세를 넣으세요</p>`;
-  setCardName(card, p, r);
-}
-
-// 판정 문구 + 결과 카드 2개. ready = { A, B }: 매물마다 보증금이나 월세가 들어 있는지 (listingReady)
-function renderResult(A, B, ready) {
-  const both = ready.A && ready.B;
-  const cmp = compareListings(A, B), text = verdictText(A, B, cmp);
-  $('verdict').textContent = both ? text.verdict : '두 매물의 보증금·월세를 넣으면 어느 쪽이 덜 드는지 알려 드려요.';
-  $('breakeven').textContent = both ? text.breakeven : '';
-  const blank = box => ['A', 'B'].filter(p => $(box + p).value === '' && !(box === 'f' && $('cm' + p).value === 'walk'));   // 그 칸이 빈칸인 매물 (0을 넣으면 넣은 것으로 봄. 도보는 교통비가 원래 없음)
-  $('missing').textContent = both ? missingText(A.noCommute && B.noCommute, { 관리비: blank('m'), 공과금: blank('u'), 교통비: blank('f') }) : '';
-  $('areaWarn').textContent = both ? text.areaWarning : '';
-  const max = Math.max(ready.A ? A.total : 0, ready.B ? B.total : 0);
-  [['A', A], ['B', B]].forEach(([p, r]) =>
-    ready[p] ? renderCard(p, r, max, both && cmp.winner === p) : renderEmptyCard(p, r));
-}
-
-// 전체 다시 그리기
-function render() {
-  const cond = { mode: $('mode').value, income: num('inc'), wage: num('wage'), hours: num('hrs'), days: num('days'), savingRate: num('sv') };   // 내 조건
-  const timeValue = num('tv'), hourly = hourlyWage(cond);
-  const ctx = { days: cond.days, hourly, timeValue, savingRate: cond.savingRate };
-  const rawA = readListing('A'), rawB = readListing('B');
-  const A = calcListing(rawA, ctx), B = calcListing(rawB, ctx);
-  renderIncomeUI(cond.mode, hourly, cond.days, cond.hours, timeValue);
-  $('condText').textContent = conditionText({ ...cond, workplace: workplace && workplace.address });
-  renderDepositCost(A, B);
-  renderResult(A, B, { A: listingReady(rawA), B: listingReady(rawB) });
-}
-
-/* ── 4-5 입력 동기화: 대출 비율 ↔ 대출 금액 ─────────── */
-// 비율이나 보증금을 바꾸면 금액이 자동 산정, 금액을 바꾸면 비율이 역산됩니다.
-function syncLoan(e) {
-  const id = e.target.id;
-  if (!/^[dla][AB]$/.test(id)) return;         // 'dA','lA','aA' 같은 매물 입력칸만 대상 ('tv','sv' 같은 2글자 칸은 제외)
-  const kind = id[0], p = id[1], deposit = num('d' + p);
-  if (kind === 'l' || kind === 'd')
-    $('a' + p).value = +(deposit * Math.min(100, num('l' + p)) / 100).toFixed(1);
-  else if (kind === 'a' && deposit > 0)
-    $('l' + p).value = +(Math.min(num('a' + p), deposit) / deposit * 100).toFixed(1);
-}
-
-/* ── 4-6 건물 검색 (/regions, /buildings, /address) ──────────── */
-// 지역 세 칸: 시·도(sd) → 시·군·구(ct) → 구(gu). 목록은 서버 /regions 에서 받음. 못 받아도 '전체'로 검색은 됩니다.
-let regions = [];                                       // [{ code, sido, name }]
-async function loadRegions() {
+async function loadDeals(k) {
+  const h = S[k], b = h.b, { region_code, house_type, dong, jibun, building_name } = b;
+  h.dealState = 'loading';
   try {
-    regions = await getJson('/regions');
-    ['A', 'B'].forEach(p => fillBox($('sd' + p), '전체', regionNames(regions)));
-  } catch (err) {
-    console.error('[RHC] /regions 요청 실패', err);
-  }
-}
-
-// 선택칸을 새 목록으로 바꿈. 첫 줄 first 는 '안 고름', 고를 이름이 없으면 칸을 끔
-function fillBox(box, first, names) {
-  box.replaceChildren(new Option(first, ''), ...names.map(name => new Option(name)));   // new Option(보이는 글자, 값)
-  box.disabled = names.length === 0;
-}
-
-// 앞 칸을 바꾸면 뒤 칸을 다시 채움. 더 고를 것이 없으면 '-' 로 꺼 둠: 구가 없는 곳(강남구, 김포시)은 셋째 칸, 시·군·구가 없는 세종은 두 칸 모두
-function fillCities(p) {
-  const sido = $('sd' + p).value, names = sido ? regionNames(regions, sido) : [];
-  fillBox($('ct' + p), names.length ? `${sido} 전체` : sido ? '-' : '시·군·구', names);
-  fillGus(p);
-}
-function fillGus(p) {
-  const sido = $('sd' + p).value, city = $('ct' + p).value, names = city ? regionNames(regions, sido, city) : [];
-  const last = city || sido && $('ct' + p).disabled;    // 여기까지 고르면 끝인 곳
-  fillBox($('gu' + p), names.length ? '구 전체' : last ? '-' : '구', names);
-}
-
-// 고른 지역 { code: 서버에 보낼 번호('41', '4113', '41135', 전체면 ''), name: '경기 성남시' }
-function pickedRegion(p) {
-  const parts = ['sd', 'ct', 'gu'].map(k => $(k + p).value);
-  return { code: regionCode(regions, ...parts), name: parts.filter(Boolean).join(' ') };
-}
-
-// 화면 맨 위 '실거래 데이터 기준일' (서버 /data-info). 못 받거나 거래가 없으면 줄을 숨긴 채로 둠
-async function loadDataInfo() {
-  try {
-    const info = await getJson('/data-info');
-    if (!info.collected_at) return;
-    $('dataInfo').textContent = `실거래 데이터: ${info.collected_at} 수집 · 최근 계약 ${info.latest_deal} (국토교통부)`;
-    $('dataInfo').hidden = false;
-  } catch (err) {
-    console.error('[RHC] /data-info 요청 실패', err);
-  }
-}
-
-const MAX_RESULTS = 50;                                 // 서버 /buildings 의 LIMIT 50 과 같은 값
-const MAX_ADDRESSES = 10;                               // 서버 /address 가 주는 최대 개수 (HOME_RESULTS) 와 같은 값
-const NARROW_HINT = ' · 시·구 이름도 넣으면 더 좁혀져요';   // 후보가 최대 개수까지 나와서 더 있을 수 있을 때
-const placeOf = b => `${b.region} ${b.dong} ${b.jibun}`.trim();   // '서울 강남구 신사동 123' (같은 동 이름이 여러 곳에 있어서 지역까지)
-
-// 검색어를 치고 잠깐 멈추면 백엔드에 건물 목록을 요청합니다. p 는 'A' 또는 'B'
-// { choose: 장소 하나를 그 매물로 고름, clear: 고른 집을 지움 } 을 돌려줌 → 지도의 우클릭 메뉴와 이름표 ✕ 가 씀 (homes)
-function setupSearch(p) {
-  const box = $('q' + p), list = $('res' + p), status = $('s' + p);
-  let timer, lastQuery = '';
-
-  box.addEventListener('input', () => {
-    lastQuery = '';                                   // 글자를 고치면 기다리던 옛 결과는 버림
-    clearTimeout(timer);
-    timer = setTimeout(() => searchBuildings(box.value.trim()), 300);   // 0.3초 동안 입력이 없을 때만 요청
-  });
-  ['sd', 'ct', 'gu', 'ht'].forEach(id => $(id + p).addEventListener('change', () => {   // 지역이나 집 종류를 바꾸면, 검색어가 있을 때만 바로 다시 검색
-    if (id === 'sd') fillCities(p);
-    if (id === 'ct') fillGus(p);
-    if (id !== 'ht') moveToRegion(p);
-    clearTimeout(timer);
-    if (box.value.trim()) searchBuildings(box.value.trim());
-  }));
-
-  async function searchBuildings(q) {
-    const region = pickedRegion(p);
-    const type = $('ht' + p).value;                   // 집 종류, 전체면 ''
-    const key = region.code + '|' + type + '|' + q;
-    lastQuery = key;
-    clearList(list);
-    if (!q) { status.textContent = ''; return; }
-    status.textContent = '검색 중…';
-    try {
-      const params = new URLSearchParams({ q });
-      if (region.code) params.set('region_code', region.code);   // 전체면 보내지 않음
-      if (type) params.set('house_type', type);
-      const rows = await getJson(`/buildings?${params}`);
-      if (key !== lastQuery) return;                  // 그 사이 검색어·지역·집 종류가 바뀌면 옛 결과는 버림
-      showResults(rows, q, region);
-      addAddressRow(q, region);
-    } catch (err) {
-      if (key !== lastQuery) return;
-      console.error('[RHC] /buildings 요청 실패', err);
-      status.textContent = SERVER_DOWN;
-      addAddressRow(q, region);                       // 건물 검색만 안 될 수 있음 (예: DB 파일이 없음)
+    const deals = listedDeals(await getJson('/deals?' + new URLSearchParams({ region_code, house_type, dong, jibun, building_name })));
+    if (h.b !== b) return;                              // 그 사이 다른 집을 골랐으면 버림 (기다리기 전에도 봐야 두 집이 서로를 기다리지 않음)
+    if (S[other(k)].order < h.order) await S[other(k)].ready;       // 먼저 고른 집의 유형을 따라가게 기다림
+    if (h.b !== b) return;                              // 기다리는 사이 바꿨어도 버림
+    h.dealState = deals.length ? 'ok' : 'none';
+    if (deals.length) {
+      const o = S[other(k)];
+      h.deals = deals;
+      h.type = startType(deals, o.deal && o.deal.deal_type);          // 다른 집이 거래로 채워져 있으면 그 유형을 따라감
+      const s = startPick(typed(h)); h.kind = s.kind; h.area = s.area;
+      latest(h);
     }
-  }
-
-  // 집을 고르거나 지울 때: 기다리던 검색을 그만두고 목록을 닫음
-  function stopSearch() {
-    clearTimeout(timer);
-    lastQuery = '';                                   // 이미 물어본 검색의 답은 버림
-    clearList(list);
-  }
-
-  // 건물 검색에 안 나오는 집(도로명 주소, 다가구 등): 검색어에 숫자가 있으면 목록 맨 아래에 '이 주소로 찾기' 줄을 더함
-  function addAddressRow(q, region) {
-    if (hasNumber(q)) addRow(list, '📍 이 주소로 찾기', '도로명 주소 · 다가구 등', () => findAddress(q, region)).className = 'addr';
-  }
-
-  // 집 주소를 서버(/address → 카카오)에서 찾음. 하나면 바로 고르고, 여러 개면 목록에서 고름. 못 찾으면 안내만 (고른 집과 값은 그대로)
-  async function findAddress(q, region) {
-    const key = lastQuery = '주소|' + region.code + '|' + q;
-    clearList(list);
-    status.textContent = '주소 찾는 중…';
-    try {
-      const params = new URLSearchParams({ q });
-      if (region.code) params.set('region_code', region.code);
-      const res = await fetch(`${API_BASE}/address?${params}`);
-      if (!res.ok && ![404, 429, 502].includes(res.status)) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      if (key !== lastQuery) return;                  // 그 사이 검색어나 지역을 바꿨으면 옛 결과는 버림
-      if (res.status === 404) {
-        const where = region.name ? `${region.name}에서 ` : '';
-        status.textContent = `${where}주소를 찾지 못했어요. 번지나 건물번호를 확인해 보세요.`;
-        return;
-      }
-      if (!res.ok) { status.textContent = data.detail; return; }   // 카카오 문제(502), 하루 횟수를 다 씀(429)
-      if (data.results.length === 1) { chooseAddress(data.results[0]); return; }
-      status.textContent = `주소 ${data.results.length}곳 · 클릭해서 선택` + (data.results.length >= MAX_ADDRESSES ? NARROW_HINT : '');
-      data.results.forEach(r => addRow(list, r.name, r.address, () => chooseAddress(r)));
-    } catch (err) {
-      if (key !== lastQuery) return;
-      console.error('[RHC] /address 요청 실패', err);
-      status.textContent = SERVER_DOWN;
-    }
-  }
-
-  // 주소로 찾거나 지도에서 누른 집 r 을 고름: 위치와 통근을 채우고, 앞 건물의 거래로 채운 값은 비움
-  function chooseAddress(r) {
-    stopSearch();
-    clearDeals(p);
-    const b = { building_name: r.name, latitude: r.latitude, longitude: r.longitude };   // 건물과 같은 모양 → 지도·통근 코드를 그대로 씀
-    picked[p] = b;
-    $('n' + p).value = r.name;
-    box.value = '';
-    status.textContent = `${r.address} · 보증금·월세는 직접 입력`;
-    setMarker(p, b);
-    forgetEdits(p);
-    updateCommute(p);
-    render();
-    if (r.lot) showLotBuildings(r.lot, b);
-  }
-
-  // 고른 자리의 번지 lot 에 실거래 건물이 있으면 목록으로 보여 줌 (누르면 보증금·월세까지 채움). 없거나 못 받으면 그대로 둠
-  async function showLotBuildings(lot, b) {
-    const key = lastQuery = `번지|${lot.region}|${lot.dong}|${lot.jibun}`;
-    const region = regions.find(r => `${r.sido} ${r.name}`.trim() === lot.region);   // 세종은 r.name 이 빈칸
-    const params = new URLSearchParams({ q: `${lot.dong} ${lot.jibun}` });
-    if (region) params.set('region_code', region.code);   // 지역 목록을 못 받았으면 전체에서 찾음
-    try {
-      const rows = (await getJson(`/buildings?${params}`)).filter(x => sameLot(x, lot));
-      if (key !== lastQuery || picked[p] !== b || rows.length === 0) return;   // 그 사이 다른 집을 골랐거나 검색을 시작했으면 버림
-      status.textContent = `이 번지의 실거래 건물 ${rows.length}곳 · 누르면 보증금·월세도 채워요`;
-      addBuildings(rows);
-      box.scrollIntoView({ block: 'nearest' });       // 입력 칸을 내려 둔 상태여도 목록이 보이게
-    } catch (err) {
-      console.error('[RHC] /buildings 요청 실패', err);
-    }
-  }
-
-  function showResults(rows, q, region) {
-    if (rows.length === 0) {
-      status.textContent = hasNumber(q) ? '검색된 건물이 없어요 · 아래 📍을 누르면 주소로 찾아요'
-        : '실거래가 없어요 · 번지까지 넣거나 지도를 우클릭해 보세요';
-      return;
-    }
-    let msg = `${rows.length}건`;
-    if (rows.length === MAX_RESULTS)                  // 서버가 50건에서 잘랐을 수 있음 → 좁히는 방법 안내
-      msg = `${MAX_RESULTS}건까지만 보여요 · `
-        + (region.code.length === 5 ? '동·지번도 같이 입력해 보세요' : `지역을 ${region.code ? '더 ' : ''}고르면 좁혀져요`);
-    status.textContent = `${msg} · 클릭해서 선택`;
-    addBuildings(rows);
-  }
-
-  function addBuildings(rows) {
-    rows.forEach(b => addRow(list, buildingLabel(b), `${b.house_type} · ${placeOf(b)} · 거래 ${b.deal_count}건`, () => choose(b)));
-  }
-
-  function choose(b) {
-    stopSearch();
-    b.latitude = b.longitude = null;                  // 위치는 고를 때마다 /location 에서 새로 받음 (검색 결과에 실린 좌표는 쓰지 않음)
-    picked[p] = b;
-    $('n' + p).value = buildingLabel(b);
-    box.value = '';
-    status.textContent = `${buildingLabel(b)} · 거래 불러오는 중…`;
-    setMarker(p, b);                                  // 예전 이름표를 지움 (새 이름표는 위치가 오면)
-    clearDeals(p);                                    // 앞 건물의 거래로 채운 값은 비움 (새 거래를 못 받아도 남지 않게)
-    forgetEdits(p);
-    clearCommute(p);                                  // 앞 건물의 통근 시간·교통비도 비움 (위치를 못 찾아도 남지 않게)
-    render();
-    fillFromDeals(p, b);                              // 거래 목록과 위치는 동시에 불러옴 (서로 기다리지 않음)
-    locateBuilding(p, b);
-  }
-
-  // 고른 집을 지움 (지도 이름표의 ✕). 자동으로 채운 값만 비우고, 직접 고친 값과 관리비·공과금은 그대로 둠
-  function clearHome() {
-    stopSearch();
-    if ($('n' + p).value === buildingLabel(picked[p])) $('n' + p).value = '';
-    clearDeals(p);
-    picked[p] = null;
-    status.textContent = '';
-    setMarker(p, null);
-    clearCommute(p);
-    render();
-  }
-
-  return { choose: chooseAddress, clear: clearHome };
-}
-
-// 고른 건물의 위치를 서버(/location → 카카오)에서 받아 지도 이름표·통근 추정에 씀
-// 위치는 이 화면의 picked 에만 두고 저장하지 않음 (카카오 정책: 실시간 호출만)
-async function locateBuilding(p, b) {
-  const params = new URLSearchParams({
-    region_code: b.region_code, dong: b.dong, jibun: b.jibun, building_name: b.building_name,
-  });
-  try {
-    const loc = await getJson(`/location?${params}`);
-    if (picked[p] !== b) return;                      // 그 사이 다른 건물을 골랐으면 옛 결과는 버림
-    b.latitude = loc.latitude;
-    b.longitude = loc.longitude;
-    setMarker(p, b);
-    updateCommute(p);
-    render();
   } catch (err) {
-    if (picked[p] !== b) return;
-    console.error('[RHC] /location 요청 실패', err);
-    $('est' + p).textContent = '위치를 찾지 못했어요. 편도 통근 시간을 직접 넣어 주세요.';   // 통근 값은 그대로 둠
-  }
-}
-
-/* ── 4-7 거래 목록 (/deals) → 면적 선택 · 정렬 · 클릭해서 채우기 ── */
-const dealsOf  = { A: [], B: [] };                     // 고른 건물의 전체 거래 (API 가 최신순으로 줌)
-const usedDeal = { A: null, B: null };                 // 지금 보증금·월세에 채운 거래 (표에서 굵게 표시)
-const kindOf   = { A: null, B: null };                 // 지금 보는 계약 구분 '신규' / '갱신' (계약 구분이 없는 옛 DB 면 null)
-const dealTypeOf = { A: null, B: null };               // 지금 보는 계약 유형 '전세' / '월세'
-const typed = p => dealsOf[p].filter(d => d.deal_type === dealTypeOf[p]);   // 지금 유형의 거래만
-const MAX_ROWS = 20;                                    // 목록에 한 번에 보여줄 거래 수
-const SORTS = {                                         // 정렬 규칙 (값이 같으면 최근 계약이 위로)
-  recent:   () => 0,
-  depDesc:  (x, y) => y.deposit - x.deposit,
-  depAsc:   (x, y) => x.deposit - y.deposit,
-  rentDesc: (x, y) => y.monthly_rent - x.monthly_rent,
-  rentAsc:  (x, y) => x.monthly_rent - y.monthly_rent,
-};
-
-// 건물을 고르면 거래를 불러와 면적 목록을 만들고, 최신 거래의 면적을 먼저 보여줌
-async function fillFromDeals(p, b) {
-  const status = $('s' + p);
-  const where = `${buildingLabel(b)} (${placeOf(b)})`;
-  $('deals' + p).hidden = true;
-  const params = new URLSearchParams({
-    region_code: b.region_code, house_type: b.house_type, dong: b.dong, jibun: b.jibun, building_name: b.building_name,
-  });
-  try {
-    const deals = listedDeals(await getJson(`/deals?${params}`));      // 면적 목록에 없는 면적의 거래는 뺌
-    if (picked[p] !== b) return;                      // 그 사이 다른 건물을 골랐으면 옛 결과는 버림
-    if (deals.length === 0) { status.textContent = `선택: ${where} · 거래 내역이 없어 값을 채우지 않았습니다.`; return; }
-
-    dealsOf[p] = deals;
-    const other = p === 'A' ? 'B' : 'A';
-    const want = usedDeal[other] ? usedDeal[other].deal_type : null;   // 다른 매물이 거래로 채워져 있으면 그 유형을 따라감
-    dealTypeOf[p] = startType(deals, want);
-    const start = startPick(typed(p));                 // 그 유형에서 신규가 있으면 최신 신규, 없으면 최신 갱신 (rhc_calc.js)
-    kindOf[p] = start.kind;
-    fillAreas(p, start.area);
-    $('sort' + p).value = 'recent';
-    $('deals' + p).hidden = false;
-    const notes = [typeNote(deals, want, '매물 ' + other), start.kind === '갱신' ? '신규가 없어 갱신' : ''];
-    showDeals(p, true, notes.filter(Boolean).join(' · '));
-  } catch (err) {
-    if (picked[p] !== b) return;
+    if (h.b !== b) return;
     console.error('[RHC] /deals 요청 실패', err);
-    status.textContent = `선택: ${where} · 거래를 불러오지 못했어요. 잠시 후 다시 골라 주세요.`;
+    h.dealState = 'fail';
   }
+  refresh(k, 'deal');
+}
+function useDeal(h, d) { if (num(h.deposit)) h.by = 'pct'; h.deal = d; h.deposit = d.deposit; h.rent = d.monthly_rent; setLoan(h); }
+const latest = h => useDeal(h, dealsFor(typed(h), h.area, h.kind)[0]);
+function setLoan(h) {                                   // 금액을 고쳤으면 금액을, 비율을 고쳤으면 비율을 지키고 나머지를 맞춤
+  const dep = num(h.deposit);
+  if (h.by === 'pct') h.amt = dep ? +(dep * Math.min(100, num(h.pct)) / 100).toFixed(1) : '';
+  else if (dep) h.pct = +(Math.min(num(h.amt), dep) / dep * 100).toFixed(1);
 }
 
-// 면적 목록: 모든 면적을 보이고 건수는 지금 유형의 것. 그 유형이 없는 면적은 '전세만' / '월세만'
-function fillAreas(p, area) {
-  const count = areaCounts(typed(p));
-  $('area' + p).replaceChildren(...areaList(dealsOf[p]).map(k => {
-    const opt = document.createElement('option'), c = count[k];
-    opt.value = k;
-    const n = !c ? `${otherType(dealTypeOf[p])}만` : c.신규 + c.갱신 ? `신규 ${c.신규} · 갱신 ${c.갱신}` : `${c.전체}건`;
-    opt.textContent = `${k}㎡ · ${fmt(toPyeong(k))}평 (${n})`;
-    return opt;
-  }));
-  $('area' + p).value = area;
-}
-
-// 고른 면적·계약 구분의 거래를 모두 정렬한 다음 앞의 20건을 표로 그림. fillLatest 가 true 면 정렬과 상관없이 최신 거래로 값을 채움 (note: 상태 문구에 덧붙일 안내)
-function showDeals(p, fillLatest, note = '') {
-  const area = +$('area' + p).value, kind = kindOf[p];
-  const deals = dealsFor(typed(p), area, kind);       // 최신 계약이 맨 앞
-  if (fillLatest) applyDeal(p, deals[0], note);
-  const flip = otherType(dealTypeOf[p]);               // 유형 버튼: 그 면적에 반대 유형이 없으면 끔
-  const canFlip = dealsOf[p].some(d => areaKey(d) === area && d.deal_type === flip);
-  $('type' + p).textContent = `${dealTypeOf[p]} ⇄`;
-  $('type' + p).disabled = !canFlip;
-  $('type' + p).title = canFlip ? `누르면 ${flip} 거래로 바뀝니다` : `이 면적은 ${flip} 거래가 없어요`;
-  $('kindRow' + p).hidden = kind === null;             // 계약 구분이 없는 거래뿐이면 버튼을 숨기고 전부 보여 줌
-  if (kind) {                                          // 버튼: 지금 종류를 보여 주고, 그 면적에 반대 종류가 없으면 끔
-    const other = otherKind(kind), can = dealsFor(typed(p), area, other).length > 0;
-    $('kind' + p).textContent = `${kind} ⇄`;
-    $('kind' + p).disabled = !can;
-    $('kind' + p).title = can ? `누르면 ${other} 거래로 바뀝니다` : `이 면적은 ${other} 거래가 없어요`;
-  }
-  $('pick' + p).textContent = dealText(usedDeal[p]);
-  const rows = [...deals].sort(SORTS[$('sort' + p).value]).slice(0, MAX_ROWS);
-  $('dealRows' + p).replaceChildren(...rows.map(d => {
-    const tr = document.createElement('tr');
-    [`${d.deal_year}.${d.deal_month}.${d.deal_day}`, d.deal_type, fmt(d.deposit), fmt(d.monthly_rent), d.floor + '층']
-      .forEach(text => { const td = document.createElement('td'); td.textContent = text; tr.append(td); });
-    tr.classList.toggle('on', d === usedDeal[p]);
-    tr.title = '클릭하면 이 거래의 보증금·월세로 채웁니다';
-    tr.addEventListener('click', () => { applyDeal(p, d); showDeals(p, false); $('dealBox' + p).hidden = true; });
-    return tr;
-  }));
-}
-
-// 거래 1건의 보증금·월세를 입력칸에 채움 (단위: 만원, 전세는 월세 0)
-function applyDeal(p, d, note = '') {
-  usedDeal[p] = d;
-  $('d' + p).value = d.deposit;
-  $('r' + p).value = d.monthly_rent;
-  syncLoan({ target: $('d' + p) });                   // 보증금이 바뀌었으니 대출 금액도 비율대로 다시 계산
-  render();
-  $('s' + p).textContent =
-    `${placeOf(picked[p])} · ${d.deal_year}.${d.deal_month}.${d.deal_day} ${d.contract_type || d.deal_type} 계약 (${monthsAgoText(d.deal_year, d.deal_month)})`
-    + (note ? ` · ${note}` : '');                    // 건물명은 '이름' 칸에 있으므로 위치만
-}
-
-// 거래 목록을 치우고, 거래로 채운 뒤 고치지 않은 보증금·월세는 비움 (집을 새로 고르거나 지울 때)
-function clearDeals(p) {
-  const box = { deposit: $('d' + p), rent: $('r' + p) };
-  const old = dealLeftovers(usedDeal[p], { deposit: box.deposit.value, rent: box.rent.value });
-  old.forEach(k => { box[k].value = ''; });
-  if (old.includes('deposit')) $('a' + p).value = '';   // 대출 금액은 보증금에서 계산한 값이라 같이 비움
-  $('deals' + p).hidden = true;
-  dealsOf[p] = [];
-  usedDeal[p] = null;
-}
-
-// 면적이나 유형을 바꾼 뒤: 그 면적에 있는 유형·계약 구분으로 맞추고 최신 거래로 채움
-function refill(p) {
-  const area = +$('area' + p).value, type = dealTypeOf[p], kind = kindOf[p];
-  if (!dealsOf[p].some(d => areaKey(d) === area && d.deal_type === type)) dealTypeOf[p] = otherType(type);
-  kindOf[p] = kindForArea(typed(p), area, kind);
-  fillAreas(p, area);
-  const notes = [];
-  if (dealTypeOf[p] !== type) notes.push(`${type}가 없어 ${dealTypeOf[p]}`);
-  if (kind && kindOf[p] && kindOf[p] !== kind) notes.push(`${dealTypeOf[p]} ${kind === '신규' ? '신규가' : '갱신이'} 없어 ${kindOf[p]}`);
-  showDeals(p, true, notes.join(' · '));
-}
-
-// 면적·정렬 선택칸, 전세/월세·신규/갱신 버튼 연결
-function setupDeals(p) {
-  $('area' + p).addEventListener('input', () => refill(p));
-  $('type' + p).addEventListener('click', () => {                      // 전세 ⇄ 월세: 같은 면적에서
-    dealTypeOf[p] = otherType(dealTypeOf[p]);
-    refill(p);
-  });
-  $('kind' + p).addEventListener('click', () => {                      // 신규 ⇄ 갱신: 그 종류의 최신 거래로 채움
-    kindOf[p] = otherKind(kindOf[p]);
-    showDeals(p, true);
-  });
-  $('sort' + p).addEventListener('input', () => showDeals(p, false));  // 정렬만 바꾸면 값은 그대로
-  $('pick' + p).addEventListener('click', () => {                      // 고른 거래 줄: 누르면 목록을 아래로 펼치고, 다시 누르면 닫음
-    const box = $('dealBox' + p);
-    box.hidden = !box.hidden;
-    if (box.hidden) return;
-    const bottom = Math.min(innerHeight, box.closest('.inputs-col').getBoundingClientRect().bottom);   // 지금 보이는 자리의 아래 끝
-    const room = Math.floor((bottom - box.getBoundingClientRect().top) / (box.currentCSSZoom || 1)) - 8;   // 줄인 화면이면 줄이기 전 크기로 바꿈
-    box.style.maxHeight = room < 200 ? '' : room + 'px';               // 화면이 움직이지 않게 남은 자리에 맞춤
-    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });      // 자리가 200px 도 안 되면(내 조건을 펼친 낮은 창) CSS 의 크기로 펼치고, 다 보일 만큼 입력 칸을 내림
-  });
-}
-
-/* ── 4-8 지도 (카카오맵) ────────────────────────────── */
-// 지도는 이 구역 안에서만 다룸. 다른 코드는 여기 함수만 부릅니다. (나중에 지도를 바꿔도 이 구역만 고치면 됨)
-const MAP_CENTER = { lat: 37.5666, lng: 126.9784 };   // 처음 보여 줄 위치: 서울시청 근처
-let map = null;                                       // 카카오 지도 객체 (SDK 를 못 불러오면 null 로 남음)
-let mapMoved = false;                                 // 마지막으로 맞춘 뒤 사용자가 지도를 끌거나 확대했는지
-
-function initMap() {
-  if (!window.kakao || !kakao.maps) {                 // 키·도메인 문제로 SDK 를 못 불러와도 계산기는 그대로 동작
-    $('mapMsg').textContent = '지도를 불러오지 못했어요. 지도 없이도 계산할 수 있어요.';
-    return;
-  }
-  map = new kakao.maps.Map($('map'), {
-    center: new kakao.maps.LatLng(MAP_CENTER.lat, MAP_CENTER.lng),
-    level: 8,                                         // 카카오는 숫자가 작을수록 가까이 보임
-  });
-  const box = $('map');
-  ['mousedown', 'touchstart', 'wheel'].forEach(type => box.addEventListener(type, () => { mapMoved = true; }, { passive: true }));
-  new ResizeObserver(() => {                          // 지도 칸 크기가 바뀌면(창 크기, 아래 결과 칸이 커질 때) 지도가 크기를 다시 재게 함 (카카오 안내)
-    map.relayout();
-    if (!mapMoved) fitMarkers();                      // 사용자가 지도를 움직인 뒤면 보던 곳 그대로
-  }).observe(box);
-  if (kakao.maps.services) kakao.maps.event.addListener(map, 'rightclick', e =>
-    openMapMenu(e.latLng.getLat(), e.latLng.getLng(), e.point.x, e.point.y));
-  kakao.maps.event.addListener(map, 'bounds_changed', closeMapMenu);   // 지도를 끌거나 확대하면 누른 자리가 달라지므로 닫음
-}
-
-// 매물 p 의 지역 칸을 고르면 지도도 그 지역으로 옮김. 한가운데는 카카오에 바로 묻고 저장하지 않음
-// 직장이나 매물을 하나라도 고른 뒤에는 그대로 둠 (고른 곳이 보여야 하므로). 늦게 온 답도, 그 사이 골랐거나 지역을 또 바꿨으면 버림
-let regionAsked = '';                                 // 마지막에 고른 지역 이름
-function moveToRegion(p) {
-  const { name } = pickedRegion(p), level = regionLevel($('sd' + p).value, $('ct' + p).value);
-  const chosen = () => workplace || picked.A || picked.B;
-  regionAsked = name;
-  if (!map || !kakao.maps.services || !name || chosen()) return;
-  new kakao.maps.services.Geocoder().addressSearch(name, (found, status) => {
-    if (status !== kakao.maps.services.Status.OK || regionAsked !== name || chosen()) return;
-    map.setLevel(level);
-    map.setCenter(new kakao.maps.LatLng(Number(found[0].y), Number(found[0].x)));   // 카카오는 글자로 줌
-    mapMoved = false;
-  });
-}
-
-// 지도 우클릭 메뉴: 누른 자리의 주소를 카카오에 물어 보여 주고, 그 자리를 직장·매물 A·B 로 고르게 함
-// 좌표와 주소는 메뉴가 열려 있는 동안만 가지고 있음 (카카오 정책: 저장하지 않고 실시간 호출만)
-let clicked = null;                                   // 지금 메뉴의 자리 { x, y: 지도 안 위치(px), place: 고를 수 있는 장소 }, 닫혀 있으면 null
-function openMapMenu(lat, lng, x, y) {
-  const spot = clicked = { x, y, place: null };
-  showMapMenu('주소 찾는 중…');
-  const { Geocoder, Status } = kakao.maps.services;
-  new Geocoder().coord2Address(lng, lat, (found, status) => {
-    if (clicked !== spot) return;                     // 그 사이 메뉴를 닫았거나 다른 곳을 눌렀으면 버림
-    if (status === Status.ERROR) { showMapMenu('주소를 가져오지 못했어요'); return; }
-    if (status !== Status.OK || !found[0].address) { showMapMenu('주소가 없는 곳이에요'); return; }
-    spot.place = placeFromAddress(found[0].address, lat, lng);
-    showMapMenu(spot.place.address);
-  });
-}
-
-// 메뉴에 글자를 넣고 누른 자리에 놓음. 지도 오른쪽·아래 끝이면 안쪽으로 당김
-function showMapMenu(text) {
-  const menu = $('mapMenu'), box = $('map');
-  $('mapMenuMsg').textContent = text;
-  $('mapMenuBtns').hidden = !clicked.place;           // 주소를 받았을 때만 단추를 보임
-  menu.hidden = false;
-  menu.style.left = box.offsetLeft + Math.max(0, Math.min(clicked.x, box.offsetWidth - menu.offsetWidth)) + 'px';
-  menu.style.top = box.offsetTop + Math.max(0, Math.min(clicked.y, box.offsetHeight - menu.offsetHeight)) + 'px';
-}
-
-function closeMapMenu() {
-  clicked = null;
-  $('mapMenu').hidden = true;
-}
-
-// 메뉴에서 고름. to 는 'W'(직장)·'A'·'B'
-function pickFromMap(to) {
-  const place = clicked.place;
-  closeMapMenu();
-  if (to !== 'W') { homes[to].choose(place); return; }
-  $('work').value = '';                               // 앞서 친 검색어가 지금 직장처럼 보이지 않게
-  pickWorkplace({ ...place, name: place.address });
-}
-
-// 이름표 하나: 글자 text + 지우기 ✕. kind 는 'A'·'B'·'W'(직장), ✕ 를 누르면 onClear
-function makePin(kind, text, onClear) {
-  const pin = document.createElement('div');
-  pin.className = 'pin ' + kind;
-  pin.textContent = text;                             // textContent 사용: 건물명에 특수문자가 있어도 안전
-  const x = document.createElement('button');
-  x.type = 'button';
-  x.textContent = '✕';
-  x.title = kind === 'W' ? '직장 지우기' : `매물 ${kind} 지우기`;
-  x.addEventListener('click', onClear);
-  pin.append(x);
-  return pin;
-}
-
-// 매물 A/B 위치에 이름표 마커를 놓음. b는 고른 건물, 좌표(latitude, longitude)는 /location 에서 받아 채움 (없으면 이름표 없음)
-// b 가 null 이면(✕ 로 지움) 이름표만 지우고, 보던 곳에서 다시 고를 수 있게 지도는 움직이지 않음
-const markers = { A: null, B: null };                 // 카카오 이름표 객체
-const pins    = { A: null, B: null };                 // 이름표 안의 div (겹침 처리용)
-const coords  = { A: null, B: null, W: null };        // 매물 A·B와 직장(W)의 좌표 { lat, lng }
-function setMarker(p, b) {
-  if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
-  if (markers[p]) markers[p].setMap(null);            // 같은 매물의 예전 마커는 지움
-  markers[p] = pins[p] = coords[p] = null;
-  if (!b) { stackPins(); return; }
-  if (located(b)) {                                   // 좌표가 없는 건물은 표시하지 않음
-    const label = makePin(p, `${p} · ${buildingLabel(b)}`, homes[p].clear);
-    coords[p] = { lat: b.latitude, lng: b.longitude };
-    pins[p] = label;
-    markers[p] = new kakao.maps.CustomOverlay({
-      position: new kakao.maps.LatLng(b.latitude, b.longitude), content: label, yAnchor: 1,
-      zIndex: p === 'A' ? 2 : 1,                      // 같은 건물이면 위로 쌓은 B 의 빈자리가 A 를 덮어 ✕ 가 안 눌리므로 A 를 위에
-    });
-    markers[p].setMap(map);
-  }
-  fitMarkers(located(b));
-}
-
-// 매물 p 의 통근 경로를 지도에 그림: 타는 구간은 실선, 걷는 구간은 점선(. . . .). 색은 이름표와 같고, 지도 글자가 보이게 반투명
-// 지금 쓰는 경로(pickedRoute)가 이미 그린 것과 같으면 아무것도 안 함: 금액만 고쳐도 지도가 움직이지 않게
-const drawn = { A: null, B: null };                   // 그려 둔 경로 { r: 경로, lines: 카카오 선 객체들 }
-const LINE_STYLE = {                                  // 길이 겹치면 가는 B 가 굵은 A 위에 보임
-  A: { color: '--mapA', weight: 5, dot: 4, z: 1 },
-  B: { color: '--mapB', weight: 3, dot: 4, z: 2 },
-};
-function drawRoute(p) {
-  if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
-  const r = pickedRoute(p);
-  if (drawn[p] && drawn[p].r === r) return;
-  if (drawn[p]) drawn[p].lines.forEach(line => line.setMap(null));   // 예전 경로는 지움
-  drawn[p] = null;
-  if (!r) return;                                     // 찾는 중이거나 경로를 못 받음
-  drawn[p] = { r, lines: [] };
-  addLines(p, [...r.lines, ...(r.walks || [])]);
-  fitMarkers();
-  if ($('cm' + p).value === 'transit' && !r.walks) loadWalks(p, r);
-}
-
-// 선들을 매물 p 의 모양으로 지도에 더함. lines 는 [{ walk, points: [[위도, 경도], …] }]
-function addLines(p, lines) {
-  const style = LINE_STYLE[p], color = getComputedStyle(document.documentElement).getPropertyValue(style.color).trim();
-  drawn[p].lines.push(...lines.map(l => new kakao.maps.Polyline({
-    map, path: l.points.map(([lat, lng]) => new kakao.maps.LatLng(lat, lng)), zIndex: style.z,
-    strokeColor: color, strokeOpacity: 0.7, strokeWeight: l.walk ? style.dot : style.weight, strokeStyle: l.walk ? 'shortdot' : 'solid',
-  })));
-}
-
-// 대중교통 경로 r 의 '집 → 첫 정류장', '마지막 정류장 → 직장' 길을 도보 경로로 받아 이어 그림 (고른 경로만, 경로마다 한 번)
-// 그림에만 씀: 시간·요금은 대중교통 결과 그대로. 못 받으면 그 구간은 그리지 않음 (건물을 뚫는 곧은 선을 긋지 않게)
-async function loadWalks(p, r) {
-  r.walks = [];                                       // 경로와 함께 화면 메모리에만 둠
-  const found = await Promise.all(walkGaps(r, picked[p], workplace).map(async ([from, to]) => {
-    try {
-      const res = await requestRoute(from, to, 'walk');
-      return res.ok ? (await res.json()).routes[0].lines : [];
-    } catch (err) {
-      return [];
-    }
-  }));
-  r.walks = found.flat();
-  if (drawn[p] && drawn[p].r === r) addLines(p, r.walks);   // 그 사이 다른 경로로 바꿨으면 받아만 둠
-}
-
-// A, B 가 같은 건물이면 B 이름표를 A 위로 쌓음
-function stackPins() {
-  const same = coords.A !== null && coords.B !== null
-    && coords.A.lat === coords.B.lat && coords.A.lng === coords.B.lng;
-  if (pins.B) pins.B.classList.toggle('stack', same);
-}
-
-// 표시된 이름표와 경로 선이 모두 보이게 지도를 맞춤 (매물 A·B와 직장). justPicked: 방금 고른 곳이 막 놓였는지 (칸 크기가 바뀌거나 경로를 그려서 다시 맞출 때는 아님)
-function fitMarkers(justPicked = false) {
-  stackPins();
-  const shown = ['A', 'B', 'W'].filter(p => coords[p]);                  // 지도에 보일 곳
-  if (shown.length === 0) return;
-  const moved = mapMoved;
-  mapMoved = false;
-  const c = coords[shown[0]];
-  if (shown.every(p => coords[p].lat === c.lat && coords[p].lng === c.lng)) {   // 한 곳뿐이거나 모두 같은 곳이면 이동만
-    if (justPicked && !moved && map.getLevel() > 8) map.setLevel(8);   // 시·도를 골라 멀리 보던 중이면 다가감. 사용자가 맞춰 둔 크기면 그대로
-    map.setCenter(new kakao.maps.LatLng(c.lat, c.lng));   // panTo(미끄러지는 이동)는 바로 뒤에 오는 맞춤과 부딪힐 수 있어 쓰지 않음
-    return;
-  }
-  const bounds = new kakao.maps.LatLngBounds();       // 보일 곳을 모두 담는 사각형
-  shown.forEach(p => bounds.extend(new kakao.maps.LatLng(coords[p].lat, coords[p].lng)));
-  ['A', 'B'].forEach(p => {                           // 그려 둔 경로도 담음 (건물·직장이 막 바뀌어 곧 지워질 옛 선은 뺌)
-    if (!drawn[p] || drawn[p].r !== pickedRoute(p)) return;
-    drawn[p].r.lines.forEach(l => l.points.forEach(([lat, lng]) => bounds.extend(new kakao.maps.LatLng(lat, lng))));
-  });
-  map.setBounds(bounds, 60, 60, 20, 60);              // 위·오른쪽·아래·왼쪽 여백(px): 이름표가 잘리지 않게. 이름표는 위로 그려지므로 아래는 조금만
-  if (map.getLevel() < 3) map.setLevel(3);            // 너무 가까우면 지나치게 확대되지 않게
-}
-
-// 직장 위치에 '직장' 이름표를 놓음. w 는 /geocode 결과 { latitude, longitude }, null 이면 이름표만 지움 (지도는 그대로)
-let workMarker = null;                                // 직장 이름표 객체
-function setWorkplace(w) {
-  if (!map) return;                                   // 지도를 못 불러왔으면 아무것도 안 함
-  if (workMarker) workMarker.setMap(null);            // 예전 직장 이름표는 지움
-  workMarker = coords.W = null;
-  if (!w) return;
-  coords.W = { lat: w.latitude, lng: w.longitude };
-  const label = makePin('W', '직장', clearWorkplace);
-  workMarker = new kakao.maps.CustomOverlay({
-    position: new kakao.maps.LatLng(w.latitude, w.longitude), content: label, yAnchor: 1,
-  });
-  workMarker.setMap(map);
-  fitMarkers(true);
-}
-
-/* ── 4-9 직장 위치 (/geocode) ──────────────────────── */
-// 직장 주소·역·회사 이름을 좌표로 바꿈. 카카오 REST 키는 서버에만 있으므로 브라우저는 백엔드 /geocode 만 부릅니다.
-// 후보는 가까운 곳(고른 매물 → 고른 지역 → 지도 한가운데)부터. 서버가 1개 주면 바로 선택, 여러 개면 목록에서 고름. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
-let workplace = null;                                 // 고른 직장 { address, latitude, longitude }, 아직 없으면 null
-const WORK_HINT = $('workMsg').textContent;           // 처음 안내 글자 (직장을 지우면 다시 보여 줌)
-const MAX_WORKPLACES = 10;                            // 서버 /geocode 가 주는 주소의 최대 개수 (WORK_ADDRESSES) 와 같은 값
-
-async function findWorkplace() {
-  const query = $('work').value.trim(), msg = $('workMsg'), btn = $('workBtn'), list = $('workRes');
-  if (btn.disabled) return;                           // 앞 요청이 아직 안 끝났으면 무시
-  clearList(list);
-  if (!query) { msg.textContent = '직장 주소나 역·회사 이름을 입력하세요.'; return; }
-  const before = workplace;                           // 기다리는 사이 지도에서 직장을 골랐는지 볼 때 씀
-  btn.disabled = true;                                // 응답 올 때까지 다시 누르지 못하게
-  msg.textContent = '찾는 중…';
+// 건물 위치. 이 화면의 상태에만 두고 저장하지 않음 (카카오 정책: 실시간 호출만)
+async function locate(k) {
+  const h = S[k], b = h.b, { region_code, dong, jibun, building_name } = b;
+  h.place = 'loading';
   try {
-    const c = map && map.getCenter();
-    const near = workplaceNear([picked.A, picked.B], [pickedRegion('A').code, pickedRegion('B').code],
-      c && { latitude: c.getLat(), longitude: c.getLng() });
-    const res = await post('/geocode', { query, ...near });
-    if (workplace !== before) return;                 // 지도에서 고른 직장을 옛 결과로 덮어쓰지 않음
-    if ([404, 429, 502].includes(res.status)) {       // 못 찾음·하루 횟수를 다 씀·카카오 문제: 서버 안내 문구를 보여 주고 예전 직장은 그대로 둠
-      const kept = workplace ? ` (지금 직장: ${workplace.address} 그대로)` : '';
-      msg.textContent = (await res.json()).detail + kept;
-      return;
-    }
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const { results } = await res.json();
-    if (results.length === 1) pickWorkplace(results[0]);   // 정확한 주소 등 후보가 하나면 바로 선택
-    else showWorkplaces(results);
+    const at = await getJson('/location?' + new URLSearchParams({ region_code, dong, jibun, building_name }));
+    if (h.b !== b) return;
+    b.latitude = at.latitude; b.longitude = at.longitude; h.place = '';
   } catch (err) {
-    if (workplace !== before) return;
-    console.error('[RHC] /geocode 요청 실패', err);
-    msg.textContent = SERVER_DOWN;
-  } finally {
-    btn.disabled = false;
+    if (h.b !== b) return;
+    console.error('[RHC] /location 요청 실패', err);
+    h.place = err.status === 404 ? 'none' : 'fail';
   }
+  syncCommute(k); refresh(k, 'way');
 }
 
-// 후보 목록 (건물 검색 목록과 같은 모양). r = { name, address, category, latitude, longitude, approx }
-function showWorkplaces(results) {
-  $('workMsg').textContent = `후보 ${results.length}개 · 클릭해서 선택` + (results.length >= MAX_WORKPLACES ? NARROW_HINT : '');
-  results.forEach(r => addRow($('workRes'), r.name, r.name === r.address ? r.category : `${r.address} · ${r.category}`, () => pickWorkplace(r)));
-}
-
-// 후보 하나를 직장으로: 지도 이름표 + A·B 통근 시간 다시 추정
-function pickWorkplace(r) {
-  workplace = { address: r.name, latitude: r.latitude, longitude: r.longitude };
-  clearList($('workRes'));
-  setWorkplace(workplace);
-  const where = r.name === r.address ? r.name : `${r.name} (${r.address})`;
-  $('workMsg').textContent = `직장: ${where}`
-    + (r.approx ? ' · 대략적인 위치(동네 중심)입니다. 정확한 주소나 역 이름을 넣으면 더 정확해요.' : '');
-  if (!r.approx) $('cond').open = false;              // 내 조건을 접어 매물 칸을 올림. 대략적인 위치면 위 안내를 볼 수 있게 접지 않음
-  updateCommutes();                                   // 새 직장 기준으로 A·B 통근 시간 다시 추정
-}
-
-// 고른 직장을 지움 (지도 이름표의 ✕). A·B 의 자동 통근 시간·교통비와 경로 선도 지움
-function clearWorkplace() {
-  workplace = null;
-  $('workMsg').textContent = WORK_HINT;
-  $('work').value = '';
-  setWorkplace(null);
-  clearCommute('A');
-  clearCommute('B');
-  render();
-}
-
-/* ── 4-10 통근 시간 (대중교통·도보·자가용 = 카카오 경로, 못 받으면 직선 추정) ── */
-// 서버(/route → 카카오)에서 고른 수단의 경로를 받아 편도 통근(분)을 채움. 못 받으면 직선거리로 추정
-// 경로는 이 화면의 routeOf 에만 두고 저장하지 않음 (카카오 정책: 실시간 호출만). 건물이나 직장이 바뀌면 버리고 새로 받음
-// { b: 건물, w: 직장, jobs: { transit·walk·car: { status: 'loading'|'ok'|'fail'|'quota', routes: [...], departure } } }
-const routeOf = { A: null, B: null };
-const ROUTE_FAIL = { fail: '(경로 실패 → 직선 추정)', quota: '(오늘 경로 한도 끝 → 직선 추정)' };
-const NO_ROUTE = { fail: '경로를 찾지 못했어요', quota: '오늘 경로 한도가 끝났어요' };       // 먼 통근이라 추정하지 않을 때
-
-// 통근 시간(t)·교통비(f)를 직접 고쳤는지. 고친 값은 집·직장·통근 수단·경로를 바꾸거나 칸을 비울 때까지 그대로 둠
-const edited = { tA: false, tB: false, fA: false, fB: false };
-const TO_AUTO = '(지우면 돌아와요)';
-
-// 집·직장·통근 수단·경로를 바꿨을 때: 고친 값은 앞의 길에 맞춘 것이므로 다시 자동으로 채우게 함
-function forgetEdits(p) {
-  edited['t' + p] = edited['f' + p] = false;
-}
-
-// 매물 p 의 편도 통근(분)·월 교통비·지도 선을 지금 건물·직장·통근 수단에 맞게 채움
-function updateCommute(p) {
-  fillCommute(p);
-  applyFare(p);
-  drawRoute(p);
-}
-
-// 집이나 직장을 지웠을 때: 자동으로 채운 통근 시간·교통비를 비우고 경로 선을 지움 (직접 고친 값은 그대로)
-function clearCommute(p) {
-  if (!edited['t' + p]) $('t' + p).value = '';
-  if (!edited['f' + p]) $('f' + p).value = '';
-  updateCommute(p);
-}
-
-// 매물 p 의 집에서 직장까지 직선거리(km)
-const kmToWork = p => distanceKm(picked[p].latitude, picked[p].longitude, workplace.latitude, workplace.longitude);
-
-// 직장과 매물 p 의 건물 위치가 모두 있으면 편도 통근(분)을 채우고 근거를 보여 줌. 하나라도 없으면 입력값 그대로 둠
-// 좌표는 지도(coords)가 아니라 picked·workplace 에서 가져옴: 지도를 못 불러와도 동작
-function fillCommute(p) {
-  const b = picked[p], est = $('est' + p), auto = !edited['t' + p];
-  $('rtRow' + p).hidden = true;                       // 경로 고르기 칸은 대중교통 경로를 받았을 때만 보임
-  $('far' + p).textContent = '';
-  if (!workplace || !located(b)) { est.textContent = ''; return; }
-  const mode = $('cm' + p).value;                     // 매물마다 고른 통근 수단 (transit·car·walk)
-  const label = COMMUTE_MODES[mode].label;
-  const job = currentJob(p);
-  if (!job) { loadRoutes(p); return; }                // 이 건물·직장·수단의 경로가 아직 없으면 받기
-  if (job.status === 'loading') { est.textContent = `${label} 경로 찾는 중…`; return; }   // 숫자는 그대로 둠
-  const r = pickedRoute(p), km = kmToWork(p);
-  if (r) {
-    $('rtRow' + p).hidden = mode !== 'transit';
-    if (!auto) { est.textContent = `경로는 ${r.minutes}분 ${TO_AUTO}`; return; }
-    $('t' + p).value = r.minutes;
-    est.textContent = routeNote(mode, r, job.departure);
-    if (mode === 'transit' && km > FAR_KM) $('far' + p).textContent = KTX_NOTE;
-    return;
-  }
-  // 경로를 못 받음 → 직선거리로 추정. 너무 멀면 추정하지 않고 빈칸
-  const min = estimateCommute(km, mode);
-  if (min === null) {
-    if (auto) $('t' + p).value = '';
-    est.textContent = NO_ROUTE[job.status];
-    $('far' + p).textContent = fillInText([auto && '통근 시간', !edited['f' + p] && mode !== 'walk' && '교통비'].filter(Boolean));
-    return;
-  }
-  const why = ROUTE_FAIL[job.status];
-  if (!auto) {                                        // 직접 고친 값은 그대로 두고 추정치만 알려 줌
-    est.textContent = `${label} 추정은 약 ${min}분 ${why}`;
-    return;
-  }
-  $('t' + p).value = min;
-  est.textContent = `${label} · 직선 ${fmt(km)}km → 약 ${min}분 ${why}`;
-}
-
-// 지금 건물·직장·통근 수단의 경로 결과 (다른 건물·직장 것이거나 아직 없으면 null)
-function currentJob(p) {
-  const kept = routeOf[p];
-  if (!kept || kept.b !== picked[p] || kept.w !== workplace) return null;
-  return kept.jobs[$('cm' + p).value] || null;
-}
-
-// 지금 쓰는 경로 하나: 대중교통은 경로 칸에서 고른 것, 도보·자가용은 하나뿐. 아직 없거나 못 받았으면 null
-function pickedRoute(p) {
-  const job = currentJob(p);
-  if (!job || job.status !== 'ok') return null;
-  return $('cm' + p).value === 'transit' ? job.routes[$('rt' + p).selectedIndex] || job.routes[0] : job.routes[0];
-}
-
-// 매물 p 의 월 교통비: 고른 대중교통 경로의 요금 × 2 × 월 근무일로 채움. 직접 고친 값은 그대로 둠
-// 요금을 못 얻으면(경로 실패·요금 없음·자가용·도보) 빈칸으로 두고 직접 넣게 함
-function applyFare(p) {
-  const b = picked[p], note = $('fe' + p), r = pickedRoute(p);
-  const toll = r && r.toll != null ? `통행료 편도 ${r.toll.toLocaleString('ko-KR')}원` : '';   // 자가용만 있음. 직접 넣을 때도 보고 넣게 계속 보여 줌
-  note.textContent = toll;
-  if (!workplace || !located(b)) return;              // 위치가 아직 없으면 처음 값 그대로
-  const job = currentJob(p);
-  if (job && job.status === 'loading') return;        // 경로를 기다리는 중: 그대로 둠
-  const days = num('days'), fare = r ? monthlyFare(r.fare, days) : null, auto = !edited['f' + p];
-  if (fare === null) {
-    if (!auto) return;
-    $('f' + p).value = '';                            // 빈칸은 계산에서 0원
-    if ($('cm' + p).value !== 'walk' && (r || kmToWork(p) <= FAR_KM))   // 걸으면 교통비가 없음. 경로를 못 받은 먼 통근은 fillInText 가 같이 말함
-      note.textContent = (toll ? toll + ' · ' : '') + '교통비는 직접 넣어 주세요';
-    return;
-  }
-  const oneWay = `편도 교통비 ${r.fare.toLocaleString('ko-KR')}원${r.fare_max == null ? '' : '(최소 요금)'}`;
-  if (!auto) { note.textContent = `${oneWay} · 자동은 ${fmt(fare)}만원 ${TO_AUTO}`; return; }
-  $('f' + p).value = fare;
-  note.textContent = `${oneWay} × 2 × ${days}일`;
-}
-
-// 서버에 경로를 물어봄. from·to 에서 좌표만 보냄
-function requestRoute(from, to, mode) {
-  const spot = ({ latitude, longitude }) => ({ latitude, longitude });
-  return post('/route', { start: spot(from), end: spot(to), mode });
-}
-
-// 매물 p 의 건물 → 직장 경로를 지금 통근 수단으로 서버에서 받음
-async function loadRoutes(p) {
-  const b = picked[p], w = workplace, mode = $('cm' + p).value;
-  if (!routeOf[p] || routeOf[p].b !== b || routeOf[p].w !== w) routeOf[p] = { b, w, jobs: {} };   // 건물·직장이 바뀌었으면 옛 경로는 모두 버림
-  const kept = routeOf[p];
-  const job = kept.jobs[mode] = { status: 'loading', routes: [], departure: null };
-  updateCommute(p);                                   // '경로 찾는 중…' 표시
+// 주소나 지도로 고른 자리의 번지에 실거래 건물이 있으면 '거래' 줄에서 고를 수 있게 함
+async function loadLots(k) {
+  const h = S[k], b = h.b, r = regions.find(x => `${x.sido} ${x.name}`.trim() === b.lot.region);
+  const params = new URLSearchParams({ q: `${b.lot.dong} ${b.lot.jibun}` });
+  if (r) params.set('region_code', r.code);
   try {
-    const res = await requestRoute(b, w, mode);
-    if (res.status === 429) job.status = 'quota';     // 카카오 하루 한도를 다 씀
+    const rows = (await getJson('/buildings?' + params)).filter(x => sameLot(x, b.lot));
+    if (h.b === b) { h.lots = rows; refresh(k, 'deal'); }
+  } catch (err) { console.error('[RHC] /buildings 요청 실패', err); }
+}
+
+/* ── 5 직장과 통근 (카카오 경로, 못 받으면 직선거리로 어림) ── */
+function setWork(w) {
+  S.work = w;
+  ['A', 'B'].forEach(k => {
+    const h = S[k];
+    if (w && located(h.b)) h.minEdited = h.fareEdited = false;
+    h.route = 0; syncCommute(k);
+  });
+}
+const kmToWork = h => distanceKm(h.b.latitude, h.b.longitude, S.work.latitude, S.work.longitude);
+const currentJob = h => (h.paths && h.paths.b === h.b && h.paths.w === S.work ? h.paths.jobs[h.mode] : null) || null;   // 지금 집·직장·수단의 경로 (옛것이면 null)
+const pickedRoute = h => { const job = currentJob(h); return job && job.status === 'ok' ? job.routes[h.route] || job.routes[0] : null; };
+
+// 편도 분과 월 교통비를 지금 집·직장·수단·경로에 맞춤. 직접 고친 값은 그대로 둠
+function syncCommute(k) {
+  const h = S[k], set = (min, fare) => { if (!h.minEdited) h.min = min; if (!h.fareEdited) h.fare = fare; };
+  if (!S.work || !located(h.b)) { set('', ''); return; }
+  const job = currentJob(h), r = pickedRoute(h);
+  if (!job) { set('', ''); loadRoutes(k); return; }
+  if (job.status === 'loading') return;
+  const min = r ? r.minutes : estimateCommute(kmToWork(h), h.mode), fare = r ? monthlyFare(r.fare, S.cond.days) : null;
+  set(min === null ? '' : min, fare === null ? '' : fare);
+}
+async function loadRoutes(k) {
+  const h = S[k], b = h.b, w = S.work, mode = h.mode;
+  if (!h.paths || h.paths.b !== b || h.paths.w !== w) h.paths = { b, w, jobs: {} };
+  const kept = h.paths, job = kept.jobs[mode] = { status: 'loading', routes: [], departure: null };
+  const spot = ({ latitude, longitude }) => ({ latitude, longitude });
+  try {
+    const res = await post('/route', { start: spot(b), end: spot(w), mode });
+    if (res.status === 429) job.status = 'quota';       // 오늘 조회 한도를 다 씀
+    else if (res.status === 404) job.status = 'none';   // 갈 수 있는 길이 없음
     else if (!res.ok) throw new Error('HTTP ' + res.status);
-    else {
-      const data = await res.json();
-      job.routes = data.routes;
-      job.departure = data.departure;                 // 자가용만 있음 (다음 평일 아침 8시)
-      job.status = 'ok';
-    }
+    else Object.assign(job, await res.json(), { status: 'ok' });
   } catch (err) {
     console.error('[RHC] /route 요청 실패', err);
     job.status = 'fail';
   }
-  if (routeOf[p] !== kept) return;                    // 그 사이 건물이나 직장이 바뀌었으면 옛 결과는 버림
-  if (mode === 'transit' && job.status === 'ok') fillRoutes(p, job.routes);
-  updateCommute(p);                                   // 그 사이 수단을 바꿨어도 지금 고른 수단으로 채워짐
-  render();
+  if (h.paths !== kept) return;                         // 그 사이 집이나 직장이 바뀌었으면 버림
+  syncCommute(k); refresh(k, 'way');
+}
+function wayText(h) {
+  const job = currentJob(h);
+  if (h.min === '') return h.place === 'loading' || job && job.status === 'loading' ? '찾는 중' : '넣기';
+  return `${COMMUTE_MODES[h.mode].label} ${!h.minEdited && !pickedRoute(h) ? '약 ' : ''}${fmt(num(h.min))}분`;
+}
+// '통근'을 열었을 때의 안내. 한 줄에 하나씩
+function wayNotes(h) {
+  if (h.place === 'none') return ['건물 위치를 찾지 못했어요.'];
+  if (h.place === 'fail') return ['카카오에 연결하지 못했어요.'];
+  if (!S.work || !located(h.b)) return [];
+  const job = currentJob(h), r = pickedRoute(h), far = kmToWork(h) > FAR_KM, notes = [];
+  if (!job || job.status === 'loading') return ['경로를 찾는 중이에요.'];
+  if (r) {
+    notes.push(h.minEdited ? `경로는 ${r.minutes}분이에요. 지우면 돌아와요.` : h.mode === 'transit' ? '기다리는 시간은 빠져 있어요.' : routeNote(h.mode, r, job.departure));
+    if (h.mode === 'transit' && far) notes.push('KTX와 고속버스는 빠졌을 수 있어요.');
+    if (r.toll != null) notes.push(`통행료 편도 ${fmt(r.toll)}원`);
+  } else {
+    notes.push({ none: '경로를 찾지 못했어요.', quota: '오늘 경로 조회를 다 썼어요.', fail: '카카오에 연결하지 못했어요.' }[job.status]);
+    if (!far) notes.push('직선거리로 어림한 시간이에요.');
+  }
+  const blank = [h.min === '' && '통근 시간', h.fare === '' && h.mode !== 'walk' && '교통비'].filter(Boolean);
+  if (blank.length) notes.push(fillInText(blank));
+  return notes;
 }
 
-// 경로 고르기 칸 채우기 (0번 = 가장 빠른 경로가 선택됨). 한 줄 = 전체 시간·요금 <b> + 탈것마다 걸리는 시간 <span>. 접힌 칸에는 뒤쪽만 보임 (CSS 2-10)
-function fillRoutes(p, routes) {
-  const box = $('rt' + p), piece = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
-  box.replaceChildren(...box.querySelectorAll('button'), ...routes.map((r, i) => {   // button 은 접힌 칸의 모양이라 그대로 둠
-    const option = new Option('', i), total = piece('b', routeTotal(r));
-    total.append(piece('i', ' · '));                  // 한 줄로 이어서 보여 주는 브라우저에서만 보이는 점
-    option.append(total, ...routeLegs(r).flatMap((leg, n) => [n ? ' · ' : '', piece('span', leg)]));
-    return option;
+/* ── 6 부품 ── */
+function numBox(id, label, value, onInput, props = {}) {
+  const show = v => (v === '' || v == null ? '' : num(v).toLocaleString('ko-KR', { maximumFractionDigits: 3 }));
+  const input = el('input', { id, type: 'text', inputmode: 'decimal', autocomplete: 'off', ...props, on: {
+    input: () => { onInput(input.value.trim()); paint(); },
+    blur: () => { input.value = show(input.value.trim()); } } });
+  input.value = show(value); input.show = v => { if (document.activeElement !== input) input.value = show(v); };
+  return { input, node: el('label', { class: 'num' }, el('span', {}, label), input) };
+}
+function pick(name, items, value, onPick) {
+  const s = el('select', { 'aria-label': name, disabled: items.length < 2, on: { change: () => onPick(s.value) } }, items.map(([v, t]) => el('option', { value: v }, t)));
+  s.value = value; return el('span', { class: 'sel' }, s, icon(DOWN_ARROW));
+}
+const seg = (name, items, value, onPick) => el('div', { class: 'seg', role: 'group', 'aria-label': name }, items.map(([v, t, ok = true]) =>
+  el('button', { type: 'button', 'aria-pressed': String(v === value), disabled: !ok, on: { click: () => onPick(v) } }, t)));
+const item = (onClick, ...kids) => el('li', {}, el('button', { class: 'item', type: 'button', on: { click: onClick } }, ...kids));
+const retry = go => el('button', { class: 'link', type: 'button', on: { click: go } }, '다시 시도');
+// 목록에 보일 곳: '서울 종로구 교북동 126', 도의 시는 '남양주시 다산동 4433' 처럼 짧게
+const placeOf = b => `${b.region.replace(/^\S+ (?=\S+시(\s|$))/, '')} ${b.dong} ${b.jibun}`.trim();
+const buildingRow = (b, onPick) => { const li = item(() => onPick(b), el('span', { class: 'cut', style: 'font-weight:500' }, buildingLabel(b)), el('span', { class: 'mute cut' }, placeOf(b)), el('span', { class: 'v mute' }, `${b.deal_count}건`)); li.title = `${b.house_type}, ${b.region} ${b.dong} ${b.jibun}`; return li; };
+
+// 집 찾기: 검색칸 input 에 이어 붙는 지역·종류 칸과 결과 목록. 처음 화면과 '집 바꾸기'가 같이 씀
+function finder(input, onPick) {
+  const f = S.find, msg = el('p', { class: 'mute msg', role: 'status', hidden: true }), list = el('ul', { class: 'scroll' }), filters = el('div', { class: 'filters' });
+  const addr = el('button', { class: 'item addr', type: 'button', hidden: true, on: { click: findAddress } }, '주소로 찾기');
+  const q = () => input.value.trim(), say = text => { msg.textContent = text; msg.hidden = !text; };
+  let timer, asked = 0;                                 // asked: 마지막에 물어본 번호. 늦게 온 옛 답은 버림
+  const choose = b => { stop(); onPick(b); };
+  function stop() { clearTimeout(timer); asked++; }
+  function drawFilters() {
+    const cities = f.sido ? regionNames(regions, f.sido) : [], places = cities.flatMap(c => {
+      const gus = regionNames(regions, f.sido, c); return gus.length ? [[c, `${c} 전체`], ...gus.map(g => [`${c}|${g}`, `${c} ${g}`])] : [[c, c]]; });
+    const moved = () => { drawFilters(); moveToRegion(); search(); };
+    filters.replaceChildren(
+      pick('시·도', [['', '전체 지역'], ...regionNames(regions).map(x => [x, x])], f.sido, v => { f.sido = v; f.place = ''; moved(); }),
+      pick('시·군·구', [['', '시·군·구'], ...places], f.place, v => { f.place = v; moved(); }),
+      pick('집 종류', [['', '전체 종류'], ['아파트', '아파트'], ['오피스텔', '오피스텔'], ['연립다세대', '연립다세대']], f.type, v => { f.type = v; search(); }));
+  }
+  async function search() {
+    stop();
+    const mine = asked, word = q();
+    addr.hidden = !hasNumber(word);
+    if (!word) { list.replaceChildren(); say(''); return; }
+    const params = new URLSearchParams({ q: word });
+    if (areaCode()) params.set('region_code', areaCode());
+    if (f.type) params.set('house_type', f.type);
+    try {
+      const rows = await getJson('/buildings?' + params);
+      if (mine !== asked) return;
+      list.replaceChildren(...rows.map(b => buildingRow(b, choose)));
+      say(!rows.length ? (hasNumber(word) ? '찾는 건물이 없어요.' : '찾는 건물이 없어요. 번지로도 찾아보세요.') : rows.length === MAX_BUILDINGS ? `${MAX_BUILDINGS}곳까지만 보여요. 지역을 골라 보세요.` : '');
+    } catch (err) {
+      if (mine !== asked) return;
+      console.error('[RHC] /buildings 요청 실패', err);
+      list.replaceChildren(); say(DOWN);
+    }
+  }
+  async function findAddress() {                        // 실거래에 없는 집(다가구 등): 주소로 위치만 찾음
+    stop();
+    const mine = asked, params = new URLSearchParams({ q: q() });
+    if (areaCode()) params.set('region_code', areaCode());
+    say('주소를 찾는 중이에요.'); list.replaceChildren();
+    const home = r => choose({ building_name: r.name, latitude: r.latitude, longitude: r.longitude, lot: r.lot });
+    try {
+      const { results } = await getJson('/address?' + params);
+      if (mine !== asked) return;
+      if (results.length === 1) { home(results[0]); return; }
+      say(results.length >= MAX_PLACES ? '더 자세히 넣으면 좁혀져요.' : '');
+      list.replaceChildren(...results.map(r => item(() => home(r), el('span', { class: 'cut', style: 'font-weight:500' }, r.name), el('span', { class: 'mute cut' }, r.address))));
+    } catch (err) {
+      if (mine !== asked) return;
+      say({ 404: '주소를 찾지 못했어요.', 429: '오늘 조회를 다 썼어요.', 502: '카카오에 연결하지 못했어요.' }[err.status] || DOWN);
+    }
+  }
+  input.oninput = () => { stop(); timer = setTimeout(search, 300); };                  // 0.3초 동안 입력이 없을 때만 요청
+  input.onkeydown = e => { const first = list.querySelector('button'); if (first && (e.key === 'ArrowDown' || e.key === 'Enter')) { e.preventDefault(); first.focus(); } };
+  drawFilters();
+  return { nodes: [filters, msg, list, addr], search, stop, drawFilters };
+}
+
+// 직장 찾기: 카카오를 부르므로 Enter 나 '찾기'를 눌렀을 때만 물어봄
+function workFinder(input, onPick) {
+  const msg = el('p', { class: 'mute msg', role: 'status', hidden: true }), list = el('ul', { class: 'scroll' });
+  const say = text => { msg.textContent = text; msg.hidden = !text; };
+  let asked = 0, busy = false, answered = false;         // busy: 기다리는 중, answered: 지금 글자의 결과가 나와 있음
+  function stop() { asked++; busy = answered = false; }
+  async function search() {
+    const query = input.value.trim();
+    if (!query || busy) return;                         // 기다리는 동안 또 눌러도 카카오에는 한 번만 물어봄
+    stop(); busy = true;
+    const mine = asked;
+    say('찾는 중이에요.'); list.replaceChildren();
+    try {
+      const results = await askWork(query);
+      if (mine !== asked) return;
+      if (results.length === 1) { stop(); onPick(results[0]); return; }
+      busy = false; answered = true;
+      say(results.length >= MAX_PLACES ? '더 자세히 넣으면 좁혀져요.' : '');
+      list.replaceChildren(...results.map(r => item(() => { stop(); onPick(r); }, el('span', { class: 'cut', style: 'font-weight:500' }, r.name), el('span', { class: 'v mute cut', style: 'flex:0 1 auto' }, r.name === r.address ? r.category : r.address))));
+    } catch (err) {
+      if (mine !== asked) return;
+      busy = false;
+      say({ 404: '찾지 못했어요. 역이나 주소로 넣어 보세요.', 429: '오늘 조회를 다 썼어요.', 502: '카카오에 연결하지 못했어요.' }[err.status] || DOWN);
+    }
+  }
+  input.oninput = () => { stop(); say(''); list.replaceChildren(...(input.value.trim() ? [item(search, el('span', { style: 'color:var(--link);font-weight:500' }, '찾기'))] : [])); };
+  input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (answered) list.querySelector('button').focus(); else search(); } else if (e.key === 'ArrowDown' && list.querySelector('button')) { e.preventDefault(); list.querySelector('button').focus(); } };
+  return { nodes: [msg, list], search: input.oninput, stop };
+}
+async function askWork(query) {                         // 고른 집 → 고른 지역 → 지도 한가운데에서 가까운 곳부터
+  const res = await post('/geocode', { query, ...workplaceNear([S.A.b, S.B.b], [areaCode()], mapCenter()) });
+  if (!res.ok) throw Object.assign(new Error('HTTP ' + res.status), { status: res.status });
+  return (await res.json()).results;
+}
+
+function condFields() {
+  const c = S.cond, set = k => v => { c[k] = num(v); if (k === 'days') ['A', 'B'].forEach(syncCommute); };
+  const wrap = el('div', { class: 'n3' }), draw = () => wrap.replaceChildren(
+    el('div', { class: 'num' }, el('span', {}, '방식'), pick('소득 방식', [['income', '월급'], ['wage', '시급']], c.mode, v => { c.mode = v; draw(); paint(); })),
+    c.mode === 'wage' ? numBox('wage', '시급 원', c.wage, set('wage')).node : numBox('income', '월급 만원', c.income, set('income')).node,
+    numBox('hours', '하루 시간', c.hours, set('hours')).node, numBox('days', '월 근무일', c.days, set('days')).node, numBox('saving', '예금리 %', c.savingRate, set('savingRate')).node,
+    el('div', { class: 'num' }, el('span', {}, '시간 가치'), pick('시간 가치', TIME_VALUES.map(t => [String(t.value), t.value + '%']), String(c.timeValue), v => { c.timeValue = +v; paint(); })));
+  draw(); return wrap;
+}
+
+/* ── 7 왼쪽 카드 ── */
+const boxes = { A: {}, B: {} };
+['A', 'B'].forEach(k => {
+  const make = (key, label) => { const x = numBox(key + k, label, S[k][key], v => { S[k][key] = v; if (key === 'deposit') setLoan(S[k]); }, { placeholder: '만원' }); boxes[k][key] = x.input; return x.node; };
+  $('home' + k).append(
+    el('button', { class: 'row first', type: 'button', 'data-p': 'find', 'data-k': k }, el('span', { class: 'badge ' + k }, k), el('span', { class: 'name cut', id: 'name' + k }), el('span', { class: 'v mute', id: 'size' + k, style: 'white-space:nowrap;font-size:14px' })),
+    el('div', { class: 'n4' }, make('deposit', '보증금'), make('rent', '월세'), make('mgmt', '관리비'), make('util', '공과금')),
+    el('div', {}, [['deal', '거래'], ['way', '통근'], ['loan', '대출']].map(([p, t]) => el('button', { class: 'row', type: 'button', 'data-p': p, 'data-k': k }, el('span', { class: 'mute' }, t), el('span', { class: 'v cut', id: p + k })))));
+});
+document.querySelectorAll('.row').forEach(r => { r.append(icon(RIGHT)); r.addEventListener('click', () => togglePanel(r.dataset.p, r.dataset.k, r)); });
+
+/* ── 8 연 내용 (표 자리, 거래는 지도 자리까지) ── */
+let opener = null, finding = null;                      // 눌렀던 줄, 지금 열린 찾기
+function togglePanel(p, k, from) {
+  const same = S.panel && S.panel.p === p && S.panel.k === k;
+  opener = from || opener; S.panel = same ? null : { p, k };
+  drawPanel(); paint();
+  if (S.panel) ($('panel').querySelector('.find') || $('panel').querySelector('.ph .link')).focus({ preventScroll: true });
+}
+function closePanel() { if (!S.panel) return; S.panel = null; drawPanel(); paint(); if (opener) opener.focus({ preventScroll: true }); }
+// 열린 내용을 다시 그림. 굴린 자리와, 키보드로 있던 단추를 그대로 지킴
+function redraw() {
+  if (S.panel && ['find', 'work', 'cond'].includes(S.panel.p)) { paint(); return; }      // 찾거나 넣는 중인 글자를 지우지 않게
+  const box = $('panel'), scroll = () => box.querySelector('.scroll'), top = scroll() ? scroll().scrollTop : 0;
+  const same = (x, y) => x.tagName === y.tagName && (x.id || x.ariaLabel || x.textContent) === (y.id || y.ariaLabel || y.textContent);
+  const all = () => [...box.querySelectorAll('button, select, input')], at = document.activeElement, nth = all().filter(x => same(x, at)).indexOf(at);
+  drawPanel(); paint();
+  if (scroll()) scroll().scrollTop = top;
+  if (nth >= 0) { const again = all().filter(x => same(x, at)); (again[nth] || again[0] || box.querySelector('.ph .link') || document.body).focus({ preventScroll: true }); }
+}
+// 늦게 온 답을 화면에 반영: 집 k 의 p 를 열어 둔 상태면 다시 그림 (글자를 넣는 중이면 그대로 둠)
+const typing = () => document.activeElement.tagName === 'INPUT' && $('panel').contains(document.activeElement);
+let skipped = false;                                    // 글자를 넣는 중이라 미룬 것이 있는지
+function refresh(k, p) {
+  const o = S.panel, here = o && o.p === p && o.k === k;
+  if (here && !typing()) redraw(); else { skipped = skipped || !!here; paint(); }
+}
+$('panel').addEventListener('focusout', () => setTimeout(() => { if (skipped && S.panel && !typing()) { skipped = false; redraw(); } }, 200));      // 칸에서 나오면 미룬 것을 그림. 나오면서 누른 단추가 먼저 눌리게 조금 늦게
+
+function drawPanel() {
+  const box = $('panel'), open = S.panel;
+  if (finding) finding.stop(); finding = null;
+  box.hidden = $('veil').hidden = !open; $('tbl').hidden = !!open && wide.matches;
+  const hide = !!open && open.p === 'deal';             // '거래'는 지도 자리까지 씀
+  if (hide && map && $('kmap').offsetWidth) mapKept = map.getCenter();
+  $('app').classList.toggle('wide', hide);
+  if (!open) { box.replaceChildren(); return; }
+  const { p, k } = open, h = S[k], title = { find: '집 바꾸기', deal: '거래', way: '통근', loan: '대출', work: '직장', cond: '조건' }[p];
+  const body = { find: findBody, work: workBody, cond: () => [condFields(), el('p', { class: 'mute', id: 'hourText' })], deal: dealBody, way: wayBody, loan: loanBody }[p](h, k);
+  box.replaceChildren(el('p', { class: 'mini', id: 'mini' }),
+    el('div', { class: 'ph' }, k ? el('span', { class: 'badge ' + k }, k) : null, el('h2', {}, title), el('button', { class: 'link', type: 'button', on: { click: closePanel } }, '닫기')), ...body.filter(x => x));
+}
+function findBody(h, k) {
+  const i = el('input', { class: 'find', type: 'search', maxlength: 100, placeholder: '건물명, 주소', 'aria-label': '집 찾기', autocomplete: 'off' });
+  finding = finder(i, b => { setHome(k, b); closePanel(); });
+  return [i, ...finding.nodes];
+}
+function workBody() {
+  const i = el('input', { class: 'find', type: 'search', maxlength: 100, placeholder: '역, 회사, 주소', 'aria-label': '직장 찾기', autocomplete: 'off' });
+  finding = workFinder(i, w => { setWork(w); closePanel(); });
+  return [i, ...finding.nodes];
+}
+const SORTS = { recent: () => 0, depAsc: (x, y) => x.deposit - y.deposit, depDesc: (x, y) => y.deposit - x.deposit, rentAsc: (x, y) => x.monthly_rent - y.monthly_rent, rentDesc: (x, y) => y.monthly_rent - x.monthly_rent };
+const SORT_NAMES = [['recent', '최근순'], ['depAsc', '보증금 낮은순'], ['depDesc', '보증금 높은순'], ['rentAsc', '월세 낮은순'], ['rentDesc', '월세 높은순']];
+function dealBody(h, k) {
+  if (h.lots.length && !h.deals.length) return [el('p', { class: 'mute' }, '이 번지에 실거래 건물이 있어요.'), el('ul', { class: 'scroll' }, h.lots.map(b => buildingRow(b, x => { setHome(k, x); redraw(); })))];
+  if (h.dealState === 'fail') return [el('p', { class: 'mute' }, '거래를 불러오지 못했어요.'), el('div', {}, retry(() => { loadDeals(k); redraw(); }))];
+  if (!h.deals.length) return [el('p', { class: 'mute' }, !h.b ? '집을 먼저 골라 주세요.' : h.dealState === 'loading' ? '거래를 불러오는 중이에요.' : '거래가 없어요. 금액을 직접 넣어 주세요.')];
+  const has = t => h.deals.some(d => areaKey(d) === h.area && d.deal_type === t), now = typed(h), count = areaCounts(now);
+  const fix = () => { if (!has(h.type)) h.type = otherType(h.type); h.kind = kindForArea(typed(h), h.area, h.kind); latest(h); redraw(); };       // 그 면적에 있는 유형·계약 구분으로 맞춤
+  const rows = [...dealsFor(now, h.area, h.kind)].sort(SORTS[h.sort]).slice(0, MAX_ROWS);                                                        // 모두 정렬한 다음 앞의 20건
+  return [el('div', { class: 'dealgrid' },
+    el('div', { class: 'stack' },
+      seg('계약 유형', ['월세', '전세'].map(t => [t, t, has(t)]), h.type, t => { h.type = t; fix(); }),
+      h.kind ? seg('계약 구분', KINDS.map(x => [x, x, dealsFor(now, h.area, x).length > 0]), h.kind, x => { h.kind = x; latest(h); redraw(); }) : '',
+      pick('면적', areaList(h.deals).map(a => { const c = count[a]; return [String(a), `${a}㎡, ` + (c ? (!h.kind ? `${c.전체}건` : c[h.kind] ? `${c[h.kind]}건` : `${otherKind(h.kind)} ${c[otherKind(h.kind)]}건`) : `${otherType(h.type)}만`)]; }), String(h.area), a => { h.area = +a; fix(); }),
+      pick('정렬', SORT_NAMES, h.sort, v => { h.sort = v; redraw(); })),
+    el('div', { class: 'scroll' }, el('table', { class: 'deals' },
+      el('thead', {}, el('tr', {}, ['계약일', '층', '보증금', '월세'].map(t => el('th', { scope: 'col' }, t)))),
+      el('tbody', {}, rows.map(d => el('tr', { class: d === h.deal ? 'on' : null, on: { click: () => { useDeal(h, d); redraw(); } } },
+        el('td', {}, el('button', { type: 'button', 'aria-pressed': String(d === h.deal) }, `${d.deal_year % 100}.${d.deal_month}.${d.deal_day}`)),
+        el('td', {}, d.floor ? `${d.floor}층` : '-'), el('td', {}, fmt(d.deposit)), el('td', {}, fmt(d.monthly_rent))))))))];
+}
+function wayBody(h, k) {
+  const job = currentJob(h), r = pickedRoute(h), routes = job && job.status === 'ok' ? job.routes : [], again = h.place === 'fail' ? () => { locate(k); redraw(); } : job && job.status === 'fail' ? () => { delete h.paths.jobs[h.mode]; syncCommute(k); redraw(); } : null;
+  // 칸을 비우고 나오면 자동 값으로. 바로 다시 그리면 나오면서 누른 단추가 사라져 안 눌리므로, 그리는 것은 focusout 에 미룸
+  const box = (id, label, key) => { const x = numBox(id, label, h[key], v => { h[key] = v; h[key + 'Edited'] = true; }); x.input.addEventListener('blur', () => { if (h[key] === '') { h[key + 'Edited'] = false; syncCommute(k); x.input.show(h[key]); skipped = true; paint(); } }); return x.node; };
+  return [
+    seg('통근 수단', ['transit', 'car', 'walk'].map(m => [m, COMMUTE_MODES[m].label]), h.mode, m => { Object.assign(h, { mode: m, route: 0, minEdited: false, fareEdited: false }); syncCommute(k); redraw(); }),
+    el('div', { class: 'scroll' },
+      !h.b ? el('p', { class: 'mute' }, '집을 먼저 골라 주세요.') : !S.work ? el('p', { class: 'mute' }, '직장을 넣으면 경로가 나와요.') : '',
+      routes.flatMap((x, i) => [el('button', { class: 'item', type: 'button', 'aria-pressed': String(x === r), on: { click: () => { Object.assign(h, { route: i, minEdited: false, fareEdited: false }); syncCommute(k); redraw(); } } },
+        el('span', { class: 'cut' }, x.rides.map(y => y.name).join(', ') || '추천 경로'), el('span', { class: 'v' }, [`${x.minutes}분`, fareText(x)].filter(Boolean).join(', '))),
+      x === r && x.rides.length ? el('p', { class: 'legs mute' }, [...x.rides, ...(x.walk_minutes ? [{ name: '도보', minutes: x.walk_minutes }] : [])].map(y => el('span', {}, `${y.name} ${y.minutes}분`))) : ''])),
+    el('div', { class: 'notes mute' }, el('div', { id: 'notes' }), again ? retry(again) : ''),
+    el('div', { class: 'n2' }, box('min', '편도 분', 'min'), box('fare', '월 교통비 만원', 'fare'))];
+}
+function loanBody(h) {
+  const pct = numBox('pct', '비율 %', h.pct, v => { h.pct = num(v); h.by = 'pct'; setLoan(h); amt.input.show(h.amt); }), amt = numBox('amt', '금액 만원', h.amt, v => { h.amt = v; h.by = 'amt'; setLoan(h); pct.input.show(h.pct); });
+  return [el('div', { class: 'n3' }, pct.node, amt.node, numBox('rate', '금리 %', h.rate, v => { h.rate = num(v); }).node), el('div', { class: 'pay', id: 'loanText' })];
+}
+
+/* ── 9 그리기 ── */
+const listing = k => { const h = S[k]; return { name: k, deposit: num(h.deposit), loanAmount: num(h.amt), loanRate: num(h.rate), rent: num(h.rent), mgmt: num(h.mgmt), util: num(h.util), commuteMin: num(h.min), noCommute: h.min === '', fare: num(h.fare), area: h.deal ? areaKey(h.deal) : 0 }; };
+function dealLine(h) {
+  if (h.deal) return `${h.deal.deal_month}.${h.deal.deal_day} ${h.kind || h.type}` + (h.deal.floor ? `, ${h.deal.floor}층` : '');
+  return h.lots.length ? `건물 ${h.lots.length}곳 있음` : { loading: '불러오는 중', fail: '불러오지 못함' }[h.dealState] || '없음';
+}
+function paint() {
+  const c = S.cond, hourly = hourlyWage(c), ctx = { days: c.days, hourly, timeValue: c.timeValue, savingRate: c.savingRate };
+  $('app').classList.toggle('start', S.view === 'start');
+  const raw = { A: listing('A'), B: listing('B') }, r = { A: calcListing(raw.A, ctx), B: calcListing(raw.B, ctx) };
+  const ok = { A: listingReady(raw.A), B: listingReady(raw.B) }, both = ok.A && ok.B, cmp = compareListings(r.A, r.B);
+  const pay = c.mode === 'wage' ? `시급 ${fmt(c.wage)}원` : `월급 ${fmt(c.income)}만원`;
+  $('condText').textContent = `${pay}, 월 ${c.days}일 근무`; $('vCond').textContent = `${pay}, 월 ${c.days}일`;
+  $('vWork').textContent = S.work ? S.work.name : '넣기';
+  ['A', 'B'].forEach(k => {
+    const h = S[k];
+    $('name' + k).textContent = h.b ? buildingLabel(h.b) : '집 고르기';
+    $('size' + k).textContent = h.deal ? `${h.area}㎡, ${fmt(toPyeong(h.area))}평` : '';
+    $('deal' + k).textContent = dealLine(h); $('way' + k).textContent = wayText(h);
+    $('loan' + k).textContent = num(h.amt) ? `${fmt(num(h.pct))}%, 연 ${h.rate}%` : '없음';
+    for (const key in boxes[k]) { const i = boxes[k][key]; i.show(h[key]); i.classList.toggle('blank', h[key] === ''); }
+  });
+  document.querySelectorAll('.row').forEach(x => x.setAttribute('aria-expanded', String(!!S.panel && S.panel.p === x.dataset.p && S.panel.k === x.dataset.k)));
+  const tenth = n => Math.round(n * 10) / 10, gapShown = Math.max(.1, Math.abs(tenth(r.A.total) - tenth(r.B.total)));      // 화면에 적힌 두 합계의 차이
+  const waiting = both && ['A', 'B'].some(k => S[k].min === '' && wayText(S[k]) === '찾는 중');
+  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : resultText(both && cmp.winner ? { ...cmp, diff: gapShown } : cmp, both);
+  $('say').textContent = say; $('sub').replaceChildren(...(sub.length ? sub : ['\u00a0']).map(x => el('span', {}, x))); if ($('mini')) $('mini').textContent = say;
+  const some = test => ['A', 'B'].some(k => test(S[k]));
+  $('note').textContent = !both || waiting ? '' : r.A.noCommute && r.B.noCommute ? (S.work ? '통근 시간이 빠져 있어요.' : '직장을 넣으면 통근도 비교해요.')
+    : S.work && S.work.approx ? '직장 위치가 대략적이에요.' : some(h => h.mgmt === '' || h.util === '') ? '빈칸은 0원으로 계산했어요.'
+    : some(h => h.fare === '' && h.mode !== 'walk') ? '교통비가 빠져 있어요.' : '';
+  $('size').textContent = both && cmp.areaGap ? (r.A.area > r.B.area ? 'A' : 'B') + `가 ${fmt(Math.abs(r.A.pyeong - r.B.pyeong))}평 넓어요` : '';
+  const max = Math.max(ok.A ? r.A.total : 0, ok.B ? r.B.total : 0) || 1;
+  $('bars').replaceChildren(...['A', 'B'].map(k => {
+    const x = r[k], w = v => `width:${(ok[k] ? v / max * 100 : 0).toFixed(2)}%`, gap = 1 - x.total / max;
+    return el('div', { class: 'bar' + k }, el('div', { class: 'who' }, el('span', { class: 'badge ' + k }, k), el('span', { class: 'cut', style: 'font-size:16px;font-weight:500' }, S[k].b ? buildingLabel(S[k].b) : k + ' 집'), el('strong', {}, ok[k] ? fmt(x.total) + '만원' : '')),
+      el('div', { class: 'bar' }, el('i', { class: 'cash', style: w(x.cash) }), el('i', { class: 'hid', style: w(x.hidden) }), both && cmp.winner === k ? el('i', { class: 'save' }, gap > .13 ? `−${fmt(gapShown)}만원` : '') : ''));
   }));
-  box.selectedIndex = 0;
+  // 여섯 항목을 이어서 반올림 → 항목의 합 = 소계, 소계의 합 = 막대의 합계
+  const cell = k => {
+    if (!ok[k]) return Array(9).fill('-');
+    const x = r[k], h = S[k], v = splitRounded([num(h.rent), num(h.mgmt) + num(h.util), x.loanInterest, x.fare, x.depositLoss, x.timeCost]), sum = (a, b) => one(v.slice(a, b).reduce((p, q) => p + q, 0));
+    return [sum(0, 4), one(v[0]), h.mgmt === '' && h.util === '' ? '-' : one(v[1]), one(v[2]), one(v[3]), sum(4, 6), one(v[4]), one(v[5]), x.area ? one(x.perPyeong) : '-'];
+  };
+  const cA = cell('A'), cB = cell('B');
+  $('cost').replaceChildren(...['실제 지출', '월세', '관리비, 공과금', '대출 이자', '교통비', '숨은 비용', '보증금 이자', '통근 시간', '평당 비용'].map((t, i) => el('tr', { class: i % 5 ? null : 'g' }, el('th', { scope: 'row' }, t), el('td', {}, cA[i]), el('td', {}, cB[i]))));
+  if ($('hourText')) $('hourText').textContent = `통근 1시간 = ${fmt(Math.round(hourly * 100 * c.timeValue))}원`;
+  if ($('notes')) $('notes').replaceChildren(...wayNotes(S[S.panel.k]).map(t => el('p', {}, t)));      // '통근'의 안내는 글자를 넣는 동안에도 바뀜
+  if ($('pct')) { $('pct').show(S[S.panel.k].pct); $('amt').show(S[S.panel.k].amt); }      // 연 '대출'도 카드의 보증금을 따라감
+  if ($('loanText')) { const x = r[S.panel.k]; $('loanText').replaceChildren(...[['대출 이자', x.loanInterest], ['보증금 이자', x.depositLoss]].map(([t, v]) => el('p', {}, el('span', { class: 'mute' }, t), el('span', {}, `월 ${fmt(v)}만원`)))); }
+  $('mapHint').hidden = S.view !== 'start' || !map;
+  $('sample').textContent = S.A.b && S.B.b ? '결과 보기' : '예시 보기';
+  syncMap();
 }
 
-// 직장을 새로 골랐을 때: A·B 둘 다 다시 채우고 화면 갱신. 집이 없는 매물에 직접 넣은 값은 그대로 둠 (채울 새 값이 없으므로)
-function updateCommutes() {
-  ['A', 'B'].forEach(p => {
-    if (located(picked[p])) forgetEdits(p);
-    updateCommute(p);
-  });
-  render();
+/* ── 10 지도 (카카오맵) ── */
+// 지도는 이 구역에서만 다룸. paint 가 syncMap 을 부르면, 상태(S)와 달라진 이름표와 경로만 고침
+const PIN = { A: { color: '#1d4e89', weight: 5, z: 3 }, B: { color: '#b8432f', weight: 3, z: 2 }, W: { color: '#1f7a5a', z: 1 } };   // 카카오 지도는 늘 밝아서 다크 모드에서도 같은 색. 길이 겹치면 가는 B 가 굵은 A 위에 보임
+let map = null, mapMoved = false;                       // 카카오 지도 (못 불러오면 null), 마지막으로 맞춘 뒤 사용자가 움직였는지
+let mapKept = null;                                     // '거래'를 열어 지도를 숨기기 직전의 한가운데
+const shown = { A: null, B: null, W: null };            // 지금 놓인 이름표 { at: 좌표를 가진 집·직장, name, pin }
+const drawn = { A: null, B: null };                     // 지금 그린 경로 { r, lines }
+
+function initMap() {
+  if (!window.kakao || !kakao.maps) { $('mapMsg').hidden = false; return; }          // 지도 없이도 계산은 됨
+  const box = $('kmap');
+  map = new kakao.maps.Map(box, { center: new kakao.maps.LatLng(37.5666, 126.9784), level: 8 });
+  ['mousedown', 'touchstart', 'wheel'].forEach(t => box.addEventListener(t, () => { mapMoved = true; }, { passive: true }));
+  new ResizeObserver(() => {                            // 칸 크기가 바뀌면 지도가 크기를 다시 재게 함
+    if (!box.offsetWidth) return;                       // 숨어 있는 동안에는 재지 않음
+    map.relayout();
+    if (mapMoved && mapKept) map.setCenter(mapKept); else if (!mapMoved) fitMap();
+    mapKept = null;
+  }).observe(box);
+  if (kakao.maps.services) kakao.maps.event.addListener(map, 'rightclick', e => openMenu(e.latLng.getLat(), e.latLng.getLng(), e.point.x, e.point.y));
+  kakao.maps.event.addListener(map, 'bounds_changed', closeMenu);
 }
+const mapCenter = () => { const c = map && map.getCenter(); return c && { latitude: c.getLat(), longitude: c.getLng() }; };
+const latLng = p => new kakao.maps.LatLng(p.latitude, p.longitude);
 
-/* ── 4-11 이벤트 · 시작 ────────────────────────────── */
-// 내 조건 기본값: 시간 가치 단계와 예금리는 rhc_calc.js 의 상수로 채움 (값을 바꾸려면 그 파일만 고치면 됨)
-TIME_VALUES.forEach(t => $('tv').append(new Option(t.label, t.value)));   // new Option(보이는 글자, 값)
-$('tv').value = DEFAULT_TIME_VALUE;
-$('sv').value = DEFAULT_SAVING_RATE;
-$('svNote').textContent = SAVING_RATE_NOTE;
-
-document.querySelectorAll('input, select').forEach(el => {
-  if (el.classList.contains('search') || el.closest('.deals')) return;        // 검색칸, 거래 목록은 계산 입력이 아니므로 제외 (따로 처리)
-  el.addEventListener('input', ev => { syncLoan(ev); render(); });
-});
-document.querySelectorAll('.inputs section').forEach(s =>                    // 매물 A·B 의 같은 칸을 같은 줄에 놓음 (CSS 2-3 의 --row)
-  [...s.children].forEach((el, i) => el.style.setProperty('--row', i + 1)));
-loadRegions();
-loadDataInfo();
-const homes = { A: setupSearch('A'), B: setupSearch('B') };                 // 매물마다 { choose: 고르기, clear: 지우기 } (지도의 우클릭 메뉴와 이름표 ✕ 가 씀)
-setupDeals('A');
-setupDeals('B');
-// 검색 목록과 거래 목록은 칸 위에 떠 있으므로 목록·칸 바깥을 누르거나 Esc 를 누르면 닫음
-const FLOATING = [['resA', 'qA'], ['resB', 'qB'], ['workRes', 'work'], ['dealBoxA', 'pickA'], ['dealBoxB', 'pickB']];   // [떠 있는 목록, 그 목록의 칸]
-document.addEventListener('click', e => {
-  FLOATING.forEach(([list, input]) => {
-    if (!$(list).contains(e.target) && !$(input).closest('label').contains(e.target)) $(list).hidden = true;
+function syncMap() {
+  if (!map) return;
+  let placed = false, changed = false;
+  [['A', S.A.b], ['B', S.B.b], ['W', S.work]].forEach(([k, p]) => {
+    const at = located(p) ? p : null, old = shown[k];
+    if ((old ? old.at : null) === at) return;
+    if (old) old.pin.setMap(null);
+    shown[k] = null;
+    if (!at) return;
+    const label = el('div', { class: `pin ${k}` }, el('span', { class: 'cut' }, k === 'W' ? '직장' : `${k} ${buildingLabel(at)}`),
+      el('button', { type: 'button', 'aria-label': (k === 'W' ? '직장' : k + ' 집') + ' 지우기', on: { click: () => { if (k === 'W') setWork(null); else clearHome(k); syncFields(); redraw(); } } }, '✕'));
+    const pin = new kakao.maps.CustomOverlay({ position: latLng(at), content: label, yAnchor: k === 'W' ? 0 : 1, zIndex: PIN[k].z });
+    pin.setMap(map); shown[k] = { at, label, pin }; placed = true;
   });
-});
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  FLOATING.forEach(([list]) => { $(list).hidden = true; });
-  closeMapMenu();
-});
-// 숫자 칸을 누른 채 휠을 굴리면 브라우저가 숫자를 바꾸므로, 칸에서 빠져나와 화면만 움직이게 함
-document.addEventListener('wheel', () => { if (document.activeElement.type === 'number') document.activeElement.blur(); }, { passive: true });
-// 지도 우클릭 메뉴: 단추를 누르면 고르고, 메뉴 바깥을 누르면 닫음 (카카오 지도가 누름을 가로채도 닫히게 capture 로 먼저 받음)
-$('mapMenuBtns').addEventListener('click', e => { if (e.target.dataset.pick) pickFromMap(e.target.dataset.pick); });
-document.addEventListener('mousedown', e => { if (!$('mapMenu').contains(e.target)) closeMapMenu(); }, true);
-['A', 'B'].forEach(p => {
-  ['cm', 'rt'].forEach(id => $(id + p).addEventListener('change', () => {          // 통근 수단이나 경로를 바꾸면 그 시간과 교통비로 (받아 둔 경로는 다시 받지 않음)
-    forgetEdits(p);
-    updateCommute(p);
-    render();
+  const { A, B } = shown;
+  if (B) B.label.classList.toggle('stack', !!A && A.at.latitude === B.at.latitude && A.at.longitude === B.at.longitude);      // 같은 자리면 B 를 위로 쌓음
+  ['A', 'B'].forEach(k => {
+    const r = pickedRoute(S[k]);
+    if ((drawn[k] ? drawn[k].r : null) === r) return;
+    if (drawn[k]) drawn[k].lines.forEach(line => line.setMap(null));
+    drawn[k] = null;
+    if (!r) return;
+    drawn[k] = { r, lines: [] }; changed = true;
+    addLines(k, [...r.lines, ...(r.walks || [])]);
+    if (S[k].mode === 'transit' && !r.walks) loadWalks(k, r);
+  });
+  if (placed || changed) fitMap(placed);
+}
+function addLines(k, lines) {                           // 타는 구간은 실선, 걷는 구간은 점선
+  drawn[k].lines.push(...lines.map(l => new kakao.maps.Polyline({ map, path: l.points.map(([lat, lng]) => new kakao.maps.LatLng(lat, lng)), zIndex: PIN[k].z === 3 ? 1 : 2,
+    strokeColor: PIN[k].color, strokeOpacity: .75, strokeWeight: l.walk ? 4 : PIN[k].weight, strokeStyle: l.walk ? 'shortdot' : 'solid' })));
+}
+// 집 → 첫 정류장, 마지막 정류장 → 직장의 걷는 길을 받아 이어 그림. 그림에만 쓰고, 못 받으면 그리지 않음
+async function loadWalks(k, r) {
+  r.walks = [];
+  const spot = ({ latitude, longitude }) => ({ latitude, longitude });
+  const found = await Promise.all(walkGaps(r, S[k].b, S.work).map(async ([from, to]) => {
+    try { const res = await post('/route', { start: spot(from), end: spot(to), mode: 'walk' }); return res.ok ? (await res.json()).routes[0].lines : []; } catch (err) { return []; }
   }));
-  ['t', 'f'].forEach(id => {                                                       // 통근 시간·교통비를 직접 고치면 그 값을 지키고, 비우고 나오면 자동 값으로 되돌림
-    const box = $(id + p);
-    box.addEventListener('input', () => { edited[id + p] = true; updateCommute(p); });
-    box.addEventListener('change', () => {
-      if (box.value !== '') return;
-      edited[id + p] = false;
-      updateCommute(p);
-      render();
-    });
+  r.walks = found.flat();
+  if (drawn[k] && drawn[k].r === r) addLines(k, r.walks);
+}
+// 이름표와 경로가 모두 보이게 맞춤. placed = 방금 새 이름표가 놓였는지
+function fitMap(placed = false) {
+  const spots = Object.values(shown).filter(Boolean).map(x => x.at);
+  if (!spots.length) return;
+  if (!$('kmap').offsetWidth) { mapMoved = false; return; }                          // 숨어 있으면 다시 보일 때 맞춤
+  const moved = mapMoved, c = spots[0];
+  mapMoved = false;
+  if (spots.every(p => p.latitude === c.latitude && p.longitude === c.longitude)) {
+    if (placed && !moved && map.getLevel() > 8) map.setLevel(8);                      // 멀리 보던 중이면 다가감. 사용자가 맞춰 둔 크기면 그대로
+    map.setCenter(latLng(c)); return;
+  }
+  const bounds = new kakao.maps.LatLngBounds();
+  spots.forEach(p => bounds.extend(latLng(p)));
+  ['A', 'B'].forEach(k => drawn[k] && drawn[k].r.lines.forEach(l => l.points.forEach(([lat, lng]) => bounds.extend(new kakao.maps.LatLng(lat, lng)))));
+  map.setBounds(bounds, 60, 70, 50, 70);                // 위·오른쪽·아래·왼쪽 여백(px): 이름표가 잘리지 않게
+  if (map.getLevel() < 3) map.setLevel(3);
+}
+
+// 아직 아무것도 고르지 않았으면, 검색에서 고른 지역으로 지도를 옮김
+let regionAsked = '';
+function moveToRegion() {
+  const [city, gu] = S.find.place.split('|'), name = [S.find.sido, city, gu].filter(Boolean).join(' '), level = regionLevel(S.find.sido, city);
+  const chosen = () => S.work || S.A.b || S.B.b;
+  regionAsked = name;
+  if (!map || !kakao.maps.services || !name || chosen()) return;
+  new kakao.maps.services.Geocoder().addressSearch(name, (found, status) => {
+    if (status !== kakao.maps.services.Status.OK || regionAsked !== name || chosen()) return;
+    map.setLevel(level); map.setCenter(new kakao.maps.LatLng(Number(found[0].y), Number(found[0].x))); mapMoved = false;
   });
+}
+
+// 우클릭 메뉴: 누른 자리의 주소를 보여 주고 직장·A·B 로 고르게 함. 좌표와 주소는 저장하지 않음
+let clicked = null;
+function closeMenu() { clicked = null; $('menu').hidden = true; }
+function openMenu(lat, lng, x, y) {
+  const spot = clicked = { x, y }, { Geocoder, Status } = kakao.maps.services;
+  showMenu('주소를 찾는 중이에요.');
+  new Geocoder().coord2Address(lng, lat, (found, status) => {
+    if (clicked !== spot) return;                       // 그 사이 닫았거나 다른 곳을 눌렀으면 버림
+    if (status === Status.ERROR) { showMenu('주소를 가져오지 못했어요.'); return; }
+    if (status !== Status.OK || !found[0].address) { showMenu('주소가 없는 곳이에요.'); return; }
+    const p = placeFromAddress(found[0].address, lat, lng);
+    const home = k => () => setHome(k, { building_name: p.name, latitude: p.latitude, longitude: p.longitude, lot: p.lot });
+    showMenu(p.address, [['직장으로', () => setWork({ name: p.address, address: p.address, latitude: p.latitude, longitude: p.longitude })], ['A 집으로', home('A')], ['B 집으로', home('B')]]);
+  });
+}
+function showMenu(text, choices = []) {
+  const menu = $('menu'), box = $('kmap');
+  menu.replaceChildren(el('p', { class: 'mute' }, text), ...choices.map(([t, go]) => el('button', { class: 'item', type: 'button', on: { click: () => { closeMenu(); go(); syncFields(); redraw(); } } }, t)));
+  menu.hidden = false;
+  menu.style.left = Math.max(0, Math.min(clicked.x, box.offsetWidth - menu.offsetWidth)) + 'px';
+  menu.style.top = Math.max(0, Math.min(clicked.y, box.offsetHeight - menu.offsetHeight)) + 'px';
+}
+
+/* ── 11 처음 화면 ── */
+let list = null;                                        // 떠 있는 찾기 목록
+function shut() { if (list) list.remove(); list = null; if (finding) finding.stop(); finding = null; }
+function closeList() { if (list) { shut(); syncFields(); } }                       // 고르지 않고 닫으면 고른 집의 이름으로 돌아옴
+function syncFields(except) {
+  const names = { W: S.work ? S.work.name : '', A: S.A.b ? buildingLabel(S.A.b) : '', B: S.B.b ? buildingLabel(S.B.b) : '' };
+  Object.keys(names).forEach(k => { if (k !== except) $('f' + k).value = names[k]; });
+}
+document.querySelectorAll('.field').forEach(f => {
+  const k = f.dataset.f, input = f.querySelector('input');
+  const open = () => {
+    if (list && f.contains(list)) return;
+    shut(); syncFields(k);
+    const done = x => {
+      if (k === 'W') setWork(x); else setHome(k, x);
+      if (S.A.b && S.B.b) S.view = 'result';
+      closeList(); syncFields(); paint();
+      const next = !S.A.b ? 'fA' : !S.B.b ? 'fB' : null;
+      if (S.view === 'start' && next) $(next).focus();
+    };
+    finding = k === 'W' ? workFinder(input, done) : finder(input, done);
+    list = el('div', { class: 'pop' + (k === 'W' ? ' work' : ''), style: `max-height:max(200px, min(340px, calc(100vh - ${Math.round(input.getBoundingClientRect().bottom + 20)}px)))` }, finding.nodes); f.append(list);
+  };
+  input.addEventListener('focus', () => { input.select(); open(); });
+  input.addEventListener('input', open, true);
 });
-$('days').addEventListener('input', () => { applyFare('A'); applyFare('B'); render(); });   // 월 근무일이 바뀌면 교통비도 다시 (경로는 다시 받지 않음)
-$('workBtn').addEventListener('click', findWorkplace);
-$('work').addEventListener('keydown', e => { if (e.key === 'Enter') findWorkplace(); });
+const how = on => { $('how').hidden = !on; $('howBtn').setAttribute('aria-expanded', String(on)); };
+document.addEventListener('mousedown', e => { if (list && !e.target.closest('.field')) closeList(); if (!e.target.closest('#how, #howBtn')) how(false); });
+document.addEventListener('mousedown', e => { if (!$('menu').contains(e.target)) closeMenu(); }, true);      // 카카오 지도가 누름을 가로채도 닫히게 먼저 받음
+$('howBtn').onclick = () => how($('how').hidden);
+$('condBtn').onclick = () => { const on = $('startCond').hidden; $('startCond').hidden = !on; $('condBtn').setAttribute('aria-expanded', String(on)); $('startCond').replaceChildren(...(on ? [condFields()] : [])); };
+$('sample').onclick = async () => {
+  if (S.A.b && S.B.b) { S.view = 'result'; paint(); scrollTo(0, 0); return; }      // 로고로 돌아왔을 때: 고른 것 그대로 결과로
+  setHome('A', { ...EXAMPLE.A }); setHome('B', { ...EXAMPLE.B }); syncFields(); paint(); scrollTo(0, 0);
+  if (S.work) return;
+  try { const found = await askWork(EXAMPLE.work); if (!S.work) { setWork(found[0]); syncFields(); paint(); } } catch (err) { console.error('[RHC] /geocode 요청 실패', err); }
+};
+$('logo').onclick = () => { S.panel = null; drawPanel(); $('startCond').hidden = false; $('condBtn').click(); S.view = 'start'; syncFields(); paint(); };
+$('veil').onclick = closePanel;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (list) e.preventDefault(); closeList(); how(false); closeMenu(); closePanel(); } });
+wide.addEventListener('change', () => { $('tbl').hidden = !!S.panel && wide.matches; });
+
+/* ── 12 시작 ── */
+(async () => {
+  try {
+    const { collected_at } = await getJson('/data-info');
+    if (collected_at) { const [, m, d] = collected_at.split('-').map(Number); $('dataInfo').textContent = `국토교통부 실거래가, ${m}월 ${d}일 수집`; }
+  } catch (err) { console.error('[RHC] /data-info 요청 실패', err); }
+})();
+(async () => { try { regions = await getJson('/regions'); if (finding && finding.drawFilters) finding.drawFilters(); } catch (err) { console.error('[RHC] /regions 요청 실패', err); } })();
+$('rateNote').textContent = `${DEFAULT_SAVING_RATE}% = ${SAVING_RATE_NOTE}`;
 initMap();
-render();
+paint();
 </script>
 </body>
 </html>

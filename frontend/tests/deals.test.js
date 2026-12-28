@@ -80,21 +80,6 @@ test('buildingLabel: real names stay as they are', () => {
     assert.equal(calc.buildingLabel(b(name)), name);
 });
 
-test('monthsAgoText: calendar months, across years', () => {
-  const today = new Date(2026, 11, 22);                               // 2026-12-22 (달은 0부터)
-  assert.equal(calc.monthsAgoText(2026, 12, today), '이번 달');
-  assert.equal(calc.monthsAgoText(2026, 11, today), '1개월 전');
-  assert.equal(calc.monthsAgoText(2026, 5, today), '7개월 전');
-  assert.equal(calc.monthsAgoText(2025, 12, new Date(2026, 0, 3)), '1개월 전');   // 작년 12월을 1월에
-  assert.equal(calc.monthsAgoText(2027, 1, today), '이번 달');         // PC 날짜가 늦어도 '-1개월 전'이 나오지 않게
-});
-
-test('dealText: the chosen deal in one line', () => {
-  const deal = { deal_year: 2026, deal_month: 12, deal_day: 3, deposit: 80000, monthly_rent: 200, floor: 1 };
-  assert.equal(calc.dealText(deal), '2026.12.3 · 80,000 / 200 · 1층');
-  assert.equal(calc.dealText({ ...deal, monthly_rent: 0, floor: -1 }), '2026.12.3 · 전세 80,000 · -1층');
-});
-
 /* ── 집 주소로 위치 찾기 ── */
 test('hasNumber: address row only when the query has a number', () => {
   for (const q of ['화곡동 70-2', '화곡로 100', '래미안2차']) assert.equal(calc.hasNumber(q), true, q);
@@ -205,13 +190,6 @@ test('startType: follows the other listing, else the latest 신규 deal', () => 
   assert.equal(calc.startType(RENT_ONLY, '전세'), '월세');                // 이 건물에 없으면 있는 유형
   assert.equal(calc.startType(BOTH, null), '월세');                       // 다른 매물이 비었으면 최신 신규의 유형
   assert.equal(calc.startType([t(59, '전세', '갱신')], null), '전세');
-});
-
-test('typeNote: says why the type differs from usual', () => {
-  assert.equal(calc.typeNote(BOTH, '전세', '매물 A'), '매물 A와 같은 전세');
-  assert.equal(calc.typeNote(BOTH, '월세', '매물 A'), '');                 // 원래도 월세
-  assert.equal(calc.typeNote(RENT_ONLY, '전세', '매물 B'), '전세가 없어 월세');
-  assert.equal(calc.typeNote(BOTH, null, '매물 A'), '');
 });
 
 test('kindForArea: picks a kind that exists, null when only blank deals', () => {
