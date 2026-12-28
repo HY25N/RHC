@@ -1,7 +1,10 @@
 # 새 화면(/v2) 시험: 진짜 브라우저로 열어 사람처럼 고르고 누른 뒤, 보이는 값과 배치가 맞는지 봄
 # 서버는 진짜 코드(api.app)에 작은 가짜 DB, 카카오는 가짜 답과 가짜 지도(fake_kakao_map.js) → 키·인터넷·포트가 필요 없음
 
+import json
+import re
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +13,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 import api
 import database
 from helpers import deal
+from kakao_geocoder import KakaoQuotaError, KakaoRequestError
 
 SITE = "http://rhc.test"                                  # 진짜로 있는 주소가 아님. 모든 요청을 아래 answer 가 대신 받음
 FAKE_MAP = (Path(__file__).parent / "fake_kakao_map.js").read_text(encoding="utf-8")
@@ -22,7 +26,21 @@ DEALS = [
     deal(**SKY, deal_month=9, deposit=5000, monthly_rent=100),
     deal(**SKY, deal_month=10, deposit=50000, monthly_rent=0),
     deal(**SEA, deal_month=12, deposit=1000, monthly_rent=60),
+    deal(building_name="파도아파트", region_code="26350", dong="우동", jibun="1", deposit=2000),
 ]
+SPOTS = {"하늘아파트": (37.57, 126.96), "바다 오피스텔": (37.36, 127.11), "파도아파트": (35.16, 129.16)}
+WORK = dict(name="우리회사", address="서울 중구 태평로1가 31", category="회사", latitude=37.566, longitude=126.978, approx=False)
+HOUSE = dict(name="무악동 7", address="서울 종로구 무악동 7", latitude=37.57, longitude=126.95, lot=None)
+
+
+def route(minutes, fare, name="1호선", **kw):
+    """가짜 경로: name 을 타고, 6분은 걸음"""
+    line = dict(walk=False, points=[[37.57, 126.961], [37.566, 126.977]])
+    return dict(dict(minutes=minutes, rides=[dict(name=name, minutes=minutes - 6)], walk_minutes=6, fare=fare, fare_max=None,
+                     distance=9000, toll=None, lines=[line]), **kw)
+
+
+TWO_ROUTES = [route(20, 1650), route(26, 1500, "버스 470")]
 
 
 @pytest.fixture(scope="module")
@@ -48,6 +66,11 @@ def page(browser, tmp_path, monkeypatch):
     database.save_deals(DEALS, db)
     database.mark_collected(db)
     monkeypatch.setattr(api, "DB_PATH", db)
+    monkeypatch.setattr(api, "find_building_location", lambda code, dong, jibun, name: SPOTS.get(name, SPOTS["하늘아파트"]))
+    monkeypatch.setattr(api, "find_workplace", lambda query, near: [WORK])
+    monkeypatch.setattr(api, "find_home", lambda query, region: [HOUSE])
+    monkeypatch.setattr(api, "find_transit_routes", lambda lat, *rest: [route(20, 1650) if lat > 37.5 else route(50, 2800)])
+    monkeypatch.setattr(api, "find_walk_routes", lambda *points: [])
     server = TestClient(api.app)
 
     def answer(asked):
@@ -69,6 +92,48 @@ def page(browser, tmp_path, monkeypatch):
     yield tab
     tab.close()
     assert errors == []
+
+
+def finder(page, k):
+    """집 k('A'·'B')를 찾는 칸과 목록. 처음 화면이면 그 칸, 결과 화면이면 '집 바꾸기'를 엶"""
+    if page.is_visible(".form"):
+        return page.locator(f"#f{k}"), page.locator(f'.field[data-f="{k}"] .pop')
+    row = page.locator(f'[data-p="find"][data-k="{k}"]')
+    if row.get_attribute("aria-expanded") != "true":
+        row.click()
+    return page.locator("#panel .find"), page.locator("#panel")
+
+
+def pick(page, k, word):
+    """집 k 의 찾는 칸에 word 를 치고 목록의 첫 건물을 고름"""
+    box, found = finder(page, k)
+    box.fill(word)
+    found.locator("li button", has_text=word[:2]).first.click()
+
+
+def pick_work(page):
+    if page.is_visible(".form"):
+        page.fill("#fW", "우리회사")
+        page.press("#fW", "Enter")
+        page.click('.field[data-f="W"] li button')
+    else:
+        page.click('[data-p="work"]')
+        page.fill("#panel .find", "우리회사")
+        page.press("#panel .find", "Enter")
+        page.click("#panel li button")
+
+
+def money(page, k):
+    """집 k 의 [보증금, 월세] 칸"""
+    return [page.input_value(f"#{key}{k}") for key in ("deposit", "rent")]
+
+
+def commute(page, k):
+    """집 k 의 '통근'을 열어 [편도 분, 월 교통비]를 읽음 (열린 채로 둠)"""
+    row = page.locator(f'[data-p="way"][data-k="{k}"]')
+    if row.get_attribute("aria-expanded") != "true":
+        row.click()
+    return [page.input_value("#min"), page.input_value("#fare")]
 
 
 # ---------- 배치: 한 화면에 다 들어오고, 무엇을 열어도 밀리지 않음 ----------
@@ -101,8 +166,10 @@ BOXES = """() => ['#homeA', '#homeB', '.sum'].map(s => { const r = document.quer
 
 def two_homes(page):
     """집 두 곳과 직장을 골라 결과 화면으로"""
-    page.click("#sample")
-    expect(page.locator(".sum")).to_be_visible()
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    expect(page.locator("#wayB")).to_have_text("대중교통 50분")
 
 
 def check_windows(page, width):
@@ -134,7 +201,341 @@ def test_fits_every_window(page, width):
 
 def test_long_name_is_cut(page):
     # 건물 이름이 아주 길어도 말줄임으로 자르고 배치는 그대로
-    page.evaluate("RAW_NAME => BUILDINGS[0].building_name = RAW_NAME", "가" * 60)
-    two_homes(page)
-    expect(page.locator("#nameA")).to_have_text("가" * 60)
+    name = "가" * 60
+    database.save_deals([deal(building_name=name)], api.DB_PATH)
+    pick_work(page)
+    pick(page, "A", "가가")
+    pick(page, "B", "바다")
+    expect(page.locator("#nameA")).to_have_text(name)
+    expect(page.locator("#wayB")).to_have_text("대중교통 50분")
     assert check_windows(page, 1200) == []
+
+
+# ---------- 집 찾기 ----------
+
+def test_two_homes_open_result(page):
+    # 직장과 집 두 곳을 고르면 결과 화면으로. 금액은 README 의 계산식으로 손으로 계산한 값
+    expect(page.locator(".sum")).to_be_hidden()
+    two_homes(page)
+    expect(page.locator(".form")).to_be_hidden()
+    expect(page.locator("#say")).to_have_text("B가 월 20.6만원 싸요")
+    expect(page.locator("#bars strong")).to_have_text(["130.2만원", "109.6만원"])
+    assert money(page, "A") == ["10,000", "80"] and money(page, "B") == ["1,000", "60"]
+
+
+def test_search_waits_until_typing_stops(page):
+    # 글자마다 묻지 않고, 0.3초 멈추면 한 번만 물어봄
+    asked = []
+    page.on("request", lambda r: "/buildings?" in r.url and asked.append(unquote(r.url)))
+    page.click("#fA")
+    page.keyboard.type("하늘아파", delay=40)
+    expect(page.locator(".field .pop li")).to_have_count(1)
+    assert len(asked) == 1 and "q=하늘아파" in asked[0]
+
+
+def test_filters_narrow_search(page):
+    # 지역이나 종류를 바꾸면 바로 다시 찾음. 구가 있는 시는 '전체'도 고를 수 있음
+    database.save_deals([deal(building_name="바다빌라", house_type="연립다세대")], api.DB_PATH)
+    page.fill("#fA", "바다")
+    rows = page.locator(".field .pop li")
+    expect(rows).to_have_count(2)
+    page.select_option('.field select[aria-label="시·도"]', "경기")
+    expect(rows).to_have_count(1)
+    with page.expect_request(lambda r: "region_code=4113&" in r.url + "&"):
+        page.select_option('.field select[aria-label="시·군·구"]', label="성남시 전체")
+    with page.expect_request(lambda r: "region_code=41135" in r.url):
+        page.select_option('.field select[aria-label="시·군·구"]', label="성남시 분당구")
+    page.select_option('.field select[aria-label="집 종류"]', "아파트")
+    expect(page.locator(".field .msg")).to_contain_text("찾는 건물이 없어요")
+
+
+def test_sejong_has_no_city(page):
+    page.fill("#fA", "하늘")
+    page.select_option('.field select[aria-label="시·도"]', "세종")
+    expect(page.locator('.field select[aria-label="시·군·구"]')).to_be_disabled()
+
+
+def test_home_by_address(page):
+    # 실거래에 없는 집: 주소로 고르고 금액을 직접 넣으면 결과까지 나옴
+    pick_work(page)
+    pick(page, "B", "바다")
+    page.fill("#fA", "무악동 7")
+    page.click('.field .addr')
+    expect(page.locator("#nameA")).to_have_text("무악동 7")
+    expect(page.locator("#dealA")).to_have_text("없음")
+    expect(page.locator("#say")).to_have_text("보증금과 월세를 넣어 주세요")
+    page.fill("#depositA", "5000")
+    page.fill("#rentA", "40")
+    expect(page.locator("#say")).to_contain_text("싸요")
+
+
+def test_many_addresses_are_listed(page, monkeypatch):
+    monkeypatch.setattr(api, "find_home", lambda query, region: [dict(HOUSE, name=f"중앙로 {i}", address=f"서울 종로구 중앙로 {i}") for i in range(10)])
+    page.fill("#fA", "중앙로 1")
+    page.click(".field .addr")
+    expect(page.locator(".field .pop li")).to_have_count(10)
+    page.click(".field .pop li >> nth=3")
+    expect(page.locator("#fA")).to_have_value("중앙로 3")
+
+
+def test_address_shows_buildings_on_that_lot(page, monkeypatch):
+    # 고른 주소의 번지에 실거래 건물이 있으면 '거래' 줄에서 알려 주고, 고르면 금액까지 채움
+    monkeypatch.setattr(api, "find_home", lambda query, region: [dict(HOUSE, lot=dict(region="서울 종로구", dong="무악동", jibun="89"))])
+    pick(page, "B", "바다")
+    page.fill("#fA", "통일로 7")
+    page.click(".field .addr")
+    expect(page.locator("#dealA")).to_have_text("건물 1곳 있음")
+    page.click('[data-p="deal"][data-k="A"]')
+    page.click("#panel li button")
+    expect(page.locator("#nameA")).to_have_text("하늘아파트")
+    expect(page.locator("#depositA")).to_have_value("10,000")
+
+
+def test_late_answers_are_dropped(page):
+    # 앞에 고른 집의 거래가 늦게 와도 지금 집을 덮지 않음. 늦게 온 검색 답도 목록을 다시 열지 않음
+    pick(page, "B", "바다")
+    late = []
+    page.route("**/deals?*", late.append)
+    pick(page, "A", "하늘")
+    expect(page.locator("#nameA")).to_have_text("하늘아파트")
+    page.wait_for_timeout(50)
+    page.unroute("**/deals?*")
+    pick(page, "A", "파도")
+    expect(page.locator("#depositA")).to_have_value("2,000")
+    with page.expect_response("**/deals?*"):
+        late[0].fallback()
+    page.wait_for_timeout(100)
+    assert money(page, "A") == ["2,000", "50"]
+
+
+@pytest.mark.parametrize("error, shown", [(KakaoQuotaError("x"), "카카오에 연결하지 못했어요."), (None, "주소를 찾지 못했어요.")])
+def test_address_failures(page, monkeypatch, error, shown):
+    def fail(query, region):
+        if error:
+            raise error
+        return []
+    monkeypatch.setattr(api, "find_home", fail)
+    page.fill("#fA", "무악동 7")
+    page.click(".field .addr")
+    expect(page.locator(".field .msg")).to_have_text(shown)
+
+
+def test_server_down(page):
+    page.route("**/buildings?*", lambda asked: asked.abort())
+    page.fill("#fA", "무악동 7")
+    expect(page.locator(".field .msg")).to_have_text("서버에 연결하지 못했어요.")
+    expect(page.locator(".field .addr")).to_be_visible()  # 건물 검색만 안 될 수 있음
+
+
+def test_new_home_clears_old_values(page):
+    # 거래로 채운 값은 비우고 직접 고친 값은 남김. 거래를 못 받으면 '다시 시도'로 다시 받음
+    two_homes(page)
+    page.fill("#mgmtA", "12")
+    page.route("**/deals?*", lambda asked: asked.abort())
+    pick(page, "A", "파도")
+    expect(page.locator("#dealA")).to_have_text("불러오지 못함")
+    assert money(page, "A") == ["", ""] and page.input_value("#mgmtA") == "12"
+    page.unroute("**/deals?*")
+    page.click('[data-p="deal"][data-k="A"]')
+    page.click("#panel >> text=다시 시도")
+    expect(page.locator("#depositA")).to_have_value("2,000")
+
+
+def test_typed_rent_is_kept_for_address(page):
+    two_homes(page)
+    page.fill("#rentA", "77")
+    box, found = finder(page, "A")
+    box.fill("무악동 7")
+    found.locator(".addr").click()
+    expect(page.locator("#nameA")).to_have_text("무악동 7")
+    assert money(page, "A") == ["", "77"]
+
+
+# ---------- 거래 ----------
+
+def test_choose_another_deal(page):
+    # 다른 거래를 누르면 금액과 결과가 바로 바뀌고, 이어서 고를 수 있게 목록은 열린 채
+    two_homes(page)
+    expect(page.locator("#dealA")).to_have_text("12.1 신규, 3층")
+    page.click('[data-p="deal"][data-k="A"]')
+    rows = page.locator(".deals tbody tr")
+    expect(rows).to_have_count(2)
+    before = page.inner_text("#say")
+    rows.nth(1).click()
+    assert money(page, "A") == ["5,000", "100"]
+    assert page.inner_text("#say") != before
+    expect(page.locator("#panel")).to_be_visible()
+    expect(page.locator(".deals tr.on")).to_contain_text("5,000")
+
+
+@pytest.mark.parametrize("sort, first, second", [
+    ("recent", ["26.12.27", "10,000", "80"], ["26.12.26", "10,000", "80"]),
+    ("depAsc", ["26.9.1", "5,000", "100"], ["26.12.27", "10,000", "80"]),
+    ("depDesc", ["26.8.1", "20,000", "30"], ["26.12.27", "10,000", "80"]),
+    ("rentAsc", ["26.8.1", "20,000", "30"], ["26.12.27", "10,000", "80"]),
+    ("rentDesc", ["26.9.1", "5,000", "100"], ["26.12.27", "10,000", "80"]),
+])
+def test_sort_looks_at_all_deals(page, sort, first, second):
+    # 21번째보다 오래된 거래도 정렬에 들어감. 채우는 값은 정렬과 상관없이 최신 거래
+    database.save_deals([deal(**SKY, deal_month=12, deal_day=day, deposit=10000, monthly_rent=80) for day in range(2, 28)]
+                        + [deal(**SKY, deal_month=8, deposit=20000, monthly_rent=30)], api.DB_PATH)
+    two_homes(page)
+    page.click('[data-p="deal"][data-k="A"]')
+    page.select_option('#panel select[aria-label="정렬"]', sort)
+    rows = page.locator(".deals tbody tr")
+    expect(rows).to_have_count(20)
+    top = [rows.nth(i).locator("td").all_inner_texts() for i in range(2)]
+    assert [[t[0], t[2], t[3]] for t in top] == [first, second]
+    page.click('#panel .seg >> text=갱신')
+    assert money(page, "A") == ["9,000", "70"]
+    page.click('#panel .seg >> text=신규')
+    assert money(page, "A") == ["10,000", "80"]
+
+
+def test_deal_type_buttons(page):
+    # 전세 ⇄ 월세를 누르면 그 거래로. 전세에는 갱신이 없으므로 그 단추는 꺼짐. 두 번째 집은 첫 집의 유형을 따라감
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    page.click('[data-p="deal"][data-k="A"]')
+    page.click('#panel .seg >> text=전세')
+    assert money(page, "A") == ["50,000", "0"]
+    expect(page.locator('#panel .seg button', has_text="갱신")).to_be_disabled()
+    pick(page, "B", "하늘")
+    expect(page.locator("#depositB")).to_have_value("50,000")
+
+
+# ---------- 직장과 통근 ----------
+
+def test_places_are_sent_in_body(page):
+    # 직장 이름과 좌표는 주소가 아니라 본문으로 보냄 (서버 접속 기록에 남지 않게)
+    asked = []
+    page.on("request", lambda r: asked.append((unquote(r.url), r.post_data)))
+    pick(page, "A", "하늘")
+    page.wait_for_timeout(200)
+    pick_work(page)
+    pick(page, "B", "바다")
+    expect(page.locator("#wayA")).to_have_text("대중교통 20분")
+    home, work = dict(latitude=37.57, longitude=126.96), dict(latitude=37.566, longitude=126.978)
+    sent = [(url.removeprefix(SITE), json.loads(body)) for url, body in asked if body]
+    assert sent[:2] == [("/geocode", dict(query="우리회사", near=home)), ("/route", dict(start=home, end=work, mode="transit"))]
+    assert not [url for url, _ in asked if re.search(r"우리회사|37\.5|126\.9", url)]
+
+
+def test_route_changes_commute(page, monkeypatch):
+    # 경로를 고르면 시간과 교통비가 바뀌고, 고른 경로는 탈것마다 걸리는 시간이 나옴 (요금이 범위면 최소 요금으로)
+    monkeypatch.setattr(api, "find_transit_routes", lambda *points: [TWO_ROUTES[0], dict(TWO_ROUTES[1], fare_max=2500)])
+    two = page.locator("#panel .item")
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    expect(page.locator("#wayA")).to_have_text("대중교통 20분")
+    assert commute(page, "A") == ["20", "7.3"]
+    expect(page.locator("#panel .legs span")).to_have_text(["1호선 14분", "도보 6분"])
+    expect(two.nth(1)).to_contain_text("26분, 1,500~2,500원")
+    two.nth(1).click()
+    assert commute(page, "A") == ["26", "6.6"]
+    expect(page.locator("#panel .legs span")).to_have_text(["버스 470 20분", "도보 6분"])
+
+
+def test_car_and_walk(page, monkeypatch):
+    # 자가용은 통행료를 보여 주고 교통비는 직접 넣음. 걸으면 교통비가 없음
+    monkeypatch.setattr(api, "find_car_routes", lambda *points: [route(41, None, rides=[], walk_minutes=0, toll=2400)])
+    monkeypatch.setattr(api, "find_walk_routes", lambda *points: [route(33, None, rides=[], walk_minutes=33)])
+    two_homes(page)
+    commute(page, "A")
+    page.click("#panel .seg >> text=자가용")
+    expect(page.locator("#wayA")).to_have_text("자가용 41분")
+    expect(page.locator("#panel .notes")).to_contain_text("통행료 편도 2,400원")
+    expect(page.locator("#panel .notes")).to_contain_text("교통비는 직접 넣어 주세요.")
+    page.click("#panel .seg >> text=도보")
+    expect(page.locator("#wayA")).to_have_text("도보 33분")
+    assert commute(page, "A") == ["33", ""]
+    expect(page.locator("#panel .notes")).not_to_contain_text("교통비")
+
+
+def test_edited_commute_is_kept(page):
+    # 직접 고친 값은 거래나 근무일을 바꿔도 그대로. 비우고 나오면 자동 값. 집을 바꾸면 새로 채움
+    two_homes(page)
+    commute(page, "A")
+    page.fill("#min", "45")
+    page.fill("#fare", "10")
+    page.click('[data-p="cond"]')
+    page.fill("#days", "20")
+    assert commute(page, "A") == ["45", "10"]
+    for box in ("#min", "#fare"):
+        page.fill(box, "")
+        page.press(box, "Tab")
+    assert commute(page, "A") == ["20", "6.6"]
+    page.fill("#min", "45")
+    pick(page, "A", "하늘")
+    expect(page.locator("#wayA")).to_have_text("대중교통 20분")
+
+
+def test_typed_commute_is_kept_without_workplace(page):
+    # 직장이 없으면 자동으로 채울 값도 없으므로, 건물을 바꿔도 직접 넣은 값을 지우지 않음 (v1 은 지웠음)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    commute(page, "A")
+    page.fill("#min", "30")
+    page.fill("#fare", "5")
+    pick(page, "A", "파도")
+    expect(page.locator("#depositA")).to_have_value("2,000")
+    assert commute(page, "A") == ["30", "5"]
+
+
+def test_retry_after_route_failure(page, monkeypatch):
+    # 카카오가 잠깐 안 되면 직선거리로 어림하고, '다시 시도'를 누르면 진짜 경로를 받음 (v1 은 집을 다시 골라야 했음)
+    def fail(*points):
+        raise KakaoRequestError("Status Code 500")
+    monkeypatch.setattr(api, "find_transit_routes", fail)
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "하늘")
+    expect(page.locator("#wayA")).to_have_text("대중교통 약 17분")
+    assert commute(page, "A") == ["17", ""]
+    monkeypatch.setattr(api, "find_transit_routes", lambda *points: [route(20, 1650)])
+    page.click("#panel >> text=다시 시도")
+    expect(page.locator("#wayA")).to_have_text("대중교통 20분")
+    assert commute(page, "A") == ["20", "7.3"]
+
+
+def test_route_limit(page, monkeypatch):
+    def over_limit(*points):
+        raise KakaoQuotaError("HTTP 429")
+    monkeypatch.setattr(api, "find_transit_routes", over_limit)
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "하늘")
+    commute(page, "A")
+    expect(page.locator("#panel .notes")).to_contain_text("오늘 경로 조회를 다 썼어요.")
+    expect(page.locator("#panel >> text=다시 시도")).to_have_count(0)
+
+
+def test_far_commute(page, monkeypatch):
+    # 40km 를 넘으면 KTX 가 빠졌을 수 있다고 알리고, 경로가 없으면 어림하지 않고 빈칸으로 둠
+    two_homes(page)
+    pick(page, "A", "파도")
+    expect(page.locator("#wayA")).to_have_text("대중교통 50분")
+    commute(page, "A")
+    expect(page.locator("#panel .notes")).to_contain_text("KTX와 고속버스는 빠졌을 수 있어요.")
+    page.click("#panel .seg >> text=도보")
+    expect(page.locator("#wayA")).to_have_text("넣기")
+    assert commute(page, "A") == ["", ""]
+    expect(page.locator("#say")).to_have_text("A 통근 시간을 넣어 주세요")
+
+
+def test_rough_workplace(page, monkeypatch):
+    monkeypatch.setattr(api, "find_workplace", lambda query, near: [dict(WORK, approx=True)])
+    two_homes(page)
+    expect(page.locator("#note")).to_have_text("직장 위치가 대략적이에요.")
+
+
+def test_location_not_found(page, monkeypatch):
+    # 건물 위치를 못 찾으면 통근 시간을 직접 넣게 함
+    monkeypatch.setattr(api, "find_building_location", lambda *building: None)
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    expect(page.locator("#wayA")).to_have_text("넣기")
+    commute(page, "A")
+    expect(page.locator("#panel .notes")).to_have_text("건물 위치를 찾지 못했어요.")
