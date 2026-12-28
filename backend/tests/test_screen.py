@@ -421,6 +421,33 @@ def test_deal_type_buttons(page):
     expect(page.locator("#depositB")).to_have_value("50,000")
 
 
+def test_second_home_follows_first(page):
+    # 두 번째 집의 거래가 먼저 도착해도, 먼저 고른 집의 유형(월세)을 따라감
+    database.save_deals([deal(**SEA, deal_month=12, deal_day=20, deposit=20000, monthly_rent=0)], api.DB_PATH)
+    late = []
+    page.route("**/deals?*", lambda asked: late.append(asked) if "하늘" in unquote(asked.request.url) else asked.fallback())
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    page.wait_for_timeout(100)
+    late[0].fallback()
+    expect(page.locator("#depositA")).to_have_value("10,000")
+    expect(page.locator("#depositB")).to_have_value("1,000")
+
+
+def test_first_home_changed_while_second_waits(page):
+    # 첫 집의 거래를 기다리는 사이 첫 집을 바꿔도, 두 집이 서로를 기다리며 멈추지 않음
+    late = []
+    page.route("**/deals?*", lambda asked: late.append(asked) if "하늘" in unquote(asked.request.url) else asked.fallback())
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    page.wait_for_timeout(100)
+    pick(page, "A", "파도")
+    page.wait_for_timeout(100)
+    late[0].fallback()
+    expect(page.locator("#depositA")).to_have_value("2,000")
+    expect(page.locator("#depositB")).to_have_value("1,000")
+
+
 # ---------- 직장과 통근 ----------
 
 def test_places_are_sent_in_body(page):
