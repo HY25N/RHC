@@ -400,7 +400,7 @@ function syncCommute(k) {
   if (!S.work || !located(h.b)) { set('', ''); return; }
   const job = currentJob(h), r = pickedRoute(h);
   if (!job) { set('', ''); loadRoutes(k); return; }
-  if (job.status === 'loading') return;
+  if (job.status === 'loading') { set('', ''); return; }      // 다른 수단의 시간이 남아 있지 않게
   const min = r ? r.minutes : estimateCommute(kmToWork(h), h.mode), fare = r ? monthlyFare(r.fare, S.cond.days) : null;
   set(min === null ? '' : min, fare === null ? '' : fare);
 }
@@ -452,7 +452,7 @@ function numBox(id, label, value, onInput, props = {}) {
   const show = v => (v === '' || v == null ? '' : num(v).toLocaleString('ko-KR', { maximumFractionDigits: 3 }));
   const input = el('input', { id, type: 'text', inputmode: 'decimal', autocomplete: 'off', ...props, on: {
     input: () => { onInput(input.value.trim()); paint(); },
-    blur: () => { input.value = show(input.value.trim()); } } });
+    blur: () => { input.value = show(input.value.trim()); paint(); } } });      // paint: 넣는 사이 거래가 도착했으면 계산에 쓴 값으로 맞춤
   input.value = show(value); input.show = v => { if (document.activeElement !== input) input.value = show(v); };
   return { input, node: el('label', { class: 'num' }, el('span', {}, label), input) };
 }
@@ -693,7 +693,7 @@ function paint() {
     $('name' + k).textContent = h.b ? buildingLabel(h.b) : '집 고르기';
     $('size' + k).textContent = h.deal ? `${h.area}㎡, ${fmt(toPyeong(h.area))}평` : '';
     $('deal' + k).textContent = dealLine(h); $('way' + k).textContent = wayText(h);
-    $('loan' + k).textContent = num(h.amt) ? `${fmt(num(h.pct))}%, 연 ${h.rate}%` : '없음';
+    $('loan' + k).textContent = num(h.amt) ? `${fmt(Math.min(100, num(h.pct)))}%, 연 ${h.rate}%` : '없음';
     for (const key in boxes[k]) { const i = boxes[k][key]; i.show(h[key]); i.classList.toggle('blank', h[key] === ''); }
   });
   document.querySelectorAll('.row').forEach(x => x.setAttribute('aria-expanded', String(!!S.panel && S.panel.p === x.dataset.p && S.panel.k === x.dataset.k)));
@@ -721,9 +721,10 @@ function paint() {
   const cA = cell('A'), cB = cell('B');
   $('cost').replaceChildren(...['실제 지출', '월세', '관리비, 공과금', '대출 이자', '교통비', '숨은 비용', '보증금 이자', '통근 시간', '평당 비용'].map((t, i) => el('tr', { class: i % 5 ? null : 'g' }, el('th', { scope: 'row' }, t), el('td', {}, cA[i]), el('td', {}, cB[i]))));
   if ($('hourText')) $('hourText').textContent = `통근 1시간 = ${fmt(Math.round(hourly * 100 * c.timeValue))}원`;
-  if ($('notes')) $('notes').replaceChildren(...wayNotes(S[S.panel.k]).map(t => el('p', {}, t)));      // '통근'의 안내는 글자를 넣는 동안에도 바뀜
-  if ($('pct')) { $('pct').show(S[S.panel.k].pct); $('amt').show(S[S.panel.k].amt); }      // 연 '대출'도 카드의 보증금을 따라감
-  if ($('loanText')) { const x = r[S.panel.k]; $('loanText').replaceChildren(...[['대출 이자', x.loanInterest], ['보증금 이자', x.depositLoss]].map(([t, v]) => el('p', {}, el('span', { class: 'mute' }, t), el('span', {}, `월 ${fmt(v)}만원`)))); }
+  const on = S.panel && S[S.panel.k];                    // 연 내용의 집. Esc 로 닫는 중이면 칸은 남아 있어도 없음
+  if (on && $('notes')) $('notes').replaceChildren(...wayNotes(on).map(t => el('p', {}, t)));      // '통근'의 안내는 글자를 넣는 동안에도 바뀜
+  if (on && $('pct')) { $('pct').show(on.pct); $('amt').show(on.amt); }      // 연 '대출'도 카드의 보증금을 따라감
+  if (on && $('loanText')) { const x = r[S.panel.k]; $('loanText').replaceChildren(...[['대출 이자', x.loanInterest], ['보증금 이자', x.depositLoss]].map(([t, v]) => el('p', {}, el('span', { class: 'mute' }, t), el('span', {}, `월 ${fmt(v)}만원`)))); }
   $('mapHint').hidden = S.view !== 'start' || !map;
   $('sample').textContent = S.A.b && S.B.b ? '결과 보기' : '예시 보기';
   syncMap();
