@@ -14,9 +14,8 @@ const COMMUTE_MODES = {
   walk:    { label: '도보',     kmh: 4,  buffer: 0  },
 };
 
-// 직선거리가 이보다 멀면(km) 먼 통근: 경로를 못 받아도 추정하지 않고, 대중교통이면 KTX_NOTE 를 보여 줌
+// 직선거리가 이보다 멀면(km) 먼 통근: 경로를 못 받아도 추정하지 않고, 대중교통이면 KTX 가 빠졌을 수 있다고 알려 줌
 const FAR_KM = 40;
-const KTX_NOTE = 'KTX와 고속·시외버스는 빠졌을 수 있어요. 타신다면 통근 시간과 교통비를 고쳐 주세요.';   // 카카오 대중교통 경로에 없는 것
 
 // 통근 시간 가치: 통근 1시간을 내 시급의 몇 %로 볼지 (기본 50% = 미국 교통부 출퇴근 기준)
 const TIME_VALUES = [
@@ -69,21 +68,6 @@ function fareText(r) {
   return r.fare_max == null ? `${won(r.fare)}원` : `${won(r.fare)}~${won(r.fare_max)}원`;
 }
 
-// 내 조건을 접었을 때 보여 줄 한 줄. workplace 는 고른 직장 이름 (없으면 null)
-function conditionText(c) {
-  const pay = c.mode === 'wage' ? `시급 ${fmt(c.wage)}원` : `월급 ${fmt(c.income)}만원`;
-  return `${pay} · 하루 ${c.hours}시간 · 월 ${c.days}일 · 예금리 ${c.savingRate}% · 직장 ${c.workplace || '없음'}`;
-}
-
-// 경로 고르기 칸의 글자 두 가지. 전체: '33분 · 1,550원' (요금이 없으면 요금은 뺌), 탈것마다: '버스 33(5분) · 1호선(15분) · 도보(13분)'
-function routeTotal(r) {
-  return [`${r.minutes}분`, fareText(r)].filter(Boolean).join(' · ');
-}
-function routeLegs(r) {
-  const legs = r.walk_minutes ? [...r.rides, { name: '도보', minutes: r.walk_minutes }] : r.rides;
-  return legs.map(leg => `${leg.name}(${leg.minutes}분)`);
-}
-
 // 통근 칸 아래 근거 문구. r 은 서버 /route 의 경로 하나(distance 는 m), departure 는 자가용 출발 시각 '2026-12-22T08:00'
 function routeNote(mode, r, departure) {
   if (mode === 'transit') return '대기 시간 제외';
@@ -107,16 +91,6 @@ function walkGaps(r, start, end) {
   const spot = ([latitude, longitude]) => ({ latitude, longitude });
   const first = spot(r.lines[0].points[0]), last = spot(r.lines[r.lines.length - 1].points.slice(-1)[0]);
   return [[start, first], [last, end]].filter(([a, b]) => distanceKm(a.latitude, a.longitude, b.latitude, b.longitude) > 0.03);
-}
-
-// 아직 안 넣은 값 안내: 빠진 채로 계산돼 실제보다 싸게 보이는 것을 알려 줌. 다 넣었으면 ''
-// noCommute 는 두 매물 모두 통근 시간이 빈칸인지, blank 는 빈칸인 매물 { 관리비: ['A', 'B'], 공과금: [], 교통비: ['B'] }
-function missingText(noCommute, blank) {
-  const costs = Object.keys(blank).filter(name => blank[name].length).map(name => `${name}(${blank[name].join('·')})`);
-  return [
-    noCommute ? '아직 출퇴근 시간이 빠져 있어요. 직장 주소나 편도 통근 시간을 넣으면 더해서 비교해요.' : '',
-    costs.length ? `빈칸은 0원으로 계산했어요: ${costs.join(' · ')}` : '',
-  ].filter(Boolean).join(' ');
 }
 
 // 월 교통비(만원): 편도 요금(원) × 왕복 2 × 월 근무일, 소수 한 자리 반올림 (1,550원 × 2 × 22일 = 6.8). 요금이 없으면 null
@@ -184,35 +158,14 @@ function compareListings(A, B) {
   return { winner, diff, yearly: diff * 12, breakeven, areaGap, noCommute };
 }
 
-// 판정 문구 (비용만 말함. '유리'는 손익분기에서만) + 면적 경고
-function verdictText(A, B, cmp) {
-  let verdict = '두 매물의 한 달 비용이 거의 같습니다.';
-  if (cmp.noCommute) verdict = `매물 ${cmp.noCommute}의 통근 시간이 있어야 비교할 수 있어요.`;
-  if (cmp.winner) {
-    const name = (cmp.winner === 'A' ? A : B).name, plain = `매물 ${cmp.winner}`;
-    const label = name === plain ? plain : `${plain}(${name})`;   // 이름이 기본값이면 괄호 생략
-    verdict = `${label}가 한 달에 ${fmt(cmp.diff)}만원 덜 듭니다. (1년 ${fmt(cmp.yearly)}만원)`;
-  }
-  const be = cmp.breakeven;
-  let breakeven = '';
-  if (be && be.wonPerHour === null) {
-    breakeven = `매물 ${be.fast}는 돈도 덜 들고 통근도 월 ${fmt(be.hoursSaved)}시간 짧습니다.`;
-  } else if (be) {
-    breakeven = `손익분기: 내 시간이 시간당 ${be.wonPerHour.toLocaleString('ko-KR')}원보다 비싸면 매물 ${be.fast}가 유리 (월 ${fmt(be.extra)}만원 더 들고 통근 ${fmt(be.hoursSaved)}시간 짧음)`;
-  }
-  const areaWarning = cmp.areaGap === null ? '' :
-    `면적 차이 ${Math.round(cmp.areaGap * 100)}% (A ${fmt(A.pyeong)}평 · B ${fmt(B.pyeong)}평) · 평당 비용도 보세요`;
-  return { verdict, breakeven, areaWarning };
-}
-
-// 새 화면의 결과 문구 { say: 큰 글씨 한 줄, sub: 그 아래 문장들 }. cmp 는 compareListings 의 답, ready 는 두 집 모두 보증금이나 월세가 있는지
+// 결과 문구 { say: 큰 글씨 한 줄, sub: 그 아래 문장들 }. cmp 는 compareListings 의 답, ready 는 두 집 모두 보증금이나 월세가 있는지
 function resultText(cmp, ready) {
   if (!ready) return { say: '보증금과 월세를 넣어 주세요', sub: [] };
   if (cmp.noCommute) return { say: `${cmp.noCommute} 통근 시간을 넣어 주세요`, sub: ['한쪽만 있으면 비교할 수 없어요.'] };
   if (!cmp.winner) return { say: '두 집이 비슷해요', sub: ['한 달 비용이 거의 같아요.'] };
-  const w = cmp.winner, be = cmp.breakeven, year = `1년 ${fmt(Math.round(cmp.yearly))}만원`, value = be && be.wonPerHour && `1시간이 ${fmt(be.wonPerHour)}원보다 귀`;
-  const sub = be && be.fast === w ? [`${year}, 통근 월 ${fmt(Math.round(be.hoursSaved))}시간을 아껴요.`, value && `${value}할 때예요.`]
-    : [`${year}을 아껴요.`, value && `${value}하면 ${be.fast}가 나아요.`];
+  const w = cmp.winner, be = cmp.breakeven, year = `1년 ${fmt(Math.round(cmp.yearly))}만원`, hour = be && be.wonPerHour && `1시간이 ${fmt(be.wonPerHour)}원보다`;
+  const sub = be && be.fast === w ? [`${year}, 통근 월 ${fmt(Math.round(be.hoursSaved))}시간을 아껴요.`, hour && `${hour} 싸면 ${w === 'A' ? 'B' : 'A'}가 나아요.`]
+    : [`${year}을 아껴요.`, hour && `${hour} 귀하면 ${be.fast}가 나아요.`];
   return { say: `${w}가 월 ${fmt(cmp.diff)}만원 싸요`, sub: sub.filter(Boolean) };
 }
 
@@ -291,31 +244,11 @@ function startType(deals, want) {
   return first.deal_type;
 }
 
-// 다른 매물(name)을 따라 유형이 달라졌거나 따라갈 수 없을 때의 안내. 그 밖에는 ''
-function typeNote(deals, want, name) {
-  if (!want) return '';
-  const type = startType(deals, want);
-  if (type !== want) return `${want}가 없어 ${type}`;
-  return startType(deals, null) === want ? '' : `${name}와 같은 ${want}`;
-}
-
 /* ── 건물 이름과 계약 시기 표시 ── */
 // 화면에 보일 건물 이름. 국토부 이름이 지번뿐이거나 '.' 이면 '화곡동 70-2' 처럼 동 + 지번 (빌라의 약 18%)
 function buildingLabel(b) {
   const onlyJibun = /^[\s().\-\d]*$|^\(?산\s*\d+(-\d+)?\)?$/.test(b.building_name);
   return onlyJibun ? `${b.dong} ${b.jibun}`.trim() : b.building_name;
-}
-
-// 고른 거래 한 줄: '2026.12.23 · 80,000 / 200 · 1층' (보증금 / 월세, 만원), 전세면 '전세 80,000'
-function dealText(d) {
-  const money = d.monthly_rent ? `${fmt(d.deposit)} / ${fmt(d.monthly_rent)}` : `전세 ${fmt(d.deposit)}`;
-  return `${d.deal_year}.${d.deal_month}.${d.deal_day} · ${money} · ${d.floor}층`;
-}
-
-// 계약한 달이 오늘부터 몇 개월 전인지 (날짜는 안 보고 달만 셈)
-function monthsAgoText(year, month, today = new Date()) {
-  const months = (today.getFullYear() - year) * 12 + today.getMonth() + 1 - month;
-  return months > 0 ? `${months}개월 전` : '이번 달';
 }
 
 /* ── 집 주소로 위치 찾기 ── */
@@ -401,7 +334,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, FAR_KM, KTX_NOTE, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, verdictText, resultText, splitRounded, toPyeong, conditionText, fareText, routeTotal, routeLegs, routeNote, fillInText, walkGaps, missingText, monthlyFare,
-    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, typeNote, buildingLabel, dealText, monthsAgoText, hasNumber, dealLeftovers,
+  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, resultText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
+    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, buildingLabel, hasNumber, dealLeftovers,
     shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, regionLevel, workplaceNear };
 }

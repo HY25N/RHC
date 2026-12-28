@@ -51,7 +51,6 @@ async def add_security_headers(request, call_next):
 
 # 계산기 화면 파일 (backend 옆의 frontend 폴더)
 FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calculator.html"
-V2_FILE = FRONTEND_FILE.parent / "rhc_v2.html"      # 새 화면. 다 만들면 첫 화면으로 바꿈
 CALC_FILE = FRONTEND_FILE.parent / "rhc_calc.js"     # 화면이 불러 쓰는 계산 함수 파일
 # 화면 파일은 브라우저가 저장해 둔 것을 쓰기 전에 매번 서버에 바뀌었는지 물어보게 함 (배포 직후 옛 화면이 보이지 않게)
 NO_CACHE = {"Cache-Control": "no-cache"}
@@ -83,12 +82,6 @@ def like_pattern(text):
 def index():
     """계산기 화면. 배포 서버에서는 화면과 API가 같은 주소를 씀"""
     return FileResponse(FRONTEND_FILE, headers=NO_CACHE)
-
-
-@app.get("/v2", include_in_schema=False)
-def v2():
-    """새 화면 (만드는 중)"""
-    return FileResponse(V2_FILE, headers=NO_CACHE)
 
 
 @app.get("/rhc_calc.js", include_in_schema=False)

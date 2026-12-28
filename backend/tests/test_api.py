@@ -52,15 +52,6 @@ def test_index_is_gzipped_when_asked(client):
     assert r.headers.get("content-encoding") == "gzip"
 
 
-def test_v2_served(client):
-    # 새 화면은 다 만들 때까지 /v2 에서만 열림. 첫 화면은 그대로
-    r = client.get("/v2")
-    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
-    assert r.content == (BACKEND.parent / "frontend" / "rhc_v2.html").read_bytes()
-    assert r.headers["cache-control"] == "no-cache"
-    assert "/v2" not in client.get("/openapi.json").json()["paths"]
-
-
 def test_health_and_regions(client):
     assert client.get("/health").json() == {"status": "ok"}
     regions = client.get("/regions").json()
@@ -120,23 +111,14 @@ def test_html_does_not_redeclare_calc_names():
         assert not re.search(rf"\b(const|let|var|function)\s+{name}\b", html), name
 
 
-def test_html_has_three_region_boxes():
-    # 지역 칸은 매물마다 늘 셋: 시·도 → 시·군·구 → 구. 지역 이름은 화면에 적어 두지 않고 /regions 에서 받음
+def test_html_agrees_with_server():
+    # 화면이 아는 후보의 최대 개수와 집 종류는 서버와 같아야 함 (다르면 '더 있어요' 안내가 틀리거나 검색이 422)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    for p in "AB":
-        boxes = [html.index(f'<select class="search gu" id="{k}{p}"') for k in ("sd", "ct", "gu", "ht")]
-        assert boxes == sorted(boxes) and boxes[-1] < html.index(f'id="q{p}"')
-        for k in ("ct", "gu"):                                          # 앞 칸을 고르기 전에는 꺼져 있음
-            assert " disabled>" in re.search(rf'<select[^>]*id="{k}{p}"[^>]*>', html).group()
-    assert "서울 전체" not in html
-
-
-def test_html_finds_address():
-    # 건물 검색칸에서 집 주소로 위치 찾기. 화면의 후보 최대 개수는 서버와 같아야 함
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "/address?" in html and "📍 이 주소로 찾기" in html
-    assert f"const MAX_ADDRESSES = {kakao_geocoder.HOME_RESULTS};" in html
-    assert f"const MAX_WORKPLACES = {kakao_geocoder.WORK_ADDRESSES};" in html
+    assert "/address?" in html and "주소로 찾기" in html
+    assert f"MAX_BUILDINGS = 50, MAX_PLACES = {kakao_geocoder.HOME_RESULTS};" in html
+    assert kakao_geocoder.HOME_RESULTS == kakao_geocoder.WORK_ADDRESSES
+    kinds = re.search(r"pick\('집 종류', \[(.*?)\], f\.type", html).group(1)
+    assert re.findall(r"\['(.*?)',", kinds) == ["", *get_args(api.HouseType)]
 
 
 def test_wide_levels_are_known_regions():
@@ -145,18 +127,10 @@ def test_wide_levels_are_known_regions():
     assert set(re.findall(r"(\w+):", names)) <= set(SIDOS)
 
 
-def test_html_does_not_stop_at_capital_area():
-    # v1.13.0부터 전국. 수도권만 된다는 안내가 남아 있지 않고, 통근 시간에 무엇이 빠졌는지 적혀 있음
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "수도권" not in html and "만 고를 수 있어요" not in html
-    assert "KTX 등 기차와 고속버스 제외(시외버스는 일부만 나오고, 버스가 드문 곳은 실제로 더 걸릴 수 있음)" in html
-
-
 def test_html_has_no_example_place():
     # 안내에 특정 장소를 예시로 두지 않음 (넣는 모양만 알려 줌)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    hints = re.findall(r'<input[^>]*class="search[^>]*placeholder="([^"]*)"', html)
-    assert hints == ["주소·역·회사 이름", "건물명, 동·번지, 도로명 주소", "건물명, 동·번지, 도로명 주소"]
+    assert re.findall(r'<input[^>]*placeholder="([^"]*)"', html) == ["역, 회사, 주소", "건물명, 주소", "건물명, 주소"]
 
 
 def test_html_search_boxes_stop_at_100():
@@ -164,12 +138,7 @@ def test_html_search_boxes_stop_at_100():
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     boxes = re.findall(r'<input[^>]*type="search"[^>]*>', html)
     assert len(boxes) == 3 and all('maxlength="100"' in box for box in boxes)
-
-
-def test_html_shows_server_message_when_limit_is_used_up():
-    # 하루 횟수를 다 쓰면(429) 직장 찾기와 주소로 찾기 모두 서버의 안내 글자를 보여 줌 ('서버에 연결하지 못했습니다'가 아니라)
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert html.count("[404, 429, 502].includes(res.status)") == 2
+    assert html.count("class: 'find', type: 'search', maxlength: 100") == 2       # 결과 화면의 '집 바꾸기'와 '직장'
 
 
 def test_html_has_no_words_for_developers():
@@ -184,31 +153,7 @@ def test_html_map_menu():
     # 지도 우클릭 메뉴: 좌표 → 주소는 카카오 SDK 의 services 로 바로 물음 (좌표를 우리 서버로 보내지 않음)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     assert re.search(r'dapi\.kakao\.com/v2/maps/sdk\.js\?appkey=\w+&libraries=services"', html)
-    menu = html[html.index('id="mapMenu"'):html.index('id="mapMsg"')]
-    assert re.findall(r'data-pick="(\w)">([^<]+)<', menu) == [("W", "직장으로"), ("A", "매물 A로"), ("B", "매물 B로")]
     assert "sameLot(" in html and "placeFromAddress(" in html
-
-
-def test_html_pins_can_be_removed():
-    # 고른 것 취소: 매물 A·B 와 직장 이름표는 모두 makePin 으로 만들어 ✕ 가 달림
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert html.count("= makePin(") == 2 and html.count("className = 'pin ") == 1
-    assert "clearHome" in html and "clearWorkplace" in html
-
-
-def test_html_desktop_layout():
-    # 데스크탑 배치: 왼쪽(.side) = 지도·판정·결과 카드, 오른쪽(.inputs-col) = 내 조건·매물 A·B
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    side = html.index('<aside class="side">')
-    inputs = html.index('<div class="inputs-col">')
-    assert side < inputs
-    for id_ in ("map", "verdict", "cardA", "cardB"):
-        assert side < html.index(f'id="{id_}"') < inputs, id_
-    for id_ in ("inc", "work", "dA", "dB"):
-        assert inputs < html.index(f'id="{id_}"'), id_
-    assert "grid-template: subgrid" in html and "'--row'" in html       # 매물 A·B 의 같은 칸은 같은 높이에
-    assert 'rel="icon" href="data:image/svg+xml,' in html                # 탭 아이콘 (따로 요청하지 않게 파일 안에)
-    assert "new ResizeObserver" in html                                 # 지도 칸 크기가 바뀌면 지도가 다시 잼
 
 
 def test_html_ids_used_by_script_exist():
@@ -216,32 +161,14 @@ def test_html_ids_used_by_script_exist():
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
     ids = set(re.findall(r'\bid="([^"]+)"', html))
     used = set(re.findall(r"\$\('([A-Za-z]+)'\)", html))
-    used |= {f"{name}{p}" for name in re.findall(r"\$\('([A-Za-z]+)' \+ p\)", html) for p in "AB"}
+    ids |= set(re.findall(r"\bid: '([A-Za-z]+)'", html)) | set(re.findall(r"(?:numBox|box)\('(\w+)'", html))     # 스크립트가 만드는 칸
     assert used and not (used - ids), sorted(used - ids)
 
 
-def test_html_listing_inputs_start_empty():
-    # 매물 칸은 예시 값 없이 빈칸 + 회색 예시 글자(placeholder)로 시작 (대출 비율·금리는 보통 값 그대로)
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    for p in "AB":
-        for k in "ndarmutf":
-            tag = re.search(rf'<input[^>]*\bid="{k}{p}"[^>]*>', html).group(0)
-            assert "value=" not in tag and "placeholder=" in tag, tag
-        for k in "ly":
-            assert re.search(rf'<input[^>]*\bid="{k}{p}"[^>]*value="', html), k + p
-
-
-def test_html_search_lists_float():
-    # 검색 목록은 아래 칸을 밀어내지 않고 검색칸 위에 떠서 펼쳐짐
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    rule = re.search(r"\.results \{[^}]*\}", html).group(0)
-    assert "position: absolute" in rule
-
-
 def test_html_credits_kakao_search():
-    # 카카오 안내대로 화면에 출처 표시 (주소·장소 검색 + 대중교통·도보 경로는 카카오맵, 자가용 경로는 카카오모빌리티)
+    # 카카오 안내대로 화면에 출처 표시 (주소·장소 검색과 대중교통·도보 경로는 카카오맵, 자가용 경로는 카카오모빌리티)
     html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert "주소·장소 검색, 대중교통·도보 경로: 카카오맵 오픈 API · 자가용 경로: 카카오모빌리티" in html
+    assert "카카오맵, 카카오모빌리티(자가용 경로)" in html
 
 
 # ---------- 검색·거래 목록 ----------
@@ -440,24 +367,6 @@ def test_dong_and_jibun_special_chars_are_plain_letters(search):
 
 def test_too_long_query_rejected(client):
     assert client.get("/buildings", params={"q": "가 " * 60}).status_code == 422
-
-
-def test_html_has_house_type_select():
-    # 매물 A·B 마다 집 종류 선택칸이 있고, 값은 서버가 받는 집 종류와 같음 (전체는 빈 값)
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    for p in "AB":
-        select = re.search(rf'<select class="search gu" id="ht{p}".*?</select>', html, re.S).group()
-        assert re.findall(r'<option value="(.*?)">', select) == ["", *get_args(api.HouseType)]
-    assert "params.set('house_type', type)" in html      # 고른 종류를 /buildings 로 보냄
-    assert "`${b.house_type} · ${placeOf(b)}" in html    # 검색 결과에 집 종류를 보여 줌
-
-
-def test_html_uses_label_and_months_ago():
-    # 화면에 보이는 건물 이름은 모두 buildingLabel 을 거치고(이름이 지번뿐이면 '화곡동 70-2'), 채운 계약이 몇 개월 전인지 늘 보여 줌
-    html = api.FRONTEND_FILE.read_text(encoding="utf-8")
-    assert html.count("buildingLabel(b)") == 5            # 검색 목록, 이름 칸, 불러오는 중, 선택 안내, 지도 이름표
-    assert html.count("b.building_name") == 2             # 서버로 보내는 값(/location, /deals)만 원래 이름
-    assert "monthsAgoText(d.deal_year, d.deal_month)" in html
 
 
 def test_deals_has_contract_type(client_with):
