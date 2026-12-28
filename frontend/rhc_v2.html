@@ -302,6 +302,7 @@ const areaCode = () => { const [city, gu] = S.find.place.split('|'); return regi
 /* ── 4 집 고르기 ── */
 // 집 k 를 b 로 바꿈. 앞 집의 거래로 채운 값은 비우고, 직접 넣은 값은 남김
 function setHome(k, b) {
+  S.find = { sido: '', place: '', type: '' };            // 다음 집을 찾을 때 앞의 지역이 남아 있지 않게
   const h = S[k];
   dropDeals(h);
   Object.assign(h, { b, place: '', paths: null, route: 0 });
@@ -577,7 +578,15 @@ function togglePanel(p, k, from) {
   if (S.panel) ($('panel').querySelector('.find') || $('panel').querySelector('.ph .link')).focus({ preventScroll: true });
 }
 function closePanel() { if (!S.panel) return; S.panel = null; drawPanel(); paint(); if (opener) opener.focus({ preventScroll: true }); }
-function redraw() { const top = ($('panel').querySelector('.scroll') || {}).scrollTop || 0; drawPanel(); paint(); const n = $('panel').querySelector('.scroll'); if (n) n.scrollTop = top; }
+// 열린 내용을 다시 그림. 굴린 자리와, 키보드로 있던 단추를 그대로 지킴
+function redraw() {
+  const box = $('panel'), scroll = () => box.querySelector('.scroll'), top = scroll() ? scroll().scrollTop : 0;
+  const same = (x, y) => x.tagName === y.tagName && (x.id || x.ariaLabel || x.textContent) === (y.id || y.ariaLabel || y.textContent);
+  const all = () => [...box.querySelectorAll('button, select, input')], at = document.activeElement, nth = all().filter(x => same(x, at)).indexOf(at);
+  drawPanel(); paint();
+  if (scroll()) scroll().scrollTop = top;
+  if (nth >= 0) { const again = all().filter(x => same(x, at)); (again[nth] || again[0] || box.querySelector('.ph .link') || document.body).focus({ preventScroll: true }); }
+}
 // 늦게 온 답을 화면에 반영: 집 k 의 p 를 열어 둔 상태면 다시 그림 (글자를 넣는 중이면 그대로 둠)
 function refresh(k, p) { const o = S.panel; if (o && o.p === p && o.k === k && !(document.activeElement.tagName === 'INPUT' && $('panel').contains(document.activeElement))) redraw(); else paint(); }
 

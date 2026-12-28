@@ -250,6 +250,17 @@ def test_filters_narrow_search(page):
     expect(page.locator(".field .msg")).to_contain_text("찾는 건물이 없어요")
 
 
+def test_filters_start_over_for_next_home(page):
+    # A 를 찾을 때 고른 지역이 남아 B 를 못 찾는 일이 없게, 집을 고르면 지역과 종류를 처음으로 돌림
+    page.fill("#fA", "하늘")
+    page.select_option('.field select[aria-label="시·도"]', "서울")
+    page.select_option('.field select[aria-label="집 종류"]', "아파트")
+    page.click(".field .pop li button")
+    page.fill("#fB", "바다")
+    expect(page.locator('.field select[aria-label="시·도"]')).to_have_value("")
+    expect(page.locator(".field .pop li")).to_have_count(1)
+
+
 def test_sejong_has_no_city(page):
     page.fill("#fA", "하늘")
     page.select_option('.field select[aria-label="시·도"]', "세종")
@@ -738,3 +749,153 @@ def test_link_preview_and_icon(page):
     for name in ("og:title", "og:description", "og:url"):
         assert page.locator(f'meta[property="{name}"]').get_attribute("content")
     assert page.locator('link[rel="icon"]').get_attribute("href").startswith("data:image/svg+xml")
+
+
+# ---------- 휴대폰과 키보드 ----------
+
+@pytest.mark.parametrize("width, height", [(390, 844), (768, 1024), (1099, 730)])
+def test_phone_stacks_result_first(page, width, height):
+    # 좁은 창: 결과 → 표 → 지도 → 넣는 곳 순서로 쌓이고 옆으로 넘치지 않음
+    page.set_viewport_size({"width": width, "height": height})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    two_homes(page)
+    tops = [page.locator(box).bounding_box()["y"] for box in (".sum", "#tbl", "#kmap", "#homeA", "#homeB")]
+    assert tops == sorted(tops)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    out = page.evaluate("""() => [...document.querySelectorAll('.page *')].filter(e => e.getClientRects().length && !e.closest('svg, #map, .cut')
+        && e.getBoundingClientRect().right > innerWidth + 1).map(e => e.id || e.className || e.tagName)""")
+    assert out == []
+
+
+@pytest.mark.parametrize("p", ["work", "cond", "find", "deal", "way", "loan"])
+def test_phone_opens_from_below(page, p):
+    # 연 내용은 화면 아래에서 올라오고, 맨 위에 결과 한 줄이 남음. 바깥을 누르면 닫힘
+    page.set_viewport_size({"width": 390, "height": 844})
+    two_homes(page)
+    row = page.locator(f'[data-p="{p}"]').first
+    row.click()
+    panel = page.locator("#panel").bounding_box()
+    assert panel["y"] + panel["height"] == pytest.approx(844, abs=1) and panel["y"] > 844 * .15
+    expect(page.locator("#mini")).to_have_text("B가 월 20.6만원 싸요")
+    expect(page.locator("#tbl")).to_have_count(1)
+    assert page.evaluate("(b => b.scrollWidth <= b.clientWidth)(document.getElementById('panel'))")
+    page.mouse.click(195, 40)
+    expect(page.locator("#panel")).to_be_hidden()
+
+
+def test_phone_long_name(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    database.save_deals([deal(building_name="가" * 60)], api.DB_PATH)
+    pick(page, "A", "가가")
+    pick(page, "B", "바다")
+    expect(page.locator(".sum")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_keyboard_only(page):
+    # 마우스 없이: 아래 화살표나 Enter 로 목록에 가서 Enter 로 고름. Esc 로 닫으면 눌렀던 줄로 돌아옴
+    page.focus("#fA")
+    page.keyboard.type("하늘")
+    expect(page.locator(".field .pop li")).to_have_count(1)
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator("#fA")).to_have_value("하늘아파트")
+    expect(page.locator("#fB")).to_be_focused()           # 다음 빈칸으로
+    page.keyboard.type("바다")
+    expect(page.locator(".field .pop li")).to_have_count(1)
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    expect(page.locator(".sum")).to_be_visible()
+    row = page.locator('[data-p="deal"][data-k="A"]')
+    row.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#panel")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#panel")).to_be_hidden()
+    expect(row).to_be_focused()
+
+
+def test_focus_stays_after_choosing_deal(page):
+    # 키보드로 거래를 고른 뒤에도 그 줄에 남아, 이어서 다음 거래를 고를 수 있음
+    two_homes(page)
+    page.click('[data-p="deal"][data-k="A"]')
+    page.locator(".deals tbody button").nth(1).focus()
+    page.keyboard.press("Enter")
+    assert money(page, "A") == ["5,000", "100"]
+    assert page.evaluate("document.activeElement.textContent") == "26.9.1"
+
+
+def test_typing_commute_while_route_arrives(page):
+    # 통근 칸에 글자를 넣는 중에 경로가 도착해도 넣던 글자가 사라지지 않음
+    two_homes(page)
+    commute(page, "A")
+    late = []
+    page.route("**/route", late.append)
+    page.click("#panel .seg >> text=자가용")
+    page.wait_for_timeout(50)
+    page.click("#min")
+    page.keyboard.type("3")
+    late[0].fulfill(status=404, body="{}", content_type="application/json")
+    page.wait_for_timeout(100)
+    page.keyboard.type("5")
+    expect(page.locator("#min")).to_have_value("35")
+    expect(page.locator("#wayA")).to_have_text("자가용 35분")
+
+
+def test_scrollbars_follow_dark_mode(page):
+    assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "light dark"
+
+
+# ---------- 늦게 온 답과 지도의 세부 동작 ----------
+
+def test_late_search_does_not_reopen(page):
+    # 물어본 검색의 답이 오기 전에 다른 칸으로 갔으면, 늦게 온 답이 목록을 다시 열지 않음
+    late = []
+    page.route("**/buildings?*", late.append)
+    with page.expect_request("**/buildings?*"):
+        page.fill("#fA", "하늘")
+    page.click("h1 >> visible=true")
+    expect(page.locator(".field .pop")).to_have_count(0)
+    with page.expect_response("**/buildings?*"):
+        late[0].fallback()
+    page.wait_for_timeout(100)
+    expect(page.locator(".field .pop")).to_have_count(0)
+
+
+@pytest.mark.parametrize("sido, gu, dong, main, sub, shown, code, name", [
+    ("세종특별자치시", "세종시", "보람동", "718", "", "세종 보람동 718", "36110", "가온마을"),
+    ("전북특별자치도", "전주시 완산구", "서노송동", "568", "1", "전북 전주시 완산구 서노송동 568-1", "52111", "한옥마을"),
+])
+def test_pick_on_map_where_sido_name_is_long(page, sido, gu, dong, main, sub, shown, code, name):
+    # 카카오가 시·도 이름을 길게 주는 곳도 그 번지의 실거래 건물을 그 지역 안에서만 찾음
+    database.save_deals([deal(building_name=name, region_code=code, dong=dong, jibun=main + (sub and "-" + sub))], api.DB_PATH)
+    city = "" if gu == "세종시" else f"{gu} "
+    page.evaluate("spot => { kakao.spot = spot; }", dict(
+        address_name=f"{sido} {city}{dong} {main}{sub and '-' + sub}", region_1depth_name=sido, region_2depth_name=gu,
+        region_3depth_name=dong, mountain_yn="N", main_address_no=main, sub_address_no=sub))
+    page.click("#kmap", button="right")
+    expect(page.locator("#menu p")).to_have_text(shown)
+    with page.expect_request(lambda r: "/buildings?" in r.url and f"region_code={code}" in r.url):
+        page.click("#menu >> text=A 집으로")
+    pick(page, "B", "바다")
+    expect(page.locator("#dealA")).to_have_text("건물 1곳 있음")
+
+
+def test_first_place_comes_close(page):
+    # 시·도를 골라 멀리 보던 중에 한 곳을 고르면 다가감. 사용자가 맞춰 둔 크기면 그대로
+    page.click("#fA")
+    page.select_option('.field select[aria-label="시·도"]', "경북")
+    page.wait_for_timeout(50)
+    assert map_spot(page)[0] == 12
+    page.select_option('.field select[aria-label="시·도"]', "")
+    pick(page, "A", "하늘")
+    expect(page.locator(".pin.A")).to_be_visible()
+    assert map_spot(page) == [8, 37.57, 126.96]
+    page.click(".pin.A button")
+    page.evaluate("map.setLevel(11)")
+    page.hover("#kmap")
+    page.mouse.wheel(0, 100)
+    page.wait_for_function("mapMoved")
+    pick(page, "A", "하늘")
+    expect(page.locator(".pin.A")).to_be_visible()
+    assert map_spot(page) == [11, 37.57, 126.96]
