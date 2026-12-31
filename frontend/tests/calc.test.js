@@ -46,16 +46,16 @@ test('new formula yongsan', () => {
   const a = calc.calcListing(A, ctx50), b = calc.calcListing(B, ctx50);
   near(a.fixed, 70, 1e-9);
   near(a.loanInterest, 25.521, 0.001);
-  near(a.depositLoss, 10.9375, 1e-9);
+  near(a.depositLoss, 9.253125, 1e-9);          // 3,750만원 × 3.5% ÷ 12 에서 세금 15.4%를 뺌
   near(a.timeCost, 18.5625, 1e-9);
   near(a.cash, 105.521, 0.001);
-  near(a.hidden, 29.5, 1e-9);
-  near(a.total, 135.021, 0.001);
-  near(a.nonTime, 116.458, 0.001);
+  near(a.hidden, 27.815625, 1e-9);
+  near(a.total, 133.336, 0.001);
+  near(a.nonTime, 114.774, 0.001);
   near(b.cash, 47, 1e-9);
-  near(b.depositLoss, 10.2725, 1e-9);
-  near(b.hidden, 41.21, 1e-9);
-  near(b.total, 88.21, 0.001);
+  near(b.depositLoss, 8.690535, 1e-9);
+  near(b.hidden, 39.628035, 1e-9);
+  near(b.total, 86.628, 0.001);
   near(b.commuteHours, 33, 1e-9);
   assert.equal(a.name, '리마크빌마포');
 });
@@ -63,8 +63,16 @@ test('new formula yongsan', () => {
 test('time value 0 and 100', () => {
   const at = tv => [A, B].map(x => calc.calcListing(x, { ...ctx50, timeValue: tv }).total);
   const [a0, b0] = at(0), [a100, b100] = at(100);
-  near(a0, 116.458, 0.001); near(b0, 57.273, 0.001);
-  near(a100, 153.583, 0.001); near(b100, 119.148, 0.001);
+  near(a0, 114.774, 0.001); near(b0, 55.691, 0.001);
+  near(a100, 151.899, 0.001); near(b100, 117.566, 0.001);
+});
+
+test('tax comes off deposit interest but not loan interest', () => {
+  // 월급을 세후로 넣으므로 예금 이자도 손에 쥐는 만큼만. 대출 이자는 낸 만큼 그대로
+  const base = { ...A, deposit: 1200, rent: 0, mgmt: 0, util: 0, fare: 0, commuteMin: 0, loanRate: 5 };
+  assert.equal(calc.INTEREST_TAX, 15.4);
+  near(calc.calcListing({ ...base, loanAmount: 0 }, { ...ctx50, savingRate: 5 }).total, 4.23, 1e-9);       // 5만원 − 0.77만원
+  near(calc.calcListing({ ...base, loanAmount: 1200 }, { ...ctx50, savingRate: 5 }).total, 5, 1e-9);
 });
 
 test('loan larger than deposit', () => {
@@ -108,12 +116,12 @@ const yA = () => calc.calcListing(A, ctx50), yB = () => calc.calcListing(B, ctx5
 test('compare yongsan', () => {
   const c = calc.compareListings(yA(), yB());
   assert.equal(c.winner, 'B');
-  near(c.diff, 46.811, 0.001);
-  near(c.yearly, 561.73, 0.01);
+  near(c.diff, 46.708, 0.001);
+  near(c.yearly, 560.50, 0.01);
   assert.equal(c.breakeven.fast, 'A');
-  near(c.breakeven.extra, 59.186, 0.001);
+  near(c.breakeven.extra, 59.083, 0.001);
   near(c.breakeven.hoursSaved, 13.2, 1e-9);
-  assert.equal(c.breakeven.wonPerHour, 44838);
+  assert.equal(c.breakeven.wonPerHour, 44760);
 });
 
 test('fast side also cheaper', () => {
@@ -193,8 +201,8 @@ test('pyeong', () => {
 test('per pyeong yongsan', () => {
   const a = withArea(A, 25), b = withArea(B, 16);
   near(a.pyeong, 7.5625, 1e-9);
-  near(a.perPyeong, 17.854, 0.001);
-  near(b.perPyeong, 18.225, 0.001);
+  near(a.perPyeong, 17.631, 0.001);
+  near(b.perPyeong, 17.898, 0.001);
 });
 
 test('area warning yongsan', () => {

@@ -30,6 +30,8 @@ const DEFAULT_TIME_VALUE = 50;
 // 예금리 기본값(연 %): 보증금에 묶인 내 돈을 예금에 넣었다면 받았을 이자. 기준금리가 바뀌면 두 줄 같이 고치기
 const DEFAULT_SAVING_RATE = 3.5;
 const SAVING_RATE_NOTE = '기준금리 3.25% + 0.25%p';
+// 예금 이자에서 떼는 세금(%): 소득세 14% + 지방소득세 1.4%. 월급을 세후로 넣으므로 이자도 손에 쥐는 만큼만 셈
+const INTEREST_TAX = 15.4;
 
 // 숫자를 '1,234.5' 처럼 (소수 최대 1자리)
 const fmt = n => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
@@ -112,7 +114,7 @@ function calcListing(x, ctx) {
   const fixed = x.rent + x.mgmt + x.util;                                    // ① 월세 + 관리비 + 공과금
   const loan = Math.max(0, Math.min(x.loanAmount, x.deposit));               // 대출금은 보증금을 넘지 않게
   const loanInterest = loan * x.loanRate / 100 / 12;                          // ② 대출 이자
-  const depositLoss = Math.max(0, x.deposit - loan) * ctx.savingRate / 100 / 12;   // ② 예치 이자 손실
+  const depositLoss = Math.max(0, x.deposit - loan) * ctx.savingRate / 100 / 12 * (1 - INTEREST_TAX / 100);   // ② 예치 이자 손실 (세금을 뺀 값)
   const commuteHours = x.commuteMin * 2 / 60 * ctx.days;                      // 월 통근 시간(왕복)
   const timeCost = commuteHours * ctx.hourly * ctx.timeValue / 100;          // ③ 시간 비용
   const cash = fixed + loanInterest + x.fare;                                 // 실제 지출비
@@ -334,7 +336,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, resultText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
+  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, INTEREST_TAX, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, resultText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, buildingLabel, hasNumber, dealLeftovers,
     shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, regionLevel, workplaceNear };
 }

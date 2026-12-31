@@ -224,8 +224,8 @@ def test_two_homes_open_result(page):
     expect(page.locator(".sum")).to_be_hidden()
     two_homes(page)
     expect(page.locator(".form")).to_be_hidden()
-    expect(page.locator("#say")).to_have_text("B가 월 20.6만원 싸요")
-    expect(page.locator("#bars strong")).to_have_text(["130.2만원", "109.6만원"])
+    expect(page.locator("#say")).to_have_text("B가 월 16.6만원 싸요")
+    expect(page.locator("#bars strong")).to_have_text(["125.7만원", "109.1만원"])
     assert money(page, "A") == ["10,000", "80"] and money(page, "B") == ["1,000", "60"]
 
 
@@ -748,7 +748,7 @@ def test_works_without_map(page):
     page.reload()
     expect(page.locator("#mapMsg")).to_have_text("지도를 불러오지 못했어요.")
     two_homes(page)
-    expect(page.locator("#say")).to_have_text("B가 월 20.6만원 싸요")
+    expect(page.locator("#say")).to_have_text("B가 월 16.6만원 싸요")
 
 
 # ---------- 결과, 조건, 대출, 계산 방법 ----------
@@ -874,11 +874,20 @@ def test_how_it_is_counted(page):
     # 계산 방법: 식, 자료와 수집일, 카카오 표시
     page.click("#howBtn")
     how = page.locator("#how")
-    for text in ("대출 이자", "예금리", "기준금리 3.25% + 0.25%p", "통근 1시간을 시급의 몇 %로 볼지 (기본 50%)", "국토교통부", "카카오맵", "카카오모빌리티"):
+    for text in ("대출 이자", "예금리", "기준금리 3.25% + 0.25%p", "통근 1시간을 시급의 몇 %로 볼지 (기본 50%)", "세금 15.4%를 뺀 값", "월세 세액공제", "국토교통부", "카카오맵", "카카오모빌리티"):
         expect(how).to_contain_text(text)
     expect(page.locator("#dataInfo")).to_have_text(re.compile(r"^국토교통부 실거래가, \d+월 \d+일 수집$"))
     page.click("h1 >> visible=true")
     expect(how).to_be_hidden()
+
+
+@pytest.mark.parametrize("width", [320, 360, 390, 1536])
+def test_how_text_stays_inside(page, width):
+    # '계산 방법'의 글자가 좁은 휴대폰에서도 상자 밖으로 안 나감
+    page.set_viewport_size({"width": width, "height": 800})
+    page.click("#howBtn")
+    assert page.evaluate("[...document.querySelectorAll('#how span')].every(x => x.scrollWidth <= x.clientWidth)")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_link_preview_and_icon(page):
@@ -912,7 +921,7 @@ def test_phone_opens_from_below(page, p):
     row.click()
     panel = page.locator("#panel").bounding_box()
     assert panel["y"] + panel["height"] == pytest.approx(844, abs=1) and panel["y"] > 844 * .15
-    expect(page.locator("#mini")).to_have_text("B가 월 20.6만원 싸요")
+    expect(page.locator("#mini")).to_have_text("B가 월 16.6만원 싸요")
     expect(page.locator("#tbl")).to_have_count(1)
     assert page.evaluate("(b => b.scrollWidth <= b.clientWidth)(document.getElementById('panel'))")
     page.mouse.click(195, 40)
@@ -1276,7 +1285,7 @@ def test_cost_per_pyeong(page):
     # 면적이 다를 때 볼 평당 비용. 거래가 없는 집은 면적을 몰라 '-'
     two_homes(page)
     expect(page.locator("#cost tr").last).to_contain_text("평당 비용")
-    assert page.locator("#cost tr").last.locator("td").all_inner_texts() == ["7.2", "14.5"]
+    assert page.locator("#cost tr").last.locator("td").all_inner_texts() == ["6.9", "14.4"]
 
 
 def test_map_menu_keeps_open_search(page):
