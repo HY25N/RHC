@@ -81,6 +81,8 @@
   /* 입력 */
   .badge { flex: none; width: 24px; height: 24px; border-radius: 6px; color: #fff; font-size: 14px; font-weight: 700; line-height: 24px; text-align: center; }
   .A { background: var(--a); } .B { background: var(--b); }
+  .hour { margin-top: 6px; font-size: 14px; line-height: 1.5; } .hour span { display: block; } #startCond { margin: -14px 0 -2px; }
+  @media (min-width: 1100px) and (max-height: 719px) { #startCond .hour span + span { display: none; } }      /* 낮은 창에서 조건을 펼쳐도 스크롤이 안 생기게 첫 줄만 */
   .num { display: grid; gap: 3px; min-width: 0; color: var(--mute); font-size: 14px; line-height: 1.4; white-space: nowrap; }
   .num input { width: 100%; height: var(--box); padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 16px; text-align: right; }
   .num input.blank { background: none; border: 1px dashed var(--mute); }
@@ -201,6 +203,7 @@
       <p><strong>실제 지출</strong><span class="mute">월세, 관리비, 공과금, 대출 이자, 교통비</span></p>
       <p><strong>숨은 비용</strong><span class="mute">보증금 이자, 통근 시간</span></p>
       <p><strong>계산식</strong><span class="mute">대출 이자 = 대출 × 금리 ÷ 12</span><span class="mute">보증금 이자 = (보증금 − 대출) × 예금리 ÷ 12</span><span class="mute">통근 시간 = 시급 × 시간 가치 × 왕복 시간</span></p>
+      <p><strong>시간 가치</strong><span class="mute" id="timeNote"></span></p>
       <p><strong>예금리 기본값</strong><span class="mute" id="rateNote"></span></p>
       <p><strong>빠진 것</strong><span class="mute">기다리는 시간, 주차, 기름값, 정기권 할인</span></p>
       <p><strong>자료</strong><span class="mute" id="dataInfo">국토교통부 실거래가</span><span class="mute">카카오맵, 카카오모빌리티(자가용 경로)</span></p>
@@ -466,7 +469,10 @@ const item = (onClick, ...kids) => el('li', {}, el('button', { class: 'item', ty
 const retry = go => el('button', { class: 'link', type: 'button', on: { click: go } }, '다시 시도');
 // 목록에 보일 곳: '서울 종로구 교북동 126', 도의 시는 '남양주시 다산동 4433' 처럼 짧게
 const placeOf = b => `${b.region.replace(/^\S+ (?=\S+시(\s|$))/, '')} ${b.dong} ${b.jibun}`.trim();
-const buildingRow = (b, onPick) => { const li = item(() => onPick(b), el('span', { class: 'cut', style: 'font-weight:500' }, buildingLabel(b)), el('span', { class: 'mute cut' }, placeOf(b)), el('span', { class: 'v mute' }, `${b.deal_count}건`)); li.title = `${b.house_type}, ${b.region} ${b.dong} ${b.jibun}`; return li; };
+const buildingRow = (b, onPick, twin) => { const li = item(() => onPick(b), el('span', { class: 'cut', style: 'font-weight:500' }, buildingLabel(b)), el('span', { class: 'mute cut' }, placeOf(b)), el('span', { class: 'v mute' }, `${twin ? b.house_type + ' ' : ''}${b.deal_count}건`)); li.title = `${b.house_type}, ${b.region} ${b.dong} ${b.jibun}`; return li; };
+
+// 같은 번지에 종류가 다른 집(아파트와 오피스텔)이 있으면 집 종류를 같이 보여 줌. 이름은 띄어쓰기나 글자가 조금씩 달라서 견주지 않음
+const buildingRows = (rows, onPick) => rows.map(b => buildingRow(b, onPick, rows.some(x => x.house_type !== b.house_type && placeOf(x) === placeOf(b))));
 
 // 집 찾기: 검색칸 input 에 이어 붙는 지역·종류 칸과 결과 목록. 처음 화면과 '집 바꾸기'가 같이 씀
 function finder(input, onPick) {
@@ -496,7 +502,7 @@ function finder(input, onPick) {
     try {
       const rows = await getJson('/buildings?' + params);
       if (mine !== asked) return;
-      list.replaceChildren(...rows.map(b => buildingRow(b, choose)));
+      list.replaceChildren(...buildingRows(rows, choose));
       say(!rows.length ? (hasNumber(word) ? '찾는 건물이 없어요.' : '찾는 건물이 없어요. 번지로도 찾아보세요.') : rows.length === MAX_BUILDINGS ? `${MAX_BUILDINGS}곳까지만 보여요. 지역을 골라 보세요.` : '');
     } catch (err) {
       if (mine !== asked) return;
@@ -527,12 +533,12 @@ function finder(input, onPick) {
   return { nodes: [filters, msg, list, addr], search, stop, drawFilters };
 }
 
-// 직장 찾기: 카카오를 부르므로 Enter 나 '찾기'를 눌렀을 때만 물어봄
+// 직장 찾기: 집 찾기처럼 글자를 치고 멈추면 목록이 나옴. Enter 를 누르면 바로 찾고, 결과가 하나면 고름
 function workFinder(input, onPick) {
   const msg = el('p', { class: 'mute msg', role: 'status', hidden: true }), list = el('ul', { class: 'scroll' });
   const say = text => { msg.textContent = text; msg.hidden = !text; };
-  let asked = 0, busy = false, answered = false;         // busy: 기다리는 중, answered: 지금 글자의 결과가 나와 있음
-  function stop() { asked++; busy = answered = false; }
+  let timer, asked = 0, busy = false, answered = false, enter = false;         // busy: 기다리는 중, answered: 지금 글자의 결과가 나와 있음, enter: Enter 를 눌렀음
+  function stop() { clearTimeout(timer); asked++; busy = answered = false; }
   async function search() {
     const query = input.value.trim();
     if (!query || busy) return;                         // 기다리는 동안 또 눌러도 카카오에는 한 번만 물어봄
@@ -542,7 +548,7 @@ function workFinder(input, onPick) {
     try {
       const results = await askWork(query);
       if (mine !== asked) return;
-      if (results.length === 1) { stop(); onPick(results[0]); return; }
+      if (enter && results.length === 1) { stop(); onPick(results[0]); return; }      // 치는 도중에는 하나뿐이어도 저절로 고르지 않음
       busy = false; answered = true;
       say(results.length >= MAX_PLACES ? '더 자세히 넣으면 좁혀져요.' : '');
       list.replaceChildren(...results.map(r => item(() => { stop(); onPick(r); }, el('span', { class: 'cut', style: 'font-weight:500' }, r.name), el('span', { class: 'v mute cut', style: 'flex:0 1 auto' }, r.name === r.address ? r.category : r.address))));
@@ -552,8 +558,8 @@ function workFinder(input, onPick) {
       say({ 404: '찾지 못했어요. 역이나 주소로 넣어 보세요.', 429: '오늘 조회를 다 썼어요.', 502: '카카오에 연결하지 못했어요.' }[err.status] || DOWN);
     }
   }
-  input.oninput = () => { stop(); say(''); list.replaceChildren(...(input.value.trim() ? [item(search, el('span', { style: 'color:var(--link);font-weight:500' }, '찾기'))] : [])); };
-  input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (answered) list.querySelector('button').focus(); else search(); } else if (e.key === 'ArrowDown' && list.querySelector('button')) { e.preventDefault(); list.querySelector('button').focus(); } };
+  input.oninput = () => { stop(); enter = false; say(''); list.replaceChildren(); timer = setTimeout(search, 300); };                  // 0.3초 동안 입력이 없을 때만 요청
+  input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const found = list.querySelectorAll('button'); if (!answered) { enter = true; search(); } else if (found.length === 1) found[0].click(); else found[0].focus(); } else if (e.key === 'ArrowDown' && list.querySelector('button')) { e.preventDefault(); list.querySelector('button').focus(); } };
   return { nodes: [msg, list], search: input.oninput, stop };
 }
 async function askWork(query) {                         // 고른 집 → 고른 지역 → 지도 한가운데에서 가까운 곳부터
@@ -562,14 +568,19 @@ async function askWork(query) {                         // 고른 집 → 고른
   return (await res.json()).results;
 }
 
+// 조건 칸 아래의 설명: 통근 1시간이 얼마이고, 시간 가치를 언제 높이는지
+function hourNote() {
+  const won = hourlyWage(S.cond) * 10000, t = S.cond.timeValue;
+  return [`통근 1시간 = ${fmt(Math.round(won * t / 100))}원 (시급 ${fmt(Math.round(won))}원의 ${t}%)`, '출퇴근 시간이 아까울수록 시간 가치를 높게 고르세요.'].map(x => el('span', {}, x));
+}
 function condFields() {
   const c = S.cond, set = k => v => { c[k] = num(v); if (k === 'days') ['A', 'B'].forEach(syncCommute); };
   const wrap = el('div', { class: 'n3' }), draw = () => wrap.replaceChildren(
     el('div', { class: 'num' }, el('span', {}, '방식'), pick('소득 방식', [['income', '월급'], ['wage', '시급']], c.mode, v => { c.mode = v; draw(); paint(); })),
     c.mode === 'wage' ? numBox('wage', '시급 원', c.wage, set('wage')).node : numBox('income', '월급 만원', c.income, set('income')).node,
-    numBox('hours', '하루 시간', c.hours, set('hours')).node, numBox('days', '월 근무일', c.days, set('days')).node, numBox('saving', '예금리 %', c.savingRate, set('savingRate')).node,
+    numBox('hours', '하루 근무 시간', c.hours, set('hours')).node, numBox('days', '월 근무일', c.days, set('days')).node, numBox('saving', '예금리 %', c.savingRate, set('savingRate')).node,
     el('div', { class: 'num' }, el('span', {}, '시간 가치'), pick('시간 가치', TIME_VALUES.map(t => [String(t.value), t.value + '%']), String(c.timeValue), v => { c.timeValue = +v; paint(); })));
-  draw(); return wrap;
+  draw(); return el('div', {}, wrap, el('p', { class: 'mute hour' }, ...hourNote()));
 }
 
 /* ── 7 왼쪽 카드 ── */
@@ -620,7 +631,7 @@ function drawPanel() {
   $('app').classList.toggle('wide', hide);
   if (!open) { box.replaceChildren(); return; }
   const { p, k } = open, h = S[k], title = { find: '집 바꾸기', deal: '거래', way: '통근', loan: '대출', work: '직장', cond: '조건' }[p];
-  const body = { find: findBody, work: workBody, cond: () => [condFields(), el('p', { class: 'mute', id: 'hourText' })], deal: dealBody, way: wayBody, loan: loanBody }[p](h, k);
+  const body = { find: findBody, work: workBody, cond: () => [condFields()], deal: dealBody, way: wayBody, loan: loanBody }[p](h, k);
   box.replaceChildren(el('p', { class: 'mini', id: 'mini' }),
     el('div', { class: 'ph' }, k ? el('span', { class: 'badge ' + k }, k) : null, el('h2', {}, title), el('button', { class: 'link', type: 'button', on: { click: closePanel } }, '닫기')), ...body.filter(x => x));
 }
@@ -637,7 +648,7 @@ function workBody() {
 const SORTS = { recent: () => 0, depAsc: (x, y) => x.deposit - y.deposit, depDesc: (x, y) => y.deposit - x.deposit, rentAsc: (x, y) => x.monthly_rent - y.monthly_rent, rentDesc: (x, y) => y.monthly_rent - x.monthly_rent };
 const SORT_NAMES = [['recent', '최근순'], ['depAsc', '보증금 낮은순'], ['depDesc', '보증금 높은순'], ['rentAsc', '월세 낮은순'], ['rentDesc', '월세 높은순']];
 function dealBody(h, k) {
-  if (h.lots.length && !h.deals.length) return [el('p', { class: 'mute' }, '이 번지에 실거래 건물이 있어요.'), el('ul', { class: 'scroll' }, h.lots.map(b => buildingRow(b, x => { setHome(k, x); redraw(); })))];
+  if (h.lots.length && !h.deals.length) return [el('p', { class: 'mute' }, '이 번지에 실거래 건물이 있어요.'), el('ul', { class: 'scroll' }, buildingRows(h.lots, x => { setHome(k, x); redraw(); }))];
   if (h.dealState === 'fail') return [el('p', { class: 'mute' }, '거래를 불러오지 못했어요.'), el('div', {}, retry(() => { loadDeals(k); redraw(); }))];
   if (!h.deals.length) return [el('p', { class: 'mute' }, !h.b ? '집을 먼저 골라 주세요.' : h.dealState === 'loading' ? '거래를 불러오는 중이에요.' : '거래가 없어요. 금액을 직접 넣어 주세요.')];
   const has = t => h.deals.some(d => areaKey(d) === h.area && d.deal_type === t), now = typed(h), count = areaCounts(now);
@@ -720,7 +731,7 @@ function paint() {
   };
   const cA = cell('A'), cB = cell('B');
   $('cost').replaceChildren(...['실제 지출', '월세', '관리비, 공과금', '대출 이자', '교통비', '숨은 비용', '보증금 이자', '통근 시간', '평당 비용'].map((t, i) => el('tr', { class: i % 5 ? null : 'g' }, el('th', { scope: 'row' }, t), el('td', {}, cA[i]), el('td', {}, cB[i]))));
-  if ($('hourText')) $('hourText').textContent = `통근 1시간 = ${fmt(Math.round(hourly * 100 * c.timeValue))}원`;
+  document.querySelectorAll('.hour').forEach(x => x.replaceChildren(...hourNote()));
   const on = S.panel && S[S.panel.k];                    // 연 내용의 집. Esc 로 닫는 중이면 칸은 남아 있어도 없음
   if (on && $('notes')) $('notes').replaceChildren(...wayNotes(on).map(t => el('p', {}, t)));      // '통근'의 안내는 글자를 넣는 동안에도 바뀜
   if (on && $('pct')) { $('pct').show(on.pct); $('amt').show(on.amt); }      // 연 '대출'도 카드의 보증금을 따라감
@@ -901,6 +912,7 @@ wide.addEventListener('change', () => { $('tbl').hidden = !!S.panel && wide.matc
   } catch (err) { console.error('[RHC] /data-info 요청 실패', err); }
 })();
 (async () => { try { regions = await getJson('/regions'); if (finding && finding.drawFilters) finding.drawFilters(); } catch (err) { console.error('[RHC] /regions 요청 실패', err); } })();
+$('timeNote').textContent = `통근 1시간을 시급의 몇 %로 볼지 (기본 ${DEFAULT_TIME_VALUE}%)`;
 $('rateNote').textContent = `${DEFAULT_SAVING_RATE}% = ${SAVING_RATE_NOTE}`;
 initMap();
 paint();

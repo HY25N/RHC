@@ -811,8 +811,35 @@ def test_conditions(page):
     page.select_option('#panel select[aria-label="소득 방식"]', "wage")
     page.fill("#wage", "20000")
     expect(page.locator("#vCond")).to_have_text("시급 20,000원, 월 22일")
-    expect(page.locator("#hourText")).to_have_text("통근 1시간 = 10,000원")
+    expect(page.locator("#panel .hour")).to_contain_text("통근 1시간 = 10,000원 (시급 20,000원의 50%)")
     assert page.inner_text("#say") != before
+
+
+def test_time_value_is_explained(page):
+    # 시간 가치가 무엇의 몇 % 인지, 언제 높게 고르는지. 처음 화면과 결과 화면 모두에서, 값을 바꾸면 따라 바뀜
+    page.click("#condBtn")
+    hour = page.locator(".hour >> visible=true")
+    expect(hour).to_contain_text("통근 1시간 = 9,375원 (시급 18,750원의 50%)")
+    expect(hour).to_contain_text("출퇴근 시간이 아까울수록 시간 가치를 높게 고르세요.")
+    page.select_option('.form select[aria-label="시간 가치"]', "100")
+    expect(hour).to_contain_text("통근 1시간 = 18,750원 (시급 18,750원의 100%)")
+    expect(page.locator("#startCond")).to_contain_text("하루 근무 시간")
+    two_homes(page)
+    page.click('[data-p="cond"]')
+    expect(hour).to_contain_text("통근 1시간 = 18,750원 (시급 18,750원의 100%)")
+
+
+@pytest.mark.parametrize("width, height", [(1200, 680), (1536, 719), (1536, 720), (1920, 945), (390, 844), (320, 640)])
+def test_open_conditions_fit(page, width, height):
+    # 처음 화면에서 조건을 펼쳐도 칸 이름이 안 잘리고 옆으로 안 넘침. PC 에서는 스크롤도 안 생김
+    page.set_viewport_size({"width": width, "height": height})
+    page.click("#condBtn")
+    assert page.evaluate("[...document.querySelectorAll('#startCond .num > span')].every(x => x.scrollWidth <= x.clientWidth || x.getBoundingClientRect().width <= x.parentElement.clientWidth)")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if width >= 1200:
+        assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+        box = page.locator("#sample").bounding_box()
+        assert box["y"] + box["height"] <= height
 
 
 def test_parts_add_up(page):
@@ -847,7 +874,7 @@ def test_how_it_is_counted(page):
     # 계산 방법: 식, 자료와 수집일, 카카오 표시
     page.click("#howBtn")
     how = page.locator("#how")
-    for text in ("대출 이자", "예금리", "기준금리 3.25% + 0.25%p", "국토교통부", "카카오맵", "카카오모빌리티"):
+    for text in ("대출 이자", "예금리", "기준금리 3.25% + 0.25%p", "통근 1시간을 시급의 몇 %로 볼지 (기본 50%)", "국토교통부", "카카오맵", "카카오모빌리티"):
         expect(how).to_contain_text(text)
     expect(page.locator("#dataInfo")).to_have_text(re.compile(r"^국토교통부 실거래가, \d+월 \d+일 수집$"))
     page.click("h1 >> visible=true")
@@ -1174,6 +1201,55 @@ def test_workplace_is_asked_once(page, monkeypatch):
     page.press("#fW", "Enter")
     expect(page.locator(".field .pop li button").first).to_be_focused()
     assert len(asked) == 1
+
+
+def test_workplace_list_comes_while_typing(page, monkeypatch):
+    # 집 칸처럼, Enter 를 안 눌러도 글자를 치고 멈추면 목록이 나옴. 치는 동안에는 물어보지 않음
+    monkeypatch.setattr(api, "find_workplace", lambda query, near: [WORK, dict(WORK, name="우리회사 별관")])
+    asked = []
+    page.on("request", lambda r: r.url.endswith("/geocode") and asked.append(r.post_data_json["query"]))
+    page.locator("#fW").press_sequentially("우리회사", delay=50)
+    expect(page.locator(".field .pop li")).to_have_count(2)
+    assert asked == ["우리회사"]
+    page.locator(".field .pop li button").nth(1).click()
+    expect(page.locator("#fW")).to_have_value("우리회사 별관")
+
+
+def test_only_workplace_is_not_picked_while_typing(page):
+    # 결과가 하나여도 치는 도중에 저절로 골라지지 않음. Enter 를 누르면 고름
+    page.fill("#fW", "우리회사")
+    expect(page.locator(".field .pop li")).to_contain_text("태평로1가")
+    expect(page.locator("#fW")).to_be_focused()
+    page.press("#fW", "Enter")
+    expect(page.locator('.field[data-f="W"] .pop')).to_have_count(0)
+    expect(page.locator("#fA")).to_be_focused()
+
+
+def test_enter_while_workplace_is_being_asked(page):
+    # 저절로 물어보는 중에 Enter 를 눌러도 다시 묻지 않고, 답이 오면 하나뿐인 결과를 고름
+    late = []
+    page.route("**/geocode", late.append)
+    with page.expect_request("**/geocode"):
+        page.fill("#fW", "우리회사")
+    page.press("#fW", "Enter")
+    late[0].fallback()
+    expect(page.locator('.field[data-f="W"] .pop')).to_have_count(0)
+    expect(page.locator("#fA")).to_be_focused()
+    assert len(late) == 1
+
+
+@pytest.mark.parametrize("names", [("쌍둥이", "쌍둥이"), ("쌍둥이시티", "쌍둥이 시티"), ("쌍둥이쥬얼리", "쌍둥이주얼리")])
+def test_same_lot_shows_house_type(page, names):
+    # 같은 번지에 아파트와 오피스텔이 있으면 집 종류를 같이 보여 줌. 국토부 이름은 띄어쓰기나 글자가 조금씩 다름. 하나뿐인 집에는 안 붙임
+    twin = [dict(DEALS[0], building_name=name, jibun="777", house_type=t) for name, t in zip(names, ("아파트", "오피스텔"))]
+    database.save_deals(twin, api.DB_PATH)
+    page.fill("#fA", "쌍둥이")
+    rows = page.locator(".field .pop li button")
+    expect(rows).to_have_count(2)
+    assert sorted(re.findall("아파트|오피스텔", " ".join(rows.all_inner_texts()))) == ["아파트", "오피스텔"]
+    page.fill("#fA", "하늘")
+    expect(rows).to_have_count(1)
+    expect(rows).not_to_contain_text(re.compile("아파트 \\d+건"))
 
 
 def test_filters_wake_up_when_regions_arrive(page):
