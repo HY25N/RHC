@@ -481,6 +481,7 @@ const buildingRow = (b, onPick, twin) => { const li = item(() => onPick(b), el('
 // 같은 번지에 종류가 다른 집(아파트와 오피스텔)이 있으면 집 종류를 같이 보여 줌. 이름은 띄어쓰기나 글자가 조금씩 달라서 견주지 않음
 const buildingRows = (rows, onPick) => rows.map(b => buildingRow(b, onPick, rows.some(x => x.house_type !== b.house_type && placeOf(x) === placeOf(b))));
 
+const NO_DEALS = '다가구';                                // 국토부 자료에 건물 이름과 번지가 없어 거래를 이을 수 없는 집. 고르면 건물 대신 주소를 찾음
 // 집 찾기: 검색칸 input 에 이어 붙는 지역·종류 칸과 결과 목록. 처음 화면과 '집 바꾸기'가 같이 씀
 function finder(input, onPick) {
   const f = S.find, msg = el('p', { class: 'mute msg', role: 'status', hidden: true }), list = el('ul', { class: 'scroll' }), filters = el('div', { class: 'filters' });
@@ -496,13 +497,14 @@ function finder(input, onPick) {
     filters.replaceChildren(
       pick('시·도', [['', '전체 지역'], ...regionNames(regions).map(x => [x, x])], f.sido, v => { f.sido = v; f.place = ''; moved(); }),
       pick('시·군·구', [['', '시·군·구'], ...places], f.place, v => { f.place = v; moved(); }),
-      pick('집 종류', [['', '전체 종류'], ['아파트', '아파트'], ['오피스텔', '오피스텔'], ['연립다세대', '연립다세대']], f.type, v => { f.type = v; search(); }));
+      pick('집 종류', [['', '전체 종류'], ['아파트', '아파트'], ['오피스텔', '오피스텔'], ['연립다세대', '연립다세대'], [NO_DEALS, NO_DEALS]], f.type, v => { f.type = v; search(); }));
   }
   async function search() {
     stop();
     const mine = asked, word = q();
     addr.hidden = !hasNumber(word);
-    if (!word) { list.replaceChildren(); say(''); return; }
+    if (f.type === NO_DEALS && hasNumber(word)) { findAddress(true); return; }
+    if (!word || f.type === NO_DEALS) { list.replaceChildren(); say(f.type === NO_DEALS ? '번지까지 주소를 넣어 주세요.' : ''); return; }
     const params = new URLSearchParams({ q: word });
     if (areaCode()) params.set('region_code', areaCode());
     if (f.type) params.set('house_type', f.type);
@@ -511,7 +513,7 @@ function finder(input, onPick) {
       if (mine !== asked) return;
       if (!rows.length && hasNumber(word)) { findAddress(true); return; }              // 건물이 없으면 누르지 않아도 주소를 찾아 줌
       list.replaceChildren(...buildingRows(rows, choose));
-      say(!rows.length ? '찾는 건물이 없어요. 번지로도 찾아보세요.' : rows.length === MAX_BUILDINGS ? `${MAX_BUILDINGS}곳까지만 보여요. 지역을 골라 보세요.` : '');
+      say(!rows.length ? '찾는 건물이 없어요. 번지까지 넣어 보세요.' : rows.length === MAX_BUILDINGS ? `${MAX_BUILDINGS}곳까지만 보여요. 지역을 골라 보세요.` : '');
     } catch (err) {
       if (mine !== asked) return;
       console.error('[RHC] /buildings 요청 실패', err);
@@ -534,7 +536,7 @@ function finder(input, onPick) {
     } catch (err) {
       if (mine !== asked) return;
       if (err.status !== 404) addr.hidden = false;       // 연결이 안 된 것이면 다시 누를 수 있게
-      say({ 404: auto ? '찾는 건물도 주소도 없어요.' : '주소를 찾지 못했어요.', 429: '오늘 조회를 다 썼어요.', 502: '카카오에 연결하지 못했어요.' }[err.status] || DOWN);
+      say({ 404: auto && f.type !== NO_DEALS ? '찾는 건물도 주소도 없어요.' : '주소를 찾지 못했어요.', 429: '오늘 조회를 다 썼어요.', 502: '카카오에 연결하지 못했어요.' }[err.status] || DOWN);
     }
   }
   input.oninput = () => { stop(); timer = setTimeout(search, 300); };                  // 0.3초 동안 입력이 없을 때만 요청

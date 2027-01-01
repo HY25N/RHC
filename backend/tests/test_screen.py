@@ -299,6 +299,28 @@ def test_road_address_of_traded_building(page, monkeypatch):
     expect(page.locator("#dealA")).to_have_text("건물 1곳 있음")
 
 
+def test_house_type_for_multi_household(page, monkeypatch):
+    # 다가구는 국토부 자료에 건물 이름과 번지가 없음 → 고르면 주소를 넣으라고 알려 주고, 건물 목록 대신 주소를 찾음
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/buildings" in r.url else None)
+    message = page.locator(".field .msg")
+    page.click("#fA")
+    page.select_option('.field select[aria-label="집 종류"]', "다가구")
+    expect(message).to_have_text("번지까지 주소를 넣어 주세요.")
+    page.fill("#fA", "무악동")
+    page.wait_for_timeout(400)
+    expect(message).to_have_text("번지까지 주소를 넣어 주세요.")
+    page.fill("#fA", "무악동 89")                        # 실거래 건물이 있는 번지여도 주소만 보여 줌
+    expect(page.locator(".field .pop li")).to_have_text(["무악동 7서울 종로구 무악동 7"])
+    monkeypatch.setattr(api, "find_home", lambda query, region: [])
+    page.fill("#fA", "무악동 99999")
+    expect(message).to_have_text("주소를 찾지 못했어요.")
+    assert asked == []
+    page.select_option('.field select[aria-label="집 종류"]', "")
+    page.fill("#fA", "없는이름")
+    expect(message).to_have_text("찾는 건물이 없어요. 번지까지 넣어 보세요.")
+
+
 def test_many_addresses_are_listed(page, monkeypatch):
     monkeypatch.setattr(api, "find_home", lambda query, region: [dict(HOUSE, name=f"중앙로 {i}", address=f"서울 종로구 중앙로 {i}") for i in range(10)])
     page.fill("#fA", "중앙로 1")                              # 건물이 없으면 누르지 않아도 주소가 나옴
