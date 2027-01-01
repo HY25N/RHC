@@ -305,23 +305,23 @@ const cmp = (kw = {}) => ({ winner: 'A', diff: 3.8, money: -10, minutes: 40, are
 const sub = (kw, transfers) => calc.resultText(cmp(kw), true, transfers).sub.join(' ');
 
 test('resultText: what the cheaper home gives and takes', () => {
-  assert.deepEqual(calc.resultText(cmp(), true), { say: 'A가 월 3.8만원 유리해요', sub: ['A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 40분 아낄 수 있어요.'] });
-  assert.equal(sub({ winner: 'B', diff: 56.7, money: -67.8, minutes: 32 }), 'B는 돈이 월 67.8만원 덜 들지만, 출퇴근 시간이 하루 32분 늘어요.');
-  assert.equal(sub({ diff: 23.8, money: 10 }), 'A는 돈도 월 10만원 덜 들고, 출퇴근 시간도 하루 40분 아낄 수 있어요.');
-  assert.equal(sub({ diff: 3.4, money: 0, minutes: 10 }), '비용은 같지만, A는 출퇴근 시간을 하루 10분 아낄 수 있어요.');
+  assert.deepEqual(calc.resultText(cmp(), true), { say: 'A가 월 3.8만원 유리해요', sub: ['A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 왕복 40분 아낄 수 있어요.'] });
+  assert.equal(sub({ winner: 'B', diff: 56.7, money: -67.8, minutes: 32 }), 'B는 돈이 월 67.8만원 덜 들지만, 출퇴근 시간이 하루 왕복 32분 늘어요.');
+  assert.equal(sub({ diff: 23.8, money: 10 }), 'A는 돈도 월 10만원 덜 들고, 출퇴근 시간도 하루 왕복 40분 아낄 수 있어요.');
+  assert.equal(sub({ diff: 3.4, money: 0, minutes: 10 }), '비용은 같지만, A는 출퇴근 시간을 하루 왕복 10분 아낄 수 있어요.');
   assert.equal(sub({ diff: 10, money: 10, minutes: 0 }), '출퇴근 시간은 같아요.');
   assert.equal(sub({ diff: 10, money: 10, minutes: null }), '');                                     // 직장을 아직 안 넣음
-  assert.equal(sub({ minutes: 80 }), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 1시간 20분 아낄 수 있어요.');
-  assert.match(sub({ minutes: 60 }), /하루 1시간 아낄/);
-  assert.equal(sub({ minutes: 120 }), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 2시간 아낄 수 있어요.');
+  assert.equal(sub({ minutes: 80 }), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 왕복 1시간 20분 아낄 수 있어요.');
+  assert.match(sub({ minutes: 60 }), /하루 왕복 1시간 아낄/);
+  assert.equal(sub({ minutes: 120 }), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 왕복 2시간 아낄 수 있어요.');
 });
 
 test('resultText: a tie still tells the difference', () => {
   const tie = (money, minutes) => calc.resultText(cmp({ winner: null, diff: 0.8, money, minutes }), true);
-  assert.deepEqual(tie(13, -40), { say: '두 집이 비슷해요', sub: ['A는 돈이 월 13만원 덜 들지만, 출퇴근 시간이 하루 40분 늘어요.'] });
-  assert.equal(tie(-13, 40).sub[0], 'B는 돈이 월 13만원 덜 들지만, 출퇴근 시간이 하루 40분 늘어요.');
-  assert.equal(tie(0.4, 1).sub[0], 'A는 돈도 월 0.4만원 덜 들고, 출퇴근 시간도 하루 1분 아낄 수 있어요.');
-  assert.equal(tie(0, -2).sub[0], '비용은 같지만, B는 출퇴근 시간을 하루 2분 아낄 수 있어요.');
+  assert.deepEqual(tie(13, -40), { say: '두 집이 비슷해요', sub: ['A는 돈이 월 13만원 덜 들지만, 출퇴근 시간이 하루 왕복 40분 늘어요.'] });
+  assert.equal(tie(-13, 40).sub[0], 'B는 돈이 월 13만원 덜 들지만, 출퇴근 시간이 하루 왕복 40분 늘어요.');
+  assert.equal(tie(0.4, 1).sub[0], 'A는 돈도 월 0.4만원 덜 들고, 출퇴근 시간도 하루 왕복 1분 아낄 수 있어요.');
+  assert.equal(tie(0, -2).sub[0], '비용은 같지만, B는 출퇴근 시간을 하루 왕복 2분 아낄 수 있어요.');
   assert.equal(tie(0.8, 0).sub[0], '출퇴근 시간도 같아요.');
   assert.equal(tie(0.8, null).sub[0], '한 달 비용이 거의 같아요.');
 });
@@ -356,6 +356,67 @@ test('resultText: transfers of the home being told, only when they differ', () =
 test('resultText: one commute missing, no money yet', () => {
   assert.deepEqual(calc.resultText(cmp({ winner: null, noCommute: 'B' }), true), { say: 'B 통근 시간을 넣어 주세요', sub: ['한쪽만 있으면 비교할 수 없어요.'] });
   assert.deepEqual(calc.resultText(cmp(), false), { say: '보증금과 월세를 넣어 주세요', sub: [] });
+});
+
+// 환승의 부담: 돈으로 세지 않고, 환승 1번을 몇 분으로 치면 결과가 바뀌는지만 구함
+// way(분, 환승, 월 교통비): 집에서 직장까지 가는 길 하나. 맨 앞이 지금 화면에 보이는 길
+const way = (minutes, transfers, fare = 6.8) => ({ minutes, transfers, fare });
+const flip = (waysA, waysB, kw = {}, ctx = ctx50) => {
+  const home = (ways, x) => ({ ways, x: { deposit: 1000, loanAmount: 0, loanRate: 0, rent: 50, mgmt: 0, util: 0, commuteMin: ways ? ways[0].minutes : 0, fare: ways ? ways[0].fare : 0, area: 0, ...x } });
+  const homes = { A: home(waysA, kw.A), B: home(waysB, kw.B) };
+  return calc.transferFlip(homes, ctx, calc.compareListings(calc.calcListing(homes.A.x, ctx), calc.calcListing(homes.B.x, ctx)).winner);
+};
+
+test('transferFlip: how many minutes a transfer must weigh to change the answer', () => {
+  assert.deepEqual(flip([way(11, 0)], [way(6, 1)]), { home: 'A', minutes: 5, way: null });          // 한 번에 11분 대 갈아타고 6분
+  assert.deepEqual(flip([way(6, 1)], [way(11, 0)]), { home: 'B', minutes: 5, way: null });          // A, B 를 바꿔도 같음
+  assert.deepEqual(flip([way(26, 0)], [way(6, 2)]), { home: 'A', minutes: 10, way: null });         // 환승 2번이 20분 빠름 → 1번에 10분
+  assert.deepEqual(flip([way(8, 0)], [way(6, 2)]), { home: 'A', minutes: 1, way: null });
+  assert.equal(flip([way(28, 0)], [way(6, 2)]), null);                                              // 11분이라 말하지 않음
+  assert.equal(flip([way(11, 1)], [way(6, 1)]), null);                                              // 환승이 같음
+  assert.equal(flip([way(11, 1)], [way(6, 0)]), null);                                              // 이긴 집이 덜 갈아탐
+  assert.equal(flip([way(11, 0)], [way(6, 1)], { A: { rent: 70 } }), null);                         // 월세가 20만원 비싸면 환승으로는 안 바뀜
+  assert.deepEqual(flip([way(11, 0)], [way(6, 1)], { A: { rent: 52 } }), { home: 'A', minutes: 8, way: null });   // 2만원이면 3분쯤 더 부담돼야 함
+});
+
+test('transferFlip: every way to work counts, not only the one on screen', () => {
+  assert.equal(flip([way(11, 0)], [way(6, 1), way(10, 0)]), null);                                  // 이긴 집에도 한 번에 가는 10분짜리가 있음
+  assert.deepEqual(flip([way(11, 0)], [way(6, 1), way(16, 0)]), { home: 'A', minutes: 5, way: null });            // 한 번에 가면 16분이라 그래도 바뀜
+  assert.deepEqual(flip([way(51, 2), way(57, 0)], [way(41, 2), way(60, 0)]), { home: 'A', minutes: 8, way: way(57, 0) });   // 진 집의 다른 길이 이김 → 그 길을 알려 줌
+  assert.equal(flip([way(9, 1)], [way(6, 2), way(13, 0)]), null);                                   // 3~4분 사이에서만 잠깐 바뀌었다가 돌아옴
+});
+
+test('transferFlip: cannot tell', () => {
+  assert.equal(flip(null, [way(6, 1)]), null);                                                      // 자가용이거나 환승을 모름
+  assert.equal(flip([way(6, 0)], [way(6, 1)]), null);                                               // 두 집이 비슷함
+  assert.equal(flip([way(11, 0)], [way(6, 1)], { A: { rent: 52 } }, { ...ctx50, timeValue: 0 }), null);           // 시간을 0원으로 봄
+  assert.equal(flip([way(11, 1, 10), way(20, 0, 5)], [way(6, 1)], {}, { ...ctx50, timeValue: 0 }), null);              // 요금만 싼 길이 있어도 환승 탓이 아님
+  assert.equal(flip([way(11, 0)], [way(6, 1)], { A: { rent: 52 } }, { ...ctx50, days: 0 }), null);
+});
+
+test('transferFlip: what it says is true for random homes', () => {
+  let seed = 7, found = 0;
+  const rnd = n => (seed = seed * 48271 % 2147483647) % n;
+  const ways = () => { const first = way(5 + rnd(60), rnd(4)); return [first, ...[1, 2, 3].map(() => way(first.minutes + rnd(20), rnd(3), 5 + rnd(6))).filter(w => w.transfers < first.transfers)]; };
+  const best = (ws, x, p) => Math.min(...ws.map(w => calc.calcListing({ ...x, commuteMin: w.minutes + p * w.transfers, fare: w.fare }, ctx50).total));
+  for (let i = 0; i < 4000; i++) {
+    const [wa, wb] = [ways(), ways()], x = { deposit: 1000, loanAmount: 0, loanRate: 0, mgmt: 0, util: 0, area: 0 }, a = { ...x, rent: 50 }, b = { ...x, rent: 45 + rnd(11) };
+    const f = flip(wa, wb, { A: a, B: b });
+    if (!f) continue;
+    found += 1;
+    assert.ok(f.minutes >= 1 && f.minutes <= 10 && Number.isInteger(f.minutes));
+    for (let p = f.minutes + 0.5; p <= 20; p += 1) assert.ok((best(wa, a, p) < best(wb, b, p)) === (f.home === 'A'), `${i} ${p}`);   // 그보다 부담되면 늘 그 집이 나음
+  }
+  assert.ok(found > 200, String(found));
+});
+
+test('resultText: transfers could change the answer', () => {
+  const say = (f, kw, transfers = { A: 1, B: 0 }) => calc.resultText(cmp({ money: 0, minutes: 10, ...kw }), true, transfers, f);
+  assert.deepEqual(say({ home: 'B', minutes: 5, way: null }), { say: '환승에 따라 달라요',
+    sub: ['비용은 같지만, A는 출퇴근 시간을 하루 왕복 10분 아낄 수 있어요.', '대신 환승을 1번 해야 해요.', '환승 한 번이 5분보다 부담되면 B가 유리해요.'] });
+  assert.equal(say({ home: 'B', minutes: 8, way: way(57, 0) }, {}, { A: 2, B: 2 }).sub[1], '환승 한 번이 8분보다 부담되면, 환승 없이 57분 걸리는 B가 유리해요.');
+  assert.equal(say({ home: 'B', minutes: 8, way: way(57, 1) }, {}, { A: 2, B: 2 }).sub[1], '환승 한 번이 8분보다 부담되면, 환승 1번에 57분 걸리는 B가 유리해요.');
+  assert.equal(say(null).say, 'A가 월 3.8만원 유리해요');
 });
 
 test('transferText', () => {

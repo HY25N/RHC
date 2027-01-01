@@ -907,10 +907,10 @@ def test_result_tells_gain_and_loss(page):
     # 싸다고 한 집을 고르면 무엇을 얻고 잃는지. A 는 왕복 40분, B 는 왕복 100분이고, 통근 시간을 빼면 A 112.0, B 74.8
     two_homes(page)
     expect(page.locator("#say")).to_have_text("B가 월 16.6만원 유리해요")
-    expect(page.locator("#sub")).to_have_text("B는 돈이 월 37.2만원 덜 들지만, 출퇴근 시간이 하루 1시간 늘어요.")
+    expect(page.locator("#sub")).to_have_text("B는 돈이 월 37.2만원 덜 들지만, 출퇴근 시간이 하루 왕복 1시간 늘어요.")
     page.fill("#rentB", "76.5")
     expect(page.locator("#say")).to_have_text("두 집이 비슷해요")
-    expect(page.locator("#sub")).to_have_text("B는 돈이 월 20.7만원 덜 들지만, 출퇴근 시간이 하루 1시간 늘어요.")
+    expect(page.locator("#sub")).to_have_text("B는 돈이 월 20.7만원 덜 들지만, 출퇴근 시간이 하루 왕복 1시간 늘어요.")
     expect(page.locator("#bars .save")).to_have_count(0)
 
 
@@ -936,6 +936,67 @@ def test_transfers_are_told(page, monkeypatch):
     expect(page.locator("#sub")).not_to_contain_text("환승")
 
 
+def same_rent(page, monkeypatch, near, far):
+    """월세가 같은 두 집. near 는 B 의 경로들, far 는 A 의 경로들 [(분, 환승), …]"""
+    def ways(rows):
+        return [route(m, 1550, rides=[dict(name=f"{i + 1}호선", minutes=1) for i in range(t + 1)]) for m, t in rows]
+    monkeypatch.setattr(api, "find_transit_routes", lambda lat, *rest: ways(far) if lat > 37.5 else ways(near))
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    for k in "AB":
+        page.fill(f"#deposit{k}", "1000")
+        page.fill(f"#rent{k}", "50")
+    expect(page.locator("#wayB")).to_contain_text("분")
+
+
+def test_transfer_can_change_the_answer(page, monkeypatch):
+    # 갈아타고 6분(B)과 한 번에 11분(A): 환승을 5분보다 부담스러워하면 A 가 나으므로 딱 잘라 말하지 않음
+    monkeypatch.setattr(api, "find_car_routes", lambda *points: [dict(route(6, None), rides=[])])
+    say, sub = page.locator("#say"), page.locator("#sub")
+    same_rent(page, monkeypatch, near=[(6, 1), (16, 0)], far=[(11, 0)])
+    expect(say).to_have_text("환승에 따라 달라요")
+    expect(sub).to_have_text("비용은 같지만, B는 출퇴근 시간을 하루 왕복 10분 아낄 수 있어요.대신 환승을 1번 해야 해요.환승 한 번이 5분보다 부담되면 A가 유리해요.")
+    page.fill("#rentA", "70")                             # 금액이 크게 다르면 환승으로는 바뀌지 않음
+    expect(say).to_contain_text("B가 월 23.4만원 유리해요")
+    expect(sub).not_to_contain_text("부담되면")
+    page.fill("#rentA", "50")
+    page.click('[data-p="way"][data-k="B"]')
+    page.locator("#panel .item").nth(1).click()           # 한 번에 가는 길을 직접 고르면 그 길로 계산함
+    expect(say).to_have_text("A가 월 3.5만원 유리해요")
+    page.click('#panel .seg button:has-text("자가용")')    # 운전의 부담도 안 세므로 자가용이 있으면 환승 이야기로 뒤집지 않음
+    expect(page.locator("#wayB")).to_have_text("자가용 6분")
+    expect(sub).not_to_contain_text("부담되면")
+
+
+def test_direct_way_keeps_the_answer(page, monkeypatch):
+    # B 에 한 번에 가는 10분짜리 길도 있음 → 환승이 싫어도 B 가 나음. 갈아타는 길을 직접 고르면 그 길만 봄
+    say = page.locator("#say")
+    same_rent(page, monkeypatch, near=[(6, 1), (10, 0)], far=[(11, 0)])
+    expect(say).to_have_text("B가 월 3.4만원 유리해요")
+    page.click('[data-p="way"][data-k="B"]')
+    page.locator("#panel .item").first.click()
+    expect(say).to_have_text("환승에 따라 달라요")
+    page.fill("#panel #min", "9")                         # 시간을 고쳐도 그 길로 계산함
+    expect(page.locator("#sub")).to_contain_text("환승 한 번이 2분보다 부담되면 A가 유리해요.")
+    page.click('[data-p="find"][data-k="B"]')             # 집을 다시 고르면 처음으로 돌아감
+    page.fill("#panel .find", "바다")
+    page.locator("#panel li button").first.click()
+    expect(page.locator("#wayB")).to_have_text("대중교통 6분, 환승 1번")
+    page.fill("#depositB", "1000")
+    page.fill("#rentB", "50")
+    expect(say).to_have_text("B가 월 3.4만원 유리해요")
+
+
+@pytest.mark.parametrize("width", [1200, 1280, 1366, 1536, 1920])
+def test_longest_transfer_sentence_fits(page, monkeypatch, width):
+    # 환승 문장까지 세 문장이 다 나와도 한 화면에 들어옴
+    same_rent(page, monkeypatch, near=[(95, 2), (130, 2)], far=[(128, 1), (136, 0)])
+    page.fill("#rentB", "65.5")
+    expect(page.locator("#sub")).to_have_text(re.compile(r"^B는 돈이 월 15\.5만원 더 들지만, 출퇴근 시간을 하루 왕복 1시간 6분 아낄 수 있어요\.대신 환승을 1번 더 해야 해요\.환승 한 번이 \d+분보다 부담되면, 환승 없이 136분 걸리는 A가 유리해요\.$"))
+    assert check_windows(page, width) == []
+
+
 @pytest.mark.parametrize("width", [1200, 1280, 1366, 1536, 1920])
 def test_long_result_fits(page, monkeypatch, width):
     # 문장이 가장 길 때(환승이 있고 1시간이 넘게 다름)도 한 화면에 들어오고, 무엇을 열어도 안 밀림
@@ -944,7 +1005,7 @@ def test_long_result_fits(page, monkeypatch, width):
     pick(page, "A", "하늘")
     pick(page, "B", "바다")
     page.fill("#depositB", "123456")                      # 멀고 비싼 B → "A 는 싸고 가깝다"가 가장 긴 문장
-    expect(page.locator("#sub")).to_have_text(re.compile(r"^A는 돈도 월 [\d,.]+만원 덜 들고, 출퇴근 시간도 하루 2시간 30분 아낄 수 있어요\.환승도 없어요\.$"))
+    expect(page.locator("#sub")).to_have_text(re.compile(r"^A는 돈도 월 [\d,.]+만원 덜 들고, 출퇴근 시간도 하루 왕복 2시간 30분 아낄 수 있어요\.환승도 없어요\.$"))
     assert check_windows(page, width) == []
 
 

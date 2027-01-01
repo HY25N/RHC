@@ -205,7 +205,7 @@
       <p><strong>계산식</strong><span class="mute">대출 이자 = 대출 × 금리 ÷ 12</span><span class="mute">보증금 이자 = (보증금 − 대출) × 예금리 ÷ 12</span><span class="mute">통근 시간 = 시급 × 시간 가치 × 왕복 시간</span></p>
       <p><strong>시간 가치</strong><span class="mute" id="timeNote"></span></p>
       <p><strong>예금리 기본값</strong><span class="mute" id="rateNote"></span><span class="mute" id="taxNote"></span></p>
-      <p><strong>빠진 것</strong><span class="mute">기다리는 시간, 주차, 기름값, 정기권 할인</span><span class="mute">월세 세액공제, 전세대출 공제, 보증료</span></p>
+      <p><strong>빠진 것</strong><span class="mute">기다리는 시간, 주차, 기름값, 정기권 할인</span><span class="mute">월세 세액공제, 전세대출 공제, 보증료</span><span class="mute">환승의 번거로움 (결과가 바뀔 만하면 알려 줘요)</span></p>
       <p><strong>자료</strong><span class="mute" id="dataInfo">국토교통부 실거래가</span><span class="mute">카카오맵, 카카오모빌리티(자가용 경로)</span></p>
     </div>
   </header>
@@ -295,7 +295,7 @@ const blankHome = () => ({
   type: null, kind: null, area: null, sort: 'recent', deal: null,
   deposit: '', rent: '', mgmt: '', util: '',
   pct: 0, amt: '', by: 'pct', rate: 3.5,               // 대출 비율·금액·금리. by = 마지막에 고친 쪽('pct'·'amt')
-  mode: 'transit', route: 0, min: '', fare: '', minEdited: false, fareEdited: false,
+  mode: 'transit', route: null, min: '', fare: '', minEdited: false, fareEdited: false,      // route: 직접 고른 경로의 번호. 안 골랐으면 null (맨 앞의 가장 빠른 길을 씀)
   place: '', paths: null,                               // 위치를 받은 상태, 받은 경로 { b, w, jobs: { 수단: { status, routes, departure } } }
 });
 const S = { view: 'start', work: null, A: blankHome(), B: blankHome(), panel: null, find: { sido: '', place: '', type: '' },
@@ -312,7 +312,7 @@ function setHome(k, b) {
   S.find = { sido: '', place: '', type: '' };            // 다음 집을 찾을 때 앞의 지역이 남아 있지 않게
   const h = S[k];
   dropDeals(h);
-  Object.assign(h, { b, place: '', paths: null, route: 0 });
+  Object.assign(h, { b, place: '', paths: null, route: null });
   if (S.work) h.minEdited = h.fareEdited = false;       // 고친 통근 값은 앞 집의 길에 맞춘 것. 직장이 없으면 새로 채울 값도 없으므로 남김
   if (S.A.b && S.B.b) S.view = 'result';
   if (b.region_code) { h.ready = loadDeals(k); locate(k); } else if (b.lot) loadLots(k);
@@ -390,7 +390,7 @@ function setWork(w) {
   ['A', 'B'].forEach(k => {
     const h = S[k];
     if (w && located(h.b)) h.minEdited = h.fareEdited = false;
-    h.route = 0; syncCommute(k);
+    h.route = null; syncCommute(k);
   });
 }
 const kmToWork = h => distanceKm(h.b.latitude, h.b.longitude, S.work.latitude, S.work.longitude);
@@ -436,6 +436,14 @@ function transfersOf(h) {
   if (h.mode !== 'transit') return 0;
   const r = pickedRoute(h);
   return r && r.rides.length ? r.rides.length - 1 : null;
+}
+// 직장까지 갈 수 있는 길. 맨 앞이 지금 계산에 쓰는 길, 나머지는 받은 경로 가운데 덜 갈아타는 길. 환승을 모르거나 자가용이면 null (운전의 부담도 세지 않으므로 견줄 수 없음)
+function waysOf(h) {
+  const t = transfersOf(h), now = { minutes: num(h.min), transfers: t, fare: num(h.fare) };
+  if (t === null || h.mode === 'car') return null;
+  if (h.mode === 'walk' || h.route !== null || h.minEdited || h.fareEdited) return [now];      // 길을 직접 골랐거나 값을 고쳤으면 그 길만 봄
+  const others = currentJob(h).routes.filter(r => r.rides.length && r.rides.length - 1 < t && (r.fare != null || h.fare === ''));
+  return [now, ...others.map(r => ({ minutes: r.minutes, transfers: r.rides.length - 1, fare: h.fare === '' ? 0 : monthlyFare(r.fare, S.cond.days) }))];
 }
 // '통근'을 열었을 때의 안내. 한 줄에 하나씩
 function wayNotes(h) {
@@ -683,7 +691,7 @@ function wayBody(h, k) {
   // 칸을 비우고 나오면 자동 값으로. 바로 다시 그리면 나오면서 누른 단추가 사라져 안 눌리므로, 그리는 것은 focusout 에 미룸
   const box = (id, label, key) => { const x = numBox(id, label, h[key], v => { h[key] = v; h[key + 'Edited'] = true; }); x.input.addEventListener('blur', () => { if (h[key] === '') { h[key + 'Edited'] = false; syncCommute(k); x.input.show(h[key]); skipped = true; paint(); } }); return x.node; };
   return [
-    seg('통근 수단', ['transit', 'car', 'walk'].map(m => [m, COMMUTE_MODES[m].label]), h.mode, m => { Object.assign(h, { mode: m, route: 0, minEdited: false, fareEdited: false }); syncCommute(k); redraw(); }),
+    seg('통근 수단', ['transit', 'car', 'walk'].map(m => [m, COMMUTE_MODES[m].label]), h.mode, m => { Object.assign(h, { mode: m, route: null, minEdited: false, fareEdited: false }); syncCommute(k); redraw(); }),
     el('div', { class: 'scroll' },
       !h.b ? el('p', { class: 'mute' }, '집을 먼저 골라 주세요.') : !S.work ? el('p', { class: 'mute' }, '직장을 넣으면 경로가 나와요.') : '',
       routes.flatMap((x, i) => [el('button', { class: 'item', type: 'button', 'aria-pressed': String(x === r), on: { click: () => { Object.assign(h, { route: i, minEdited: false, fareEdited: false }); syncCommute(k); redraw(); } } },
@@ -721,7 +729,8 @@ function paint() {
   });
   document.querySelectorAll('.row').forEach(x => x.setAttribute('aria-expanded', String(!!S.panel && S.panel.p === x.dataset.p && S.panel.k === x.dataset.k)));
   const waiting = both && ['A', 'B'].some(k => S[k].min === '' && wayText(S[k]) === '찾는 중');
-  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : resultText(cmp, both, { A: transfersOf(S.A), B: transfersOf(S.B) });
+  const flip = transferFlip({ A: { x: raw.A, ways: waysOf(S.A) }, B: { x: raw.B, ways: waysOf(S.B) } }, ctx, cmp.winner);
+  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : resultText(cmp, both, { A: transfersOf(S.A), B: transfersOf(S.B) }, flip);
   $('say').textContent = say; $('sub').replaceChildren(...(sub.length ? sub : ['\u00a0']).map(x => el('span', {}, x))); if ($('mini')) $('mini').textContent = say;
   const some = test => ['A', 'B'].some(k => test(S[k]));
   $('note').textContent = !both || waiting ? '' : r.A.noCommute && r.B.noCommute ? (S.work ? '통근 시간이 빠져 있어요.' : '직장을 넣으면 통근도 비교해요.')
