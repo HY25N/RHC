@@ -165,7 +165,7 @@ function tradeText(who, money, minutes, tie) {
   if (minutes === null) return tie ? '한 달 비용이 거의 같아요.' : '';
   if (minutes === 0) return `출퇴근 시간${tie ? '도' : '은'} 같아요.`;
   const both = money > 0 && minutes > 0;                     // 싸고 가깝기까지 함
-  const span = `하루 ${minutesText(Math.abs(minutes))}`;
+  const span = `하루 왕복 ${minutesText(Math.abs(minutes))}`;
   const time = minutes > 0 ? `출퇴근 시간${both ? '도' : '을'} ${span} 아낄 수 있어요.` : `출퇴근 시간이 ${span} 늘어요.`;
   if (money === 0) return `비용은 같지만, ${who}는 ${time}`;
   return `${who}는 돈${both ? '도' : '이'} 월 ${fmt(Math.abs(money))}만원 ${money < 0 ? '더 들지만' : both ? '덜 들고' : '덜 들지만'}, ${time}`;
@@ -182,15 +182,35 @@ function transferNote(who, mine, other, money, minutes, tie) {
   return mine ? `${name}환승${also ? '도' : '이'} ${mine}번뿐이에요.` : `${name}환승${also ? '도' : name ? '이' : '은'} 없어요.`;
 }
 
-// 결과 문구 { say: 큰 글씨 한 줄, sub: 그 아래 문장들 }. cmp 는 compareListings 의 답, ready 는 두 집 모두 보증금이나 월세가 있는지, transfers 는 두 집의 환승 횟수
-function resultText(cmp, ready, { A = null, B = null } = {}) {
+// 환승의 부담은 사람과 역마다 달라서 금액에 넣지 않고, 환승 1번을 몇 분으로 치면 결과가 바뀌는지만 구함. 걷는 시간은 카카오가 이미 통근 시간에 넣어 줌
+// homes = { A, B }: { x: calcListing 에 넣은 값, ways: 그 집에서 갈 수 있는 길 [{ minutes, transfers, fare }] }. 맨 앞이 화면에 보이는 길. 환승을 모르거나 자가용이면 ways 는 null
+// 답 { home: 나아지는 집, minutes: 환승 1번의 분, way: 그 집이 화면에 보이는 길이 아닌 다른 길로 이기면 그 길 }. 바뀌지 않으면 null
+const TRANSFER_ASK = 10, TRANSFER_MOST = 20;                 // 이 분 안에서 바뀔 때만 말함 · 연구에서 가장 큰 값(분). 여기까지는 다시 뒤집히지 않아야 함
+function transferFlip(homes, ctx, winner) {
+  if (!winner || !homes.A.ways || !homes.B.ways || !(ctx.days * ctx.hourly * ctx.timeValue > 0)) return null;
+  const loser = winner === 'A' ? 'B' : 'A';
+  const best = (k, p) => homes[k].ways.map(way => ({ way, total: calcListing({ ...homes[k].x, commuteMin: way.minutes + p * way.transfers, fare: way.fare }, ctx).total }))
+    .reduce((a, b) => (b.total < a.total ? b : a));           // 환승이 부담될수록 덜 갈아타는 길을 고름
+  let minutes = null;
+  for (let p = TRANSFER_MOST; p >= 1 && best(loser, p + .5).total < best(winner, p + .5).total; p--) minutes = p;
+  if (minutes === null || minutes > TRANSFER_ASK) return null;
+  const { way } = best(loser, minutes + .5);
+  return { home: loser, minutes, way: way === homes[loser].ways[0] ? null : way };
+}
+function flipText({ home, minutes, way }) {
+  const how = way ? `, ${way.transfers ? `환승 ${way.transfers}번에` : '환승 없이'} ${way.minutes}분 걸리는` : '';
+  return `환승 한 번이 ${minutes}분보다 부담되면${how} ${home}가 유리해요.`;
+}
+
+// 결과 문구 { say: 큰 글씨 한 줄, sub: 그 아래 문장들 }. cmp 는 compareListings 의 답, ready 는 두 집 모두 보증금이나 월세가 있는지, transfers 는 두 집의 환승 횟수, flip 은 transferFlip 의 답
+function resultText(cmp, ready, { A = null, B = null } = {}, flip = null) {
   if (!ready) return { say: '보증금과 월세를 넣어 주세요', sub: [] };
   if (cmp.noCommute) return { say: `${cmp.noCommute} 통근 시간을 넣어 주세요`, sub: ['한쪽만 있으면 비교할 수 없어요.'] };
   const { winner, money, minutes } = cmp;
   const who = winner || ((money || minutes) >= 0 ? 'A' : 'B'), of = n => (n === null || who === 'A' ? n : 0 - n);       // 비슷하면 싼 집을, 값도 같으면 가까운 집을 말함
   return {
-    say: winner ? `${winner}가 월 ${fmt(cmp.diff)}만원 유리해요` : '두 집이 비슷해요',
-    sub: [tradeText(who, of(money), of(minutes), !winner), transferNote(who, ...(who === 'A' ? [A, B] : [B, A]), of(money), of(minutes), !winner)].filter(Boolean),
+    say: flip ? '환승에 따라 달라요' : winner ? `${winner}가 월 ${fmt(cmp.diff)}만원 유리해요` : '두 집이 비슷해요',
+    sub: [tradeText(who, of(money), of(minutes), !winner), transferNote(who, ...(who === 'A' ? [A, B] : [B, A]), of(money), of(minutes), !winner), flip && flipText(flip)].filter(Boolean),
   };
 }
 
@@ -358,7 +378,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, INTEREST_TAX, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, resultText, transferText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
+  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, INTEREST_TAX, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, resultText, transferFlip, transferText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
     areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, buildingLabel, hasNumber, dealLeftovers,
     shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, regionLevel, workplaceNear };
 }
