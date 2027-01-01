@@ -340,12 +340,13 @@ def test_town_deals_of_multi_household(page, monkeypatch):
     pick_work(page)
     town_home(page, monkeypatch)
     pick(page, "B", "바다")
-    expect(page.locator("#dealA")).to_have_text("같은 동에서 고르기")
+    expect(page.locator("#dealA")).to_have_text("같은 동 다가구 보기")
     assert money(page, "A") == ["", ""]
     expect(page.locator("#say")).to_have_text("보증금과 월세를 넣어 주세요")
     page.click('[data-p="deal"][data-k="A"]')
     panel = page.locator("#panel")
-    expect(panel).to_contain_text("같은 동의 단독·다가구 거래예요. 비슷한 방을 고르세요.")
+    expect(panel.locator(".town")).to_contain_text("같은 동의 단독·다가구 거래예요. 자료에 이름과 번지가 없어 어느 집인지는 알 수 없어요.")
+    expect(panel.locator(".town")).to_contain_text("내 방과 크기가 비슷한 것을 고르세요. 아파트와 오피스텔은 건물 이름으로 찾으세요.")
     expect(panel.locator("th")).to_have_text(["계약일", "면적", "보증금", "월세"])
     expect(panel.locator('select[aria-label="면적"] option')).to_have_text(["20㎡대, 2건", "30㎡대, 1건"])
     expect(panel.locator("tbody tr")).to_have_text(["26.12.123㎡50045", "26.11.121㎡1,00040"])
@@ -378,7 +379,7 @@ def test_town_deals_go_away_with_the_home(page, monkeypatch):
     page.click('[data-p="deal"][data-k="A"]')
     expect(page.locator("#panel th")).to_have_text(["계약일", "층", "보증금", "월세"])
     town_home(page, monkeypatch)
-    expect(page.locator("#dealA")).to_have_text("같은 동에서 고르기")
+    expect(page.locator("#dealA")).to_have_text("같은 동 다가구 보기")
     assert money(page, "A") == ["", ""] and page.input_value("#mgmtA") == "7"
 
 
@@ -404,7 +405,7 @@ def test_town_deals_can_fail(page, monkeypatch):
     expect(page.locator("#dealA")).to_have_text("불러오지 못함")
     page.click('[data-p="deal"][data-k="A"]')
     page.click('#panel button:has-text("다시 시도")')
-    expect(page.locator("#dealA")).to_have_text("같은 동에서 고르기")
+    expect(page.locator("#dealA")).to_have_text("같은 동 다가구 보기")
     expect(page.locator("#panel tbody tr")).to_have_count(2)
 
 
@@ -987,6 +988,34 @@ def test_time_value_is_explained(page):
     two_homes(page)
     page.click('[data-p="cond"]')
     expect(hour).to_contain_text("통근 1시간 = 18,750원 (시급 18,750원의 100%)")
+
+
+def test_my_standard(page):
+    # 집을 안 골라도 내 조건만으로 기준을 알려 줌. 조건을 바꾸면 따라 바뀌고, 돈이 안 되는 것은 빠짐
+    page.click("#condBtn")
+    mine = page.locator(".mine >> visible=true")
+    expect(mine).to_contain_text("내 기준")
+    expect(mine).to_contain_text("편도 10분 멀어지면 월세가 6.9만원 싸야 본전")
+    expect(mine).to_contain_text("보증금 1,000만원 늘면 월세가 2.5만원 싸야 본전")
+    expect(mine).to_contain_text("환승, 교통비, 대출은 빼고 계산했어요.")
+    page.select_option('.form select[aria-label="시간 가치"]', "100")
+    expect(mine).to_contain_text("월세가 13.8만원 싸야")
+    page.select_option('.form select[aria-label="시간 가치"]', "0")
+    expect(mine).not_to_contain_text("편도 10분")
+    page.fill("#startCond #saving", "0")
+    expect(page.locator(".mine")).to_be_hidden()
+    page.fill("#startCond #saving", "3.5")
+    two_homes(page)
+    page.click('[data-p="cond"]')
+    expect(mine).to_contain_text("보증금 1,000만원 늘면 월세가 2.5만원 싸야 본전")
+
+
+def test_kakao_logo_is_not_covered(page):
+    # 진짜 지도는 왼쪽 아래 19px 안에 카카오 로고가 있음. 안내와 내 기준이 그 위에 떠서 로고도 서로도 가리지 않아야 함
+    page.click("#condBtn")
+    area, hint, mine = [page.locator(s).bounding_box() for s in ("#map", "#mapHint", ".form .mine")]
+    assert area["y"] + area["height"] - (hint["y"] + hint["height"]) >= 22
+    assert mine["y"] + mine["height"] <= hint["y"] - 8
 
 
 @pytest.mark.parametrize("width, height", [(1200, 680), (1536, 719), (1536, 720), (1920, 945), (390, 844), (320, 640)])

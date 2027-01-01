@@ -444,3 +444,27 @@ test('transferText', () => {
   assert.equal(calc.transferText(0), '환승 0번');          // '1번'과 너비가 같아 목록에서 줄이 맞음
   assert.equal(calc.transferText(2), '환승 2번');
 });
+
+test('my standard: how much cheaper the rent must be', () => {
+  const ctx = { days: 22, hourly: 1.875, timeValue: 50, savingRate: 3.5 };
+  const m = calc.myStandard(ctx);
+  near(m.far, 6.875, 1e-9);                                          // 왕복 20분 × 22일 = 7.33시간 × 시급 1.875 × 50%
+  near(m.deposit, 2.4675, 1e-9);                                     // 1,000 × 3.5% ÷ 12 × (1 − 15.4%)
+  assert.deepEqual(calc.standardText(ctx), ['편도 10분 멀어지면 월세가 6.9만원 싸야 본전', '보증금 1,000만원 늘면 월세가 2.5만원 싸야 본전']);
+});
+
+test('my standard really breaks even in the comparison', () => {
+  for (const timeValue of [30, 50, 100]) {
+    const ctx = { days: 20, hourly: 2.3, timeValue, savingRate: 2.9 }, m = calc.myStandard(ctx), here = { ...B, loanAmount: 0 };
+    const total = x => calc.calcListing({ ...here, ...x }, ctx).total;
+    near(total({ commuteMin: here.commuteMin + 10, rent: here.rent - m.far }), total({}), 1e-9);
+    near(total({ deposit: here.deposit + 1000, rent: here.rent - m.deposit }), total({}), 1e-9);
+  }
+});
+
+test('my standard leaves out what costs nothing', () => {
+  const ctx = { days: 22, hourly: 1.875, timeValue: 50, savingRate: 3.5 };
+  assert.deepEqual(calc.standardText({ ...ctx, timeValue: 0 }), ['보증금 1,000만원 늘면 월세가 2.5만원 싸야 본전']);
+  assert.deepEqual(calc.standardText({ ...ctx, savingRate: 0 }), ['편도 10분 멀어지면 월세가 6.9만원 싸야 본전']);
+  assert.deepEqual(calc.standardText({ ...ctx, hourly: 0, savingRate: 0 }), []);
+});
