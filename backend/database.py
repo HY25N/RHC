@@ -58,14 +58,22 @@ VALUES (:region_code, :house_type, :dong, :jibun, :building_name)
 ON CONFLICT DO NOTHING
 """
 
-# 이미 있는 거래면 새 줄을 만들지 않고 계약 구분만 고침 (이번 값이 빈칸이면 그대로 둠)
 SAVE_DEAL_SQL = """
 INSERT INTO deals (building_id, exclusive_area, deal_ymd, deposit, monthly_rent, floor, contract)
 SELECT id, :exclusive_area, :deal_ymd, :deposit, :monthly_rent, :floor, :contract FROM buildings
 WHERE region_code = :region_code AND house_type = :house_type AND dong = :dong
   AND jibun = :jibun AND building_name = :building_name
-ON CONFLICT DO UPDATE SET contract = excluded.contract
-WHERE excluded.contract <> 0 AND deals.contract <> excluded.contract
+ON CONFLICT DO NOTHING
+"""
+
+# 이미 있던 거래는 계약 구분만 고침 (이번 값이 빈칸이면 그대로 둠)
+FILL_CONTRACT_SQL = """
+UPDATE deals SET contract = :contract
+WHERE :contract <> 0 AND contract <> :contract
+  AND building_id = (SELECT id FROM buildings WHERE region_code = :region_code AND house_type = :house_type AND dong = :dong
+                     AND jibun = :jibun AND building_name = :building_name)
+  AND exclusive_area = :exclusive_area AND deal_ymd = :deal_ymd AND deposit = :deposit
+  AND monthly_rent = :monthly_rent AND floor = :floor
 """
 
 
@@ -81,11 +89,10 @@ def save_deals(deals, db_path=DB_PATH):
     conn = sqlite3.connect(db_path)
     try:
         with conn:          # 모두 저장되거나, 중간에 실패하면 하나도 저장되지 않음
-            before = conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0]
             conn.executemany(SAVE_BUILDING_SQL, rows)
-            conn.executemany(SAVE_DEAL_SQL, rows)
-            # 새로 들어간 건수 = 넣기 전후 거래 수 차이 (계약 구분만 고친 거래는 세지 않음)
-            return conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0] - before
+            inserted = conn.executemany(SAVE_DEAL_SQL, rows).rowcount      # 새로 들어간 줄만 셈. 앞뒤로 전체 거래를 세면 200만 건에서 느림
+            conn.executemany(FILL_CONTRACT_SQL, rows)
+            return inserted
     finally:
         conn.close()
 

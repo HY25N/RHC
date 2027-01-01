@@ -567,6 +567,21 @@ def test_geocode_502_when_kakao_fails(client, monkeypatch, name):
     assert r.json()["detail"] == "주소 검색 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요."
 
 
+@pytest.mark.parametrize("name, ask", [
+    ("find_workplace", lambda c: c.post("/geocode", json={"query": "강남역"})),
+    ("find_home", lambda c: c.get("/address", params={"q": "화곡동 1"})),
+    ("find_building_location", lambda c: c.get("/location", params=dict(region_code="11500", dong="화곡동", jibun="1", building_name="가"))),
+])
+def test_search_429_when_kakao_quota_is_used_up(client, monkeypatch, name, ask):
+    # 한도를 다 쓴 것은 연결이 안 된 것(502)과 다름: 다시 해도 오늘은 안 되므로 (v2.4.0 까지 502)
+    def boom(*args):
+        raise api.KakaoQuotaError("한도 초과 (Status Code 429)")
+    monkeypatch.setattr(api, name, boom)
+    r = ask(client)
+    assert r.status_code == 429
+    assert r.json()["detail"] == "오늘 주소 검색 한도를 다 썼습니다. 내일 다시 시도하세요."
+
+
 # ---------- 집 주소 찾기 (/address): 카카오 대신 가짜 find_home, DB는 안 씀 ----------
 
 HOME = {"name": "화곡동 409-136", "address": "서울 강서구 화곡동 409-136", "latitude": 37.54, "longitude": 126.84, "lot": None}
@@ -723,6 +738,16 @@ def test_route_502_and_no_coordinates_in_log(client, monkeypatch, caplog):
 def test_route_422_bad_body(client, monkeypatch, body):
     monkeypatch.setattr(api, "find_transit_routes", lambda *a: pytest.fail("잘못된 요청인데 카카오에 물어봄"))
     assert client.post("/route", json=body).status_code == 422
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity"])
+def test_route_422_for_numbers_that_are_not_numbers(client, value):
+    # 보낸 값을 오류 답에 그대로 실으려다 답을 만들지 못해 500 이 났음 (v2.4.0). 이제 보낸 값(좌표)은 답에 싣지 않음
+    body = '{"start": {"latitude": %s, "longitude": 126.9123}, "end": {"latitude": 37.5, "longitude": 127.0}}' % value
+    r = client.post("/route", content=body, headers={"Content-Type": "application/json"})
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["loc"] == ["body", "start", "latitude"] and value not in r.text
+    assert "126.9123" not in client.post("/route", json={"start": {"longitude": 126.9123}, "end": ROUTE_BODY["end"]}).text
 
 
 def test_route_get_not_allowed(client):

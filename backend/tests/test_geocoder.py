@@ -481,6 +481,16 @@ def test_home_in_picked_region(fake, region, typed, asked):
     assert found == ["경기 성남시 분당구 정자동 6"] + (["경기 수원시 장안구 정자동 6"] if region == "경기" else [])
 
 
+@pytest.mark.parametrize("typed, asked", [("동구릉로 100", "경기 구리시 동구릉로 100"), ("강남구청로5", "경기 구리시 강남구청로5"), ("중구로12번길 3", "경기 구리시 중구로12번길 3"),
+                                          ("구리시 동구릉로 100", "구리시 동구릉로 100"), ("서울강서구 화곡동 1", "서울강서구 화곡동 1")])
+def test_region_word_inside_road_name(fake, typed, asked):
+    # '동구릉로'의 '동구'를 지역 이름으로 보지 않음: 고른 지역을 앞에 붙여서 찾음
+    log, plan = fake
+    plan += [Resp(docs=[])]
+    kg.find_home(typed, "경기 구리시")
+    assert log == [("address.json", asked)]
+
+
 @pytest.mark.parametrize("typed", ["보람동 718", "세종 보람동 718", "세종시 보람동 718", "세종특별자치시 보람동 718"])
 def test_home_in_sejong(fake, typed):
     # 세종은 시·군·구가 없고 카카오가 긴 이름으로 답함 → 그래도 고른 지역 안의 주소로 알아봄
