@@ -1,7 +1,7 @@
 # backend 폴더에서 실행
 # python main.py → 모든 지역(regions.py의 목록 표), 최근 3개월치
-# python main.py --full → 모든 지역, 12개월
-# python main.py 경기 인천 --full → 경기·인천만, 12개월
+# python main.py --full → 모든 지역, 지난 12개월 + 이번 달
+# python main.py 경기 인천 --full → 경기·인천만, 지난 12개월 + 이번 달
 # python main.py 강남구 성남시 "수원시 영통구" → 쓴 곳만 (성남시는 세 구 모두)
 # python main.py "서울 중구" → 중구처럼 여러 도시에 있는 이름은 시·도와 같이 씀 (중구만 쓰면 다섯 도시 모두)
 # 언제나 아파트·오피스텔·연립다세대·단독다가구 네 종류를 모두 받음
@@ -12,7 +12,7 @@ from database import DB_PATH, init_db, save_deals, mark_collected, delete_old_de
 from molit_parser import HOUSE_TYPES, fetch_real_estate_data, recent_months, DailyLimitError
 from regions import REGIONS, region_codes, region_name
 
-MONTHS_TO_KEEP = 12     # 12개월치 DB
+MONTHS_TO_KEEP = 13     # 지난 12개월 + 이번 달 (이번 달은 아직 덜 찼으므로 따로 셈)
 REFRESH_MONTHS = 3      # 재갱신 기간 3개월
 FAILED_TO_SHOW = 20     # 끝까지 못 받은 묶음은 앞의 20개까지만 이름을 보여 줌
 
@@ -77,7 +77,7 @@ def run_pipeline(codes, months_count=REFRESH_MONTHS, db_path=DB_PATH):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    full = "--full" in args                       # --full이면 12개월, 없으면 최근 3개월
+    full = "--full" in args                       # --full이면 남겨 두는 기간 모두, 없으면 최근 3개월
     try:
         codes = parse_region_args([a for a in args if a != "--full"])
     except ValueError as e:

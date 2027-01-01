@@ -38,20 +38,21 @@ def test_default_is_3_months_all_regions(monkeypatch, tmp_path, capsys):
     assert "(3개월)" in capsys.readouterr().out
 
 
-def test_full_is_12_months(monkeypatch, tmp_path, capsys):
+def test_full_is_12_months_and_this_month(monkeypatch, tmp_path, capsys):
+    # 이번 달은 아직 덜 찼으므로 따로 셈 (12개월만 받으면 1월 1일에는 11개월치뿐이었음)
     calls, _, _ = run_main(monkeypatch, tmp_path, ["--full"])
     months = sorted({m for m, _, _ in calls})
-    assert months == molit_parser.recent_months(12)
-    assert len(months) == 12
+    assert months == molit_parser.recent_months(13)
+    assert int(months[-1]) - int(months[0]) == 100                      # 작년 이번 달부터
     assert len({c for _, c, _ in calls}) == 256
-    assert "(12개월)" in capsys.readouterr().out
+    assert "(13개월)" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("argv", [["강남구", "--full"], ["--full", "강남구"]], ids=["gu_first", "full_first"])
 def test_gu_with_full_any_order(monkeypatch, tmp_path, argv):
     calls, _, _ = run_main(monkeypatch, tmp_path, argv)
     assert {c for _, c, _ in calls} == {"11680"}
-    assert len(calls) == 12 * 4                                         # 12개월 × 집 종류 4개
+    assert len(calls) == 13 * 4                                         # 13개월 × 집 종류 4개
 
 
 def test_gu_only_is_3_months(monkeypatch, tmp_path):
@@ -75,12 +76,12 @@ def test_region_words(monkeypatch, tmp_path, argv, codes):
 
 
 def test_sido_with_full(monkeypatch, tmp_path):
-    # 처음 한 번: 이미 있는 수도권은 두고 나머지만 12개월. 하루 한도는 집 종류마다 10,000번
+    # 처음 한 번: 이미 있는 수도권은 두고 나머지만 전 기간. 하루 한도는 집 종류마다 10,000번
     others = "부산 대구 대전 울산 세종 강원 충북 충남 전북 전남광주 경북 경남 제주".split()
     calls, _, _ = run_main(monkeypatch, tmp_path, [*others, "--full"])
     codes = {c for _, c, _ in calls}
     assert len(codes) == 173 and not any(c.startswith(("11", "41", "28")) for c in codes)
-    assert len(calls) == 173 * 12 * 4
+    assert len(calls) == 173 * 13 * 4
 
 
 def test_collects_every_house_type(monkeypatch, tmp_path, capsys):
@@ -210,11 +211,11 @@ def test_recent_12_months_crosses_year():
 def test_main_prints_cleanup_and_deletes(monkeypatch, tmp_path, capsys):
     db = tmp_path / "test.db"
     database.init_db(db)
-    database.save_deals([deal(deal_year=2024, deal_month=5)], db)       # 언제 돌려도 12개월보다 오래된 거래
+    database.save_deals([deal(deal_year=2024, deal_month=5)], db)       # 언제 돌려도 남겨 두는 기간보다 오래된 거래
     run_main(monkeypatch, tmp_path, ["종로구"])
     out = capsys.readouterr().out
-    oldest = molit_parser.recent_months(12)[0]                          # 오늘 기준 (예: 202601)
-    assert f"오래된 거래 정리: {oldest} 이전 계약 1건 삭제 (최근 12개월만 보관)" in out
+    oldest = molit_parser.recent_months(13)[0]                          # 오늘 기준 (예: 202601)
+    assert f"오래된 거래 정리: {oldest} 이전 계약 1건 삭제 (최근 13개월만 보관)" in out
     assert q(db, "SELECT COUNT(*) FROM deals") == [(0,)]
     assert out.index("오래된 거래 정리") < out.index("=== 완료")
 
