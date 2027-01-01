@@ -161,6 +161,32 @@ test('verdict stays when both sides lack the commute time', () => {
   assert.equal(c.minutes, null);                  // 통근을 모르므로 시간 이야기는 하지 않음
 });
 
+test('no verdict when only one side lacks the fare', () => {
+  // 교통비가 빈칸이면 0원으로 계산됨 → 똑같은 집인데 한쪽만 자가용(기름값을 모름)이면 그쪽이 유리하다고 나왔음 (v2.4.0)
+  const [blank, full] = [{ ...A, fare: 0, noFare: true }, A].map(x => calc.calcListing(x, ctx50));
+  const c = calc.compareListings(blank, full);
+  assert.equal(c.winner, null);
+  assert.equal(c.noFare, 'A');
+  assert.equal(calc.compareListings(full, blank).noFare, 'B');
+  const both = calc.compareListings(blank, calc.calcListing({ ...B, fare: 0, noFare: true }, ctx50));
+  assert.equal(both.noFare, null);                // 둘 다 모르면 같은 조건이라 비교함
+  assert.equal(both.winner, 'B');
+});
+
+test('blankNote: says which home lacks what', () => {
+  const full = { deposit: '1000', rent: '50', mgmt: '8', util: '5', noFare: false };
+  const note = (a, b) => calc.blankNote({ ...full, ...a }, { ...full, ...b });
+  assert.equal(note({}, {}), '');
+  assert.equal(note({ mgmt: '0', rent: 0 }, {}), '');                                       // 0 을 넣은 것은 빈칸이 아님
+  assert.equal(note({ noFare: true, mgmt: '' }, { noFare: true }), '교통비가 빠져 있어요.');      // 거리에 따라 크게 다르므로 먼저 말함
+  assert.equal(note({ mgmt: '' }, {}), 'A 관리비가 빠져 있어요.');
+  assert.equal(note({}, { util: '' }), 'B 공과금이 빠져 있어요.');
+  assert.equal(note({}, { mgmt: '', util: '' }), 'B 관리비와 공과금이 빠져 있어요.');
+  assert.equal(note({ mgmt: '', util: '' }, { mgmt: '' }), 'A 공과금이 빠져 있어요.');             // 둘 다 빈 관리비는 같은 조건
+  assert.equal(note({ mgmt: '', util: '' }, { mgmt: '', util: '' }), '빈칸은 0원으로 계산했어요.');
+  assert.equal(note({ rent: '' }, {}), '빈칸은 0원으로 계산했어요.');                            // 전세를 직접 넣을 때 월세를 비워 둘 수 있음
+});
+
 test('zero commute that was typed in is a real value', () => {
   const home = calc.calcListing({ ...A, commuteMin: 0, noCommute: false }, ctx50), b = yB();   // 재택: 0분을 직접 넣음
   assert.notEqual(calc.compareListings(home, b).winner, null);
@@ -280,6 +306,7 @@ test('numberOf: 입력칸 글자를 숫자로. 빈칸·글자·음수는 0', () 
   assert.equal(calc.numberOf('6.5'), 6.5);
   assert.equal(calc.numberOf(''), 0);
   assert.equal(calc.numberOf('-'), 0);
+  assert.equal(calc.numberOf('1e999'), 0);  // 셀 수 없이 큰 수. ∞만원이라고 나왔음
   assert.equal(calc.numberOf('-500'), 0);   // 월세 -500 이면 비용이 음수가 되고 엉뚱한 판정이 나왔음
 });
 
@@ -355,6 +382,8 @@ test('resultText: transfers of the home being told, only when they differ', () =
 
 test('resultText: one commute missing, no money yet', () => {
   assert.deepEqual(calc.resultText(cmp({ winner: null, noCommute: 'B' }), true), { say: 'B 통근 시간을 넣어 주세요', sub: ['한쪽만 있으면 비교할 수 없어요.'] });
+  assert.deepEqual(calc.resultText(cmp({ winner: null, noFare: 'A' }), true), { say: 'A 교통비를 넣어 주세요', sub: ['한쪽만 있으면 비교할 수 없어요.'] });
+  assert.equal(calc.resultText(cmp({ winner: null, noCommute: 'B', noFare: 'B' }), true).say, 'B 통근 시간을 넣어 주세요');
   assert.deepEqual(calc.resultText(cmp(), false), { say: '보증금과 월세를 넣어 주세요', sub: [] });
 });
 

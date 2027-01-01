@@ -10,14 +10,15 @@ import molit_parser
 from molit_parser import DailyLimitError, fetch_real_estate_data, parse_real_estate_xml
 
 
-def xml(*items):
-    """<item> 여러 개를 국토부 응답 모양으로 감쌈"""
-    return f"<response><body><items>{''.join(items)}</items></body></response>"
-
-
 def page(total, *items):
-    """전체 건수(totalCount)가 total인 응답의 한 쪽"""
-    return xml(*items).replace("</body>", f"<totalCount>{total}</totalCount></body>")
+    """전체 건수(totalCount)가 total인 국토부 응답의 한 쪽. items 는 <item> 여러 개"""
+    return ("<response><header><resultCode>000</resultCode><resultMsg>OK</resultMsg></header>"
+            f"<body><items>{''.join(items)}</items><totalCount>{total}</totalCount></body></response>")
+
+
+def xml(*items):
+    """한 쪽에 모두 들어 있는 응답"""
+    return page(len(items), *items)
 
 
 def item(**kw):
@@ -152,6 +153,36 @@ def test_second_page_failure_keeps_first_page(molit):
     molit.answers = [FakeResponse(text=page(1500, item())), FakeResponse(500)]
     deals, complete = fetch_real_estate_data("202612", "11110")
     assert len(deals) == 1 and not complete
+
+
+@pytest.mark.parametrize("text", ["<response><body/></response>", "<html><body>busy</body></html>",
+                                  page(0).replace("000", "")], ids=["no_header", "html", "blank_code"])
+def test_answer_without_result_code_is_not_complete(molit, text):
+    # 정상이라는 표시(000)가 없으면 거래가 0건인 달로 보지 않음 (v2.4.0 까지는 수집일까지 오늘로 바뀌었음)
+    molit.answers = [FakeResponse(text=text)]
+    assert fetch_real_estate_data("202612", "11110") == ([], False)
+
+
+def test_fewer_deals_than_total_is_not_complete(molit, capsys):
+    # 국토부가 500건이라고 하고 1건만 주면 받은 것은 저장하되 '끝까지 받음'이 아님
+    molit.answers = [FakeResponse(text=page(500, item()))]
+    deals, complete = fetch_real_estate_data("202612", "11110")
+    assert len(deals) == 1 and not complete
+    assert "500건 중 1건" in capsys.readouterr().out
+
+
+def test_all_pages_are_counted_together(molit):
+    molit.answers = [FakeResponse(text=page(1001, *[item()] * 1000)), FakeResponse(text=page(1001, item()))]
+    deals, complete = fetch_real_estate_data("202612", "11110")
+    assert len(deals) == 1001 and complete
+
+
+def test_broken_deal_is_skipped(molit, capsys):
+    # 날짜가 비거나 면적이 숫자가 아닌 거래 때문에 같이 온 1,000건을 모두 버리지 않음. 다시 받아도 같으므로 실패로 치지 않고 알리기만 함
+    molit.answers = [FakeResponse(text=xml(item(), item(dealDay=""), item(excluUseAr="-"), item(jibun="200")))]
+    deals, complete = fetch_real_estate_data("202612", "11110")
+    assert [d["jibun"] for d in deals] == ["199", "200"] and complete
+    assert "값이 잘못된 거래 2건" in capsys.readouterr().out
 
 
 def test_month_without_deals_is_complete(molit):

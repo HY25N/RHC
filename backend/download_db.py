@@ -25,7 +25,12 @@ def check_db(path):
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version != SCHEMA_VERSION:
             raise ValueError(f"DB 구조 버전이 {version}입니다 (필요: {SCHEMA_VERSION})")
-        return conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0]
+        if conn.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":      # 거래는 셀 수 있어도 다른 표가 깨졌을 수 있음
+            raise ValueError("DB가 깨졌습니다")
+        count = conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0]
+        if not count:
+            raise ValueError("DB에 거래가 없습니다")
+        return count
     except sqlite3.DatabaseError as e:
         raise ValueError(f"DB를 읽지 못했습니다: {e}")
     finally:

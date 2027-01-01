@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from database import DB_PATH
@@ -48,6 +49,13 @@ async def add_security_headers(request, call_next):
     response.headers["X-Frame-Options"] = "DENY"                                   # 다른 사이트가 우리 화면을 자기 안에 끼워 넣지 못하게
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"        # 다른 사이트에는 우리 주소의 앞부분만 알려 줌
     return response
+
+
+@app.exception_handler(RequestValidationError)
+async def bad_request(request, error):
+    """값이 빠지거나 틀린 요청의 답(422). 보낸 값은 싣지 않음: 좌표가 들어 있을 수 있고, NaN 을 보내면 답을 만들지 못해 500 이 됨"""
+    return JSONResponse({"detail": [{key: e[key] for key in ("type", "loc", "msg")} for e in error.errors()]}, status_code=422)
+
 
 # 계산기 화면 파일 (backend 옆의 frontend 폴더)
 FRONTEND_FILE = Path(__file__).resolve().parent.parent / "frontend" / "rhc_calculator.html"
@@ -189,8 +197,10 @@ def building_deals(
 
 
 def kakao_failed(path, error, service="주소 검색"):
-    """카카오 오류를 서버 기록에 남기고 화면에 보낼 502 를 만듦. error 에는 상태 코드만 있음 (좌표·주소·카카오 응답 본문 없음)"""
+    """카카오 오류를 서버 기록에 남기고 화면에 보낼 오류를 만듦: 하루 한도를 다 썼으면 429, 나머지는 502. error 에는 상태 코드만 있음 (좌표·주소·카카오 응답 본문 없음)"""
     log.warning("%s 카카오 오류: %s", path, error)
+    if isinstance(error, KakaoQuotaError):
+        return HTTPException(status_code=429, detail=f"오늘 {service} 한도를 다 썼습니다. 내일 다시 시도하세요.")
     return HTTPException(status_code=502, detail=f"{service} 서비스에 연결하지 못했습니다. 잠시 후 다시 시도하세요.")
 
 

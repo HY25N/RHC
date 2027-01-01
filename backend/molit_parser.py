@@ -25,15 +25,23 @@ class DailyLimitError(Exception):
     """공공데이터포털 호출 한도 초과 (하루 한도, 또는 기다려도 계속 HTTP 429)"""
 
 def parse_real_estate_xml(xml_data, house_type="아파트"):
+    """국토부 응답(XML)의 거래 목록. 날짜가 비거나 면적이 숫자가 아닌 거래는 빼고 건수를 알림 (같이 온 거래까지 버리지 않게)"""
     _, name_tag, area_tag = HOUSE_TYPES[house_type]
     root = ET.fromstring(xml_data)
     items = root.findall(".//item")
 
-    parsed_list = []
+    parsed_list, broken = [], 0
     for item in items:
         deposit_str = item.findtext("deposit", "0").strip().replace(",", "")
         monthly_rent_str = item.findtext("monthlyRent", "0").strip().replace(",", "")
         area_str = item.findtext(area_tag, "0").strip().replace(",", "")
+
+        try:
+            area = float(area_str) if area_str else 0.0
+            year, month, day = (int(item.findtext(tag, "0")) for tag in ("dealYear", "dealMonth", "dealDay"))
+        except ValueError:
+            broken += 1
+            continue
 
         parsed_list.append({
             "building_name": item.findtext(name_tag, "").strip() if name_tag else "",
@@ -43,14 +51,16 @@ def parse_real_estate_xml(xml_data, house_type="아파트"):
             "jibun": item.findtext("jibun", "").strip(),
             "deposit": int(deposit_str) if deposit_str.isdigit() else 0,
             "monthly_rent": int(monthly_rent_str) if monthly_rent_str.isdigit() else 0,
-            "exclusive_area": float(area_str) if area_str else 0.0,
-            "deal_year": int(item.findtext("dealYear", "0")),
-            "deal_month": int(item.findtext("dealMonth", "0")),
-            "deal_day": int(item.findtext("dealDay", "0")),
+            "exclusive_area": area,
+            "deal_year": year,
+            "deal_month": month,
+            "deal_day": day,
             "floor": item.findtext("floor", "").strip(),
             "contract_type": item.findtext("contractType", "").strip()      # 신규 / 갱신 / 빈 값
         })
 
+    if broken:
+        print(f"  값이 잘못된 거래 {broken}건은 뺐습니다.")
     return parsed_list
 
 def recent_months(n=3, today=None):
@@ -97,6 +107,7 @@ def fetch_real_estate_data(deal_ymd, lawd_cd, house_type="아파트"):
     num_of_rows = 1000  # 한 페이지당 요청 건수 (미지정 시 API 기본값 10건)
 
     all_deals = []
+    received = 0        # 받은 거래 수 (값이 잘못되어 뺀 것도 셈). 국토부가 말한 전체 건수와 견줌
     page = 1
     failed = False      # 호출 중 오류가 났는지 (마지막 안내 문구를 다르게 출력)
 
@@ -128,18 +139,22 @@ def fetch_real_estate_data(deal_ymd, lawd_cd, house_type="아파트"):
                 failed = True
                 break
 
-            # 국토부 API 자체 오류 (정상 코드는 000 또는 00)
-            result_code = root.findtext(".//resultCode", "")
-            if result_code and result_code not in ("000", "00"):
+            # 국토부 API 자체 오류 (정상 코드는 000 또는 00). 코드가 없는 답도 거래가 0건인 달로 보지 않음
+            result_code = root.findtext(".//resultCode", "없음")
+            if result_code not in ("000", "00"):
                 print(f"  API 오류: {root.findtext('.//resultMsg', '')} (resultCode {result_code})")
                 failed = True
                 break
 
             all_deals.extend(parse_real_estate_xml(response.text, house_type))
+            received += len(root.findall(".//item"))
 
             # 전체 건수(totalCount)만큼 가져왔으면 종료
             total_count = int(root.findtext(".//totalCount", "0"))
             if page * num_of_rows >= total_count:
+                if received < total_count:
+                    print(f"  전체 {total_count}건 중 {received}건만 받았습니다.")
+                    failed = True
                 break
             page += 1
 
