@@ -139,6 +139,16 @@ function listingReady(l) {
 // 화면에 적는 값: 소수 한 자리로 반올림
 const tenth = n => Math.round(n * 10) / 10;
 
+// 내 기준: 편도 10분 멀어지거나 보증금이 1,000만원 늘면, 월세가 몇 만원 싸야 본전인지. 결과와 같은 계산(calcListing)으로 구함
+function myStandard(ctx) {
+  const cost = x => calcListing({ deposit: 0, loanAmount: 0, loanRate: 0, rent: 0, mgmt: 0, util: 0, commuteMin: 0, fare: 0, area: 0, ...x }, ctx).total;
+  return { far: cost({ commuteMin: 10 }), deposit: cost({ deposit: 1000 }) };
+}
+function standardText(ctx) {                                 // 0만원으로 나오는 것은 뺌 (시간 가치 0%, 예금리 0%)
+  const { far, deposit } = myStandard(ctx);
+  return [['편도 10분 멀어지면', far], ['보증금 1,000만원 늘면', deposit]].filter(([, won]) => tenth(won) > 0).map(([when, won]) => `${when} 월세가 ${fmt(won)}만원 싸야 본전`);
+}
+
 // 두 집 비교: 어느 쪽이 덜 드는지, 그 집을 고르면 무엇을 얻고 잃는지. A, B 는 calcListing 결과
 // diff = 화면에 적힌 두 합계의 차이, money = 통근 시간을 뺀 비용이 A 가 얼마나 싼지(만원), minutes = 하루 통근이 A 가 얼마나 짧은지(분, 둘 다 모르면 null)
 const TIE = 1;                                               // 한 달 차이가 이 금액(만원)보다 작으면 비슷한 것으로 봄: 기다리는 시간처럼 빠진 것이 있어 딱 잘라 말할 수 없음
@@ -390,7 +400,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, INTEREST_TAX, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, resultText, transferFlip, transferText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
+  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, INTEREST_TAX, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, myStandard, standardText, listingReady, compareListings, resultText, transferFlip, transferText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
     TOWN_TYPE, townDeals, townStart, areaLabel, areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, buildingLabel, hasNumber, dealLeftovers,
     shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, regionLevel, workplaceNear };
 }
