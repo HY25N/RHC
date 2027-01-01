@@ -291,7 +291,7 @@ const post = (path, body) => fetch(API_BASE + path, { method: 'POST', headers: {
 /* ── 3 상태 ── */
 let regions = [];                                       // 서버 /regions 의 지역 목록
 const blankHome = () => ({
-  b: null, deals: [], dealState: '', lots: [],          // 고른 집, 그 거래, 거래를 받은 상태('loading'·'ok'·'none'·'fail'), 그 번지의 실거래 건물
+  b: null, deals: [], dealState: '', lots: [], town: false,      // 고른 집, 그 거래, 거래를 받은 상태('loading'·'ok'·'none'·'fail'), 그 번지의 실거래 건물, deals 가 내 집이 아니라 같은 동의 다가구 거래인지
   type: null, kind: null, area: null, sort: 'recent', deal: null,
   deposit: '', rent: '', mgmt: '', util: '',
   pct: 0, amt: '', by: 'pct', rate: 3.5,               // 대출 비율·금액·금리. by = 마지막에 고친 쪽('pct'·'amt')
@@ -321,7 +321,7 @@ function setHome(k, b) {
 function dropDeals(h) {
   if (num(h.deposit)) h.by = 'pct';                     // 다른 집이나 거래로 바꾸면 대출은 비율을 따름 (금액을 지키면 싼 보증금에서 100%가 됨)
   dealLeftovers(h.deal, { deposit: h.deposit === '' ? '' : String(num(h.deposit)), rent: h.rent === '' ? '' : String(num(h.rent)) }).forEach(key => { h[key] = ''; });
-  Object.assign(h, { deals: [], dealState: '', lots: [], type: null, kind: null, area: null, deal: null, sort: 'recent' });
+  Object.assign(h, { deals: [], dealState: '', lots: [], town: false, type: null, kind: null, area: null, deal: null, sort: 'recent' });
   setLoan(h);
 }
 function clearHome(k) { dropDeals(S[k]); Object.assign(S[k], { b: null, place: '', paths: null }); syncCommute(k); }
@@ -350,7 +350,7 @@ async function loadDeals(k) {
   refresh(k, 'deal');
 }
 function useDeal(h, d) { if (num(h.deposit)) h.by = 'pct'; h.deal = d; h.deposit = d.deposit; h.rent = d.monthly_rent; setLoan(h); }
-const latest = h => useDeal(h, dealsFor(typed(h), h.area, h.kind)[0]);
+const latest = h => { if (!h.town) useDeal(h, dealsFor(typed(h), h.area, h.kind)[0]); };      // 같은 동의 거래는 남의 집 것이므로 저절로 채우지 않고 직접 고르게 함
 function setLoan(h) {                                   // 금액을 고쳤으면 금액을, 비율을 고쳤으면 비율을 지키고 나머지를 맞춤
   const dep = num(h.deposit);
   if (h.by === 'pct') h.amt = dep ? +(dep * Math.min(100, num(h.pct)) / 100).toFixed(1) : '';
@@ -373,15 +373,24 @@ async function locate(k) {
   syncCommute(k); refresh(k, 'way');
 }
 
-// 주소나 지도로 고른 자리의 번지에 실거래 건물이 있으면 '거래' 줄에서 고를 수 있게 함
+// 주소나 지도로 고른 자리: 그 번지에 실거래 건물이 있으면 '거래' 줄에서 고를 수 있게 하고, 없으면(다가구 등) 같은 동의 다가구 거래를 보여 줌
 async function loadLots(k) {
   const h = S[k], b = h.b, r = regions.find(x => `${x.sido} ${x.name}`.trim() === b.lot.region);
   const params = new URLSearchParams({ q: `${b.lot.dong} ${b.lot.jibun}` });
   if (r) params.set('region_code', r.code);
+  h.dealState = 'loading';
   try {
     const rows = (await getJson('/buildings?' + params)).filter(x => sameLot(x, b.lot));
-    if (h.b === b) { h.lots = rows; refresh(k, 'deal'); }
-  } catch (err) { console.error('[RHC] /buildings 요청 실패', err); }
+    const deals = rows.length || !r ? [] : listedDeals(townDeals(await getJson('/deals?' + new URLSearchParams({ region_code: r.code, house_type: TOWN_TYPE, dong: b.lot.dong, jibun: '', building_name: '' }))));
+    if (h.b !== b) return;
+    Object.assign(h, { lots: rows, deals, town: deals.length > 0, dealState: deals.length ? 'ok' : 'none' });
+    if (h.town) { const o = S[other(k)]; h.type = startType(deals, o.deal && o.deal.deal_type); Object.assign(h, townStart(typed(h))); }
+  } catch (err) {
+    if (h.b !== b) return;
+    console.error('[RHC] 번지의 거래 요청 실패', err);
+    h.dealState = 'fail';
+  }
+  refresh(k, 'deal');
 }
 
 /* ── 5 직장과 통근 (카카오 경로, 못 받으면 직선거리로 어림) ── */
@@ -489,7 +498,7 @@ const buildingRow = (b, onPick, twin) => { const li = item(() => onPick(b), el('
 // 같은 번지에 종류가 다른 집(아파트와 오피스텔)이 있으면 집 종류를 같이 보여 줌. 이름은 띄어쓰기나 글자가 조금씩 달라서 견주지 않음
 const buildingRows = (rows, onPick) => rows.map(b => buildingRow(b, onPick, rows.some(x => x.house_type !== b.house_type && placeOf(x) === placeOf(b))));
 
-const NO_DEALS = '다가구';                                // 국토부 자료에 건물 이름과 번지가 없어 거래를 이을 수 없는 집. 고르면 건물 대신 주소를 찾음
+// 다가구(TOWN_TYPE)를 고르면 건물 대신 주소를 찾음: 국토부 자료에 건물 이름과 번지가 없어 건물 목록에 나올 수 없음
 // 집 찾기: 검색칸 input 에 이어 붙는 지역·종류 칸과 결과 목록. 처음 화면과 '집 바꾸기'가 같이 씀
 function finder(input, onPick) {
   const f = S.find, msg = el('p', { class: 'mute msg', role: 'status', hidden: true }), list = el('ul', { class: 'scroll' }), filters = el('div', { class: 'filters' });
@@ -505,14 +514,14 @@ function finder(input, onPick) {
     filters.replaceChildren(
       pick('시·도', [['', '전체 지역'], ...regionNames(regions).map(x => [x, x])], f.sido, v => { f.sido = v; f.place = ''; moved(); }),
       pick('시·군·구', [['', '시·군·구'], ...places], f.place, v => { f.place = v; moved(); }),
-      pick('집 종류', [['', '전체 종류'], ['아파트', '아파트'], ['오피스텔', '오피스텔'], ['연립다세대', '연립다세대'], [NO_DEALS, NO_DEALS]], f.type, v => { f.type = v; search(); }));
+      pick('집 종류', [['', '전체 종류'], ['아파트', '아파트'], ['오피스텔', '오피스텔'], ['연립다세대', '연립다세대'], ['단독다가구', '다가구']], f.type, v => { f.type = v; search(); }));
   }
   async function search() {
     stop();
     const mine = asked, word = q();
     addr.hidden = !hasNumber(word);
-    if (f.type === NO_DEALS && hasNumber(word)) { findAddress(true); return; }
-    if (!word || f.type === NO_DEALS) { list.replaceChildren(); say(f.type === NO_DEALS ? '번지까지 주소를 넣어 주세요.' : ''); return; }
+    if (f.type === TOWN_TYPE && hasNumber(word)) { findAddress(true); return; }
+    if (!word || f.type === TOWN_TYPE) { list.replaceChildren(); say(f.type === TOWN_TYPE ? '번지까지 주소를 넣어 주세요.' : ''); return; }
     const params = new URLSearchParams({ q: word });
     if (areaCode()) params.set('region_code', areaCode());
     if (f.type) params.set('house_type', f.type);
@@ -544,7 +553,7 @@ function finder(input, onPick) {
     } catch (err) {
       if (mine !== asked) return;
       if (err.status !== 404) addr.hidden = false;       // 연결이 안 된 것이면 다시 누를 수 있게
-      say({ 404: auto && f.type !== NO_DEALS ? '찾는 건물도 주소도 없어요.' : '주소를 찾지 못했어요.', 429: '오늘 조회를 다 썼어요.', 502: '카카오에 연결하지 못했어요.' }[err.status] || DOWN);
+      say({ 404: auto && f.type !== TOWN_TYPE ? '찾는 건물도 주소도 없어요.' : '주소를 찾지 못했어요.', 429: '오늘 조회를 다 썼어요.', 502: '카카오에 연결하지 못했어요.' }[err.status] || DOWN);
     }
   }
   input.oninput = () => { stop(); timer = setTimeout(search, 300); };                  // 0.3초 동안 입력이 없을 때만 요청
@@ -665,26 +674,27 @@ function workBody() {
   finding = workFinder(i, w => { setWork(w); closePanel(); });
   return [i, ...finding.nodes];
 }
+const sizeOf = d => Math.round(d.exclusive_area);
 const SORTS = { recent: () => 0, depAsc: (x, y) => x.deposit - y.deposit, depDesc: (x, y) => y.deposit - x.deposit, rentAsc: (x, y) => x.monthly_rent - y.monthly_rent, rentDesc: (x, y) => y.monthly_rent - x.monthly_rent };
 const SORT_NAMES = [['recent', '최근순'], ['depAsc', '보증금 낮은순'], ['depDesc', '보증금 높은순'], ['rentAsc', '월세 낮은순'], ['rentDesc', '월세 높은순']];
 function dealBody(h, k) {
   if (h.lots.length && !h.deals.length) return [el('p', { class: 'mute' }, '이 번지에 실거래 건물이 있어요.'), el('ul', { class: 'scroll' }, buildingRows(h.lots, x => { setHome(k, x); redraw(); }))];
-  if (h.dealState === 'fail') return [el('p', { class: 'mute' }, '거래를 불러오지 못했어요.'), el('div', {}, retry(() => { loadDeals(k); redraw(); }))];
+  if (h.dealState === 'fail') return [el('p', { class: 'mute' }, '거래를 불러오지 못했어요.'), el('div', {}, retry(() => { (h.b.region_code ? loadDeals : loadLots)(k); redraw(); }))];
   if (!h.deals.length) return [el('p', { class: 'mute' }, !h.b ? '집을 먼저 골라 주세요.' : h.dealState === 'loading' ? '거래를 불러오는 중이에요.' : '거래가 없어요. 금액을 직접 넣어 주세요.')];
   const has = t => h.deals.some(d => areaKey(d) === h.area && d.deal_type === t), now = typed(h), count = areaCounts(now);
   const fix = () => { if (!has(h.type)) h.type = otherType(h.type); h.kind = kindForArea(typed(h), h.area, h.kind); latest(h); redraw(); };       // 그 면적에 있는 유형·계약 구분으로 맞춤
   const rows = [...dealsFor(now, h.area, h.kind)].sort(SORTS[h.sort]).slice(0, MAX_ROWS);                                                        // 모두 정렬한 다음 앞의 20건
-  return [el('div', { class: 'dealgrid' },
+  return [h.town ? el('p', { class: 'mute' }, '같은 동의 단독·다가구 거래예요. 비슷한 방을 고르세요.') : null, el('div', { class: 'dealgrid' },
     el('div', { class: 'stack' },
       seg('계약 유형', ['월세', '전세'].map(t => [t, t, has(t)]), h.type, t => { h.type = t; fix(); }),
       h.kind ? seg('계약 구분', KINDS.map(x => [x, x, dealsFor(now, h.area, x).length > 0]), h.kind, x => { h.kind = x; latest(h); redraw(); }) : '',
-      pick('면적', areaList(h.deals).map(a => { const c = count[a]; return [String(a), `${a}㎡, ` + (c ? (!h.kind ? `${c.전체}건` : c[h.kind] ? `${c[h.kind]}건` : `${otherKind(h.kind)} ${c[otherKind(h.kind)]}건`) : `${otherType(h.type)}만`)]; }), String(h.area), a => { h.area = +a; fix(); }),
+      pick('면적', areaList(h.deals).map(a => { const c = count[a]; return [String(a), areaLabel(a, h.town) + ', ' + (c ? (!h.kind ? `${c.전체}건` : c[h.kind] ? `${c[h.kind]}건` : `${otherKind(h.kind)} ${c[otherKind(h.kind)]}건`) : `${otherType(h.type)}만`)]; }), String(h.area), a => { h.area = +a; fix(); }),
       pick('정렬', SORT_NAMES, h.sort, v => { h.sort = v; redraw(); })),
     el('div', { class: 'scroll' }, el('table', { class: 'deals' },
-      el('thead', {}, el('tr', {}, ['계약일', '층', '보증금', '월세'].map(t => el('th', { scope: 'col' }, t)))),
+      el('thead', {}, el('tr', {}, ['계약일', h.town ? '면적' : '층', '보증금', '월세'].map(t => el('th', { scope: 'col' }, t)))),
       el('tbody', {}, rows.map(d => el('tr', { class: d === h.deal ? 'on' : null, on: { click: () => { useDeal(h, d); redraw(); } } },
         el('td', {}, el('button', { type: 'button', 'aria-pressed': String(d === h.deal) }, `${d.deal_year % 100}.${d.deal_month}.${d.deal_day}`)),
-        el('td', {}, d.floor ? `${d.floor}층` : '-'), el('td', {}, fmt(d.deposit)), el('td', {}, fmt(d.monthly_rent))))))))];
+        el('td', {}, h.town ? sizeOf(d) + '㎡' : d.floor ? `${d.floor}층` : '-'), el('td', {}, fmt(d.deposit)), el('td', {}, fmt(d.monthly_rent))))))))];
 }
 function wayBody(h, k) {
   const job = currentJob(h), r = pickedRoute(h), routes = job && job.status === 'ok' ? job.routes : [], again = h.place === 'fail' ? () => { locate(k); redraw(); } : job && job.status === 'fail' ? () => { delete h.paths.jobs[h.mode]; syncCommute(k); redraw(); } : null;
@@ -706,10 +716,10 @@ function loanBody(h) {
 }
 
 /* ── 9 그리기 ── */
-const listing = k => { const h = S[k]; return { name: k, deposit: num(h.deposit), loanAmount: num(h.amt), loanRate: num(h.rate), rent: num(h.rent), mgmt: num(h.mgmt), util: num(h.util), commuteMin: num(h.min), noCommute: h.min === '', fare: num(h.fare), area: h.deal ? areaKey(h.deal) : 0 }; };
+const listing = k => { const h = S[k]; return { name: k, deposit: num(h.deposit), loanAmount: num(h.amt), loanRate: num(h.rate), rent: num(h.rent), mgmt: num(h.mgmt), util: num(h.util), commuteMin: num(h.min), noCommute: h.min === '', fare: num(h.fare), area: h.deal ? sizeOf(h.deal) : 0 }; };
 function dealLine(h) {
-  if (h.deal) return `${h.deal.deal_month}.${h.deal.deal_day} ${h.kind || h.type}` + (h.deal.floor ? `, ${h.deal.floor}층` : '');
-  return h.lots.length ? `건물 ${h.lots.length}곳 있음` : { loading: '불러오는 중', fail: '불러오지 못함' }[h.dealState] || '없음';
+  if (h.deal) return `${h.town ? '같은 동 ' : ''}${h.deal.deal_month}.${h.deal.deal_day} ${h.deal.contract_type || h.deal.deal_type}` + (h.deal.floor ? `, ${h.deal.floor}층` : '');
+  return h.lots.length ? `건물 ${h.lots.length}곳 있음` : h.town ? '같은 동에서 고르기' : { loading: '불러오는 중', fail: '불러오지 못함' }[h.dealState] || '없음';
 }
 function paint() {
   const c = S.cond, hourly = hourlyWage(c), ctx = { days: c.days, hourly, timeValue: c.timeValue, savingRate: c.savingRate };
@@ -722,7 +732,7 @@ function paint() {
   ['A', 'B'].forEach(k => {
     const h = S[k];
     $('name' + k).textContent = h.b ? buildingLabel(h.b) : '집 고르기';
-    $('size' + k).textContent = h.deal ? `${h.area}㎡, ${fmt(toPyeong(h.area))}평` : '';
+    $('size' + k).textContent = h.deal ? `${sizeOf(h.deal)}㎡, ${fmt(toPyeong(sizeOf(h.deal)))}평` : '';
     $('deal' + k).textContent = dealLine(h); $('way' + k).textContent = wayText(h);
     $('loan' + k).textContent = num(h.amt) ? `${fmt(Math.min(100, num(h.pct)))}%, 연 ${h.rate}%` : '없음';
     for (const key in boxes[k]) { const i = boxes[k][key]; i.show(h[key]); i.classList.toggle('blank', h[key] === ''); }
