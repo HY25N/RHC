@@ -98,7 +98,7 @@ flowchart LR
 
 - **백엔드**: Python, FastAPI, SQLite
 - **화면**: HTML, JavaScript (프레임워크 없이), 카카오맵
-- **테스트**: pytest 610개(그중 155개는 실제 브라우저에서 화면을 확인), Node 78개. PR마다 GitHub Actions가 돌리고, 통과한 커밋만 배포합니다.
+- **테스트**: pytest 635개(그중 162개는 실제 브라우저에서 화면을 확인), Node 80개. PR마다 GitHub Actions가 돌리고, 통과한 커밋만 배포합니다.
 - **배포**: Render, GitHub Releases(DB 파일), cron-job.org(서버가 잠들지 않게 유지)
 
 ## 실행 방법

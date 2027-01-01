@@ -36,8 +36,8 @@ const INTEREST_TAX = 15.4;
 // 숫자를 '1,234.5' 처럼 (소수 최대 1자리)
 const fmt = n => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
 
-// 입력칸 글자를 숫자로. 빈칸·글자·음수는 0
-const numberOf = text => Math.max(0, parseFloat(text) || 0);
+// 입력칸 글자를 숫자로. 빈칸·글자·음수와 셀 수 없이 큰 수(1e999)는 0
+const numberOf = text => { const n = parseFloat(text); return n > 0 && n < Infinity ? n : 0; };
 
 // 적용 시급(만원/시간): 월급 / 시급 두 가지 방식
 // wage 는 원 단위, income 은 만원 단위
@@ -106,7 +106,7 @@ const toPyeong = sqm => sqm * 121 / 400;
 
 // 매물 하나의 RHC 계산
 // x   = { name, deposit, loanAmount, loanRate, rent, mgmt, util, commuteMin, fare, area }  (금액 만원, 금리 연 %, 통근 편도 분, 전용 면적 ㎡ — 없으면 0)
-//       noCommute = 통근 시간이 빈칸인지 (아직 모름. 0을 넣은 것과 구별)
+//       noCommute, noFare = 통근 시간, 교통비가 빈칸인지 (아직 모름. 0을 넣은 것과 구별. 도보의 교통비는 빈칸이어도 0원인 것을 앎)
 // ctx = { days, hourly, timeValue, savingRate }  (월 근무일, 시급 만원/시간, 시간 가치 %, 예금리 연 %)
 // RHC = ① 고정 주거비 + ② 보증금 비용 + ③ 통근 비용
 //     = 실제 지출비(①, 대출 이자, 교통비) + 암묵적 비용(예치 이자 손실, 시간)
@@ -122,7 +122,7 @@ function calcListing(x, ctx) {
   const total = cash + hidden;                                                // RHC
   const area = x.area > 0 ? x.area : null;                                    // 면적이 없으면 평·평당 표시 안 함
   return {
-    name: x.name, fixed, loanInterest, depositLoss, fare: x.fare, commuteHours, dayMinutes: Math.round(x.commuteMin * 2), timeCost, noCommute: !!x.noCommute,
+    name: x.name, fixed, loanInterest, depositLoss, fare: x.fare, commuteHours, dayMinutes: Math.round(x.commuteMin * 2), timeCost, noCommute: !!x.noCommute, noFare: !!x.noFare,
     cash, hidden, total,
     nonTime: cash + depositLoss,                                              // 통근 시간을 뺀 비용
     area,
@@ -153,9 +153,10 @@ function standardText(ctx) {                                 // 0만원으로 �
 // diff = 화면에 적힌 두 합계의 차이, money = 통근 시간을 뺀 비용이 A 가 얼마나 싼지(만원), minutes = 하루 통근이 A 가 얼마나 짧은지(분, 둘 다 모르면 null)
 const TIE = 1;                                               // 한 달 차이가 이 금액(만원)보다 작으면 비슷한 것으로 봄: 기다리는 시간처럼 빠진 것이 있어 딱 잘라 말할 수 없음
 function compareListings(A, B) {
-  const noCommute = A.noCommute === B.noCommute ? null : (A.noCommute ? 'A' : 'B');   // 한쪽만 통근 시간을 모름 → 0분으로 계산된 쪽이 엉뚱하게 이기므로 판정하지 않음 (둘 다 모르면 같은 조건)
+  const only = key => (A[key] === B[key] ? null : (A[key] ? 'A' : 'B'));               // 한쪽만 모르는 집 (둘 다 모르면 같은 조건)
+  const noCommute = only('noCommute'), noFare = only('noFare');                      // 한쪽만 모르면 0분, 0원으로 계산된 쪽이 엉뚱하게 이기므로 판정하지 않음
   const gap = key => tenth(tenth(B[key]) - tenth(A[key])), total = gap('total');
-  const winner = noCommute || Math.abs(total) < TIE ? null : (total > 0 ? 'A' : 'B');
+  const winner = noCommute || noFare || Math.abs(total) < TIE ? null : (total > 0 ? 'A' : 'B');
   const minutes = A.noCommute || B.noCommute ? null : B.dayMinutes - A.dayMinutes;
   // 면적 차이: 둘 다 면적이 있고 큰 쪽이 작은 쪽보다 20% 넘게 크면 경고
   let areaGap = null;
@@ -163,7 +164,7 @@ function compareListings(A, B) {
     const wider = Math.max(A.area, B.area) / Math.min(A.area, B.area) - 1;
     if (wider > 0.2) areaGap = wider;
   }
-  return { winner, diff: Math.abs(total), money: gap('nonTime'), minutes, areaGap, noCommute };
+  return { winner, diff: Math.abs(total), money: gap('nonTime'), minutes, areaGap, noCommute, noFare };
 }
 
 const minutesText = n => [n >= 60 && `${Math.floor(n / 60)}시간`, (n % 60 || n < 60) && `${n % 60}분`].filter(Boolean).join(' ');
@@ -215,13 +216,23 @@ function flipText({ home, minutes, way }) {
 // 결과 문구 { say: 큰 글씨 한 줄, sub: 그 아래 문장들 }. cmp 는 compareListings 의 답, ready 는 두 집 모두 보증금이나 월세가 있는지, transfers 는 두 집의 환승 횟수, flip 은 transferFlip 의 답
 function resultText(cmp, ready, { A = null, B = null } = {}, flip = null) {
   if (!ready) return { say: '보증금과 월세를 넣어 주세요', sub: [] };
-  if (cmp.noCommute) return { say: `${cmp.noCommute} 통근 시간을 넣어 주세요`, sub: ['한쪽만 있으면 비교할 수 없어요.'] };
+  if (cmp.noCommute || cmp.noFare) return { say: cmp.noCommute ? `${cmp.noCommute} 통근 시간을 넣어 주세요` : `${cmp.noFare} 교통비를 넣어 주세요`, sub: ['한쪽만 있으면 비교할 수 없어요.'] };
   const { winner, money, minutes } = cmp;
   const who = winner || ((money || minutes) >= 0 ? 'A' : 'B'), of = n => (n === null || who === 'A' ? n : 0 - n);       // 비슷하면 싼 집을, 값도 같으면 가까운 집을 말함
   return {
     say: flip ? '환승에 따라 달라요' : winner ? `${winner}가 월 ${fmt(cmp.diff)}만원 유리해요` : '두 집이 비슷해요',
     sub: [tradeText(who, of(money), of(minutes), !winner), transferNote(who, ...(who === 'A' ? [A, B] : [B, A]), of(money), of(minutes), !winner), flip && flipText(flip)].filter(Boolean),
   };
+}
+
+// 결과 옆의 빈칸 안내 한 줄. A, B 는 입력칸 그대로 { deposit, rent, mgmt, util, noFare }. 한 집만 빈 것은 그 집이 싸 보이므로 어느 집인지 말함
+function blankNote(A, B) {
+  if (A.noFare && B.noFare) return '교통비가 빠져 있어요.';                            // 먼 집일수록 더 들므로 먼저 말함. 한 집만 비었으면 큰 글씨가 말함
+  const lacks = (x, y) => ['mgmt', 'util'].filter(key => x[key] === '' && y[key] !== '').map(key => (key === 'mgmt' ? '관리비' : '공과금'));
+  for (const [k, names] of [['A', lacks(A, B)], ['B', lacks(B, A)]]) {
+    if (names.length) return `${k} ${names.join('와 ')}${names[names.length - 1] === '관리비' ? '가' : '이'} 빠져 있어요.`;
+  }
+  return [A, B].some(x => ['deposit', 'rent', 'mgmt', 'util'].some(key => x[key] === '')) ? '빈칸은 0원으로 계산했어요.' : '';
 }
 
 // 항목을 소수 한 자리로 나눠 적기: 앞에서부터 더해 가며 반올림해서, 적힌 값을 더하면 늘 반올림한 합계와 같음
@@ -400,7 +411,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, INTEREST_TAX, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, myStandard, standardText, listingReady, compareListings, resultText, transferFlip, transferText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
+  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, INTEREST_TAX, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, myStandard, standardText, listingReady, compareListings, resultText, blankNote, transferFlip, transferText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
     TOWN_TYPE, townDeals, townStart, areaLabel, areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, buildingLabel, hasNumber, dealLeftovers,
     shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, regionLevel, workplaceNear };
 }

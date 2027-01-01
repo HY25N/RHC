@@ -164,6 +164,13 @@ def home_lot(document):
     sub = f"-{lot['sub_address_no']}" if lot["sub_address_no"] else ""
     return {"region": region, "dong": lot["region_3depth_name"], "jibun": f"{mountain}{lot['main_address_no']}{sub}"}
 
+ROAD = re.compile(r"\S+(로|길)(\d+\S*)?$")                  # 길 이름 낱말: 동구릉로, 강남구청로5, 중구로12번길
+
+def has_region(query):
+    """검색어에 시·군·구 이름이 있는지. 길 이름 속의 글자('동구릉로'의 동구)는 세지 않음"""
+    words = [w for w in query.split() if not ROAD.match(w)]
+    return any(part in word for word in words for _, _, name in REGIONS for part in name.split())
+
 def find_home(query, region=""):
     """
     집 주소 찾기 (/address 에서 사용). 실거래 검색에 없는 집(다가구 등)의 위치. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
@@ -171,7 +178,7 @@ def find_home(query, region=""):
     region('경기', '경기 성남시', '서울 강서구')을 주면 그 안의 주소만. 검색어에 지역 이름이 없으면 앞에 붙여서 찾음
     결과: [{name, address, latitude, longitude, lot}], 못 찾으면 []. lot 은 그 주소의 번지 (home_lot). 카카오 연결·키·오류 응답이면 KakaoRequestError
     """
-    if region and not any(part in query for _, _, name in REGIONS for part in name.split()):
+    if region and not has_region(query):
         first, _, rest = query.partition(" ")
         typed = sido_name(first)                               # 앞에 친 시·도 이름 (없으면 빈칸)
         if not typed:

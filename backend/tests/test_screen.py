@@ -459,7 +459,7 @@ def test_late_answers_are_dropped(page):
     assert money(page, "A") == ["2,000", "50"]
 
 
-@pytest.mark.parametrize("error, shown", [(KakaoQuotaError("x"), "카카오에 연결하지 못했어요."), (None, "찾는 건물도 주소도 없어요.")])
+@pytest.mark.parametrize("error, shown", [(KakaoRequestError("x"), "카카오에 연결하지 못했어요."), (KakaoQuotaError("x"), "오늘 조회를 다 썼어요."), (None, "찾는 건물도 주소도 없어요.")])
 def test_address_failures(page, monkeypatch, error, shown):
     def fail(query, region):
         if error:
@@ -669,7 +669,7 @@ def test_car_and_walk(page, monkeypatch):
     page.click("#panel .seg >> text=자가용")
     expect(page.locator("#wayA")).to_have_text("자가용 41분")
     expect(page.locator("#panel .notes")).to_contain_text("통행료 편도 2,400원")
-    expect(page.locator("#panel .notes")).to_contain_text("교통비를 직접 넣어 주세요.")
+    expect(page.locator("#panel .notes")).to_contain_text("교통비에 기름값과 주차비를 넣어 주세요.")
     page.click("#panel .seg >> text=도보")
     expect(page.locator("#wayA")).to_have_text("도보 33분")
     assert commute(page, "A") == ["33", ""]
@@ -904,10 +904,14 @@ def test_map_is_visible_on_start(page, width, height):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_works_without_map(page):
-    page.route("**/dapi.kakao.com/**", lambda asked: asked.abort())
+@pytest.mark.parametrize("sdk", [None, "window.kakao = { maps: { load() {} } }"], ids=["none", "half"])
+def test_works_without_map(page, sdk):
+    # 카카오 파일은 둘로 나뉘어 와서 앞의 것만 받을 수도 있음(half). 그때도 첫 화면과 계산은 됨
+    page.route("**/dapi.kakao.com/**", lambda asked: asked.fulfill(body=sdk, content_type="text/javascript") if sdk else asked.abort())
     page.reload()
+    expect(page.locator("#mapMsg")).to_be_visible()
     expect(page.locator("#mapMsg")).to_have_text("지도를 불러오지 못했어요.")
+    expect(page.locator("#condText")).to_contain_text("월급 330만원")
     two_homes(page)
     expect(page.locator("#say")).to_have_text("B가 월 16.6만원 유리해요")
 
@@ -1360,7 +1364,7 @@ def test_logo_and_back_to_result(page):
 
 
 def test_missing_fare_is_told(page, monkeypatch):
-    # 자가용처럼 교통비를 모르면 0원으로 계산된 것을 알려 줌
+    # 자가용처럼 교통비를 모르면 0원으로 계산됨. 한 집만 그러면 결론을 내지 않고, 두 집 다 그러면 알려 줌
     monkeypatch.setattr(api, "find_car_routes", lambda *points: [route(41, None, rides=[], walk_minutes=0, toll=0)])
     two_homes(page)
     for box in ("mgmtA", "utilA", "mgmtB", "utilB"):
@@ -1368,9 +1372,67 @@ def test_missing_fare_is_told(page, monkeypatch):
     expect(page.locator("#note")).to_be_empty()
     commute(page, "A")
     page.click("#panel .seg >> text=자가용")
-    expect(page.locator("#note")).to_have_text("교통비가 빠져 있어요.")
+    expect(page.locator("#say")).to_have_text("A 교통비를 넣어 주세요")
+    commute(page, "B")
+    page.click("#panel .seg >> text=자가용")
+    expect(page.locator("#say")).to_contain_text("유리해요")
+    page.fill("#mgmtA", "")
+    expect(page.locator("#note")).to_have_text("교통비가 빠져 있어요.")          # 관리비보다 먼저 (v2.4.0 에서는 가려졌음)
     page.fill("#fare", "15")
+    expect(page.locator("#say")).to_have_text("A 교통비를 넣어 주세요")
+    commute(page, "A")
+    page.fill("#fare", "15")
+    expect(page.locator("#say")).to_contain_text("유리해요")
+    expect(page.locator("#note")).to_have_text("A 관리비가 빠져 있어요.")
+    page.fill("#mgmtA", "5")
     expect(page.locator("#note")).to_be_empty()
+
+
+def test_no_fare_question_while_routes_load(page):
+    # 시간을 직접 넣어 두고 경로를 기다리는 동안, 곧 채워질 교통비를 넣으라고 하지 않음
+    two_homes(page)
+    late = []
+    page.route("**/route", late.append)
+    commute(page, "A")
+    page.click("#panel .seg >> text=자가용")
+    page.fill("#min", "30")
+    expect(page.locator("#say")).to_have_text("통근 경로를 찾고 있어요")
+
+
+def test_location_limit(page, monkeypatch):
+    def over_limit(*building):
+        raise KakaoQuotaError("HTTP 429")
+    monkeypatch.setattr(api, "find_building_location", over_limit)
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    commute(page, "A")
+    expect(page.locator("#panel .notes")).to_have_text("오늘 조회를 다 썼어요.")
+    expect(page.locator("#panel >> text=다시 시도")).to_have_count(0)
+
+
+def test_enter_does_not_take_the_old_list(page):
+    # 글자를 새로 치고 목록이 바뀌기 전에 누른 Enter 는 앞 글자의 목록을 잡지 않음 (v2.4.0 에서는 두 번 누르면 앞의 집이 골라졌음)
+    page.fill("#fA", "하늘")
+    expect(page.locator(".field .pop li")).to_have_count(1)
+    page.fill("#fA", "바다")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    expect(page.locator("#fA")).to_be_focused()
+    expect(page.locator(".field .pop li")).to_contain_text("바다 오피스텔")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    expect(page.locator("#fA")).to_have_value("바다 오피스텔")
+
+
+@pytest.mark.parametrize("box, word", [("#fA", "하늘"), ("#fW", "우리회사")])
+def test_enter_that_finishes_hangul_is_ignored(page, box, word):
+    # 맥에서는 한글을 조합하는 중의 Enter 가 두 번 옴. 첫 번째(isComposing)는 글자를 마치는 것이라 고르는 데 쓰지 않음
+    page.fill(box, word)
+    expect(page.locator(".field .pop li")).to_have_count(1)
+    page.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))")
+    expect(page.locator(box)).to_be_focused()
+    expect(page.locator(".field .pop li")).to_have_count(1)
 
 
 def test_no_verdict_flashes_while_routes_load(page):

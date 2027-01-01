@@ -14,13 +14,22 @@ import download_db
 from helpers import BACKEND, make_db, q
 
 
+def break_buildings(path):
+    """건물 표만 깨진 DB: 거래는 셀 수 있지만 건물을 찾으면 오류가 남"""
+    data = bytearray(make_db(path, 3))
+    size, root = q(path, "PRAGMA page_size")[0][0], q(path, "SELECT rootpage FROM sqlite_master WHERE name = 'buildings'")[0][0]
+    data[(root - 1) * size:root * size] = b"\xff" * size
+    return bytes(data)
+
+
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
-    """가짜 파일 서버. /good.db(거래 3건), /v0.db·/v3.db(옛 구조 버전), /page.html(오류 페이지), /broken.db(깨진 파일),
+    """가짜 파일 서버. /good.db(거래 3건), /v0.db·/v3.db(옛 구조 버전), /empty.db(거래 0건), /page.html(오류 페이지), /broken.db(깨진 파일), /half.db(건물 표만 깨짐),
     /redirect(→ /good.db), /cut(절반만 보내고 끊음), 그 밖은 404"""
     d = tmp_path_factory.mktemp("srv")
     files = {"/good.db": make_db(d / "good.db", 3), "/v0.db": make_db(d / "v0.db", 1, version=0),
              "/v3.db": make_db(d / "v3.db", 1, version=3),
+             "/empty.db": make_db(d / "empty.db", 0), "/half.db": break_buildings(d / "half.db"),
              "/page.html": b"<html>Not Found</html>", "/broken.db": b"SQLite format 3\x00" + b"\x00garbage" * 50}
 
     class Handler(BaseHTTPRequestHandler):
@@ -79,8 +88,8 @@ def test_follows_redirect_like_github(server, tmp_path):
 
 @pytest.mark.parametrize("path,word", [("/nope.db", "404"), ("/page.html", "SQLite 파일이 아닙니다"),
                                        ("/broken.db", "DB를 읽지 못했습니다"), ("/v0.db", "구조 버전이 0"),
-                                       ("/v3.db", "구조 버전이 3")],
-                         ids=["404", "html", "broken", "v0", "v3"])
+                                       ("/v3.db", "구조 버전이 3"), ("/empty.db", "거래가 없습니다"), ("/half.db", "DB가 깨졌습니다")],
+                         ids=["404", "html", "broken", "v0", "v3", "empty", "half"])
 def test_bad_files_keep_old_db(server, tmp_path, path, word):
     db = tmp_path / "rhc_deals.db"
     old = make_db(db, 5)

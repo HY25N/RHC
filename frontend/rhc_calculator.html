@@ -373,7 +373,7 @@ async function locate(k) {
   } catch (err) {
     if (h.b !== b) return;
     console.error('[RHC] /location 요청 실패', err);
-    h.place = err.status === 404 ? 'none' : 'fail';
+    h.place = { 404: 'none', 429: 'quota' }[err.status] || 'fail';
   }
   syncCommute(k); refresh(k, 'way');
 }
@@ -439,9 +439,10 @@ async function loadRoutes(k) {
   if (h.paths !== kept) return;                         // 그 사이 집이나 직장이 바뀌었으면 버림
   syncCommute(k); refresh(k, 'way');
 }
+const seeking = h => { const job = currentJob(h); return h.place === 'loading' || !!job && job.status === 'loading'; };      // 위치나 경로를 기다리는 중인지
+const noFare = h => h.fare === '' && h.mode !== 'walk';                                                                   // 교통비를 모르는지. 걸으면 0원
 function wayText(h) {
-  const job = currentJob(h);
-  if (h.min === '') return h.place === 'loading' || job && job.status === 'loading' ? '찾는 중' : '넣기';
+  if (h.min === '') return seeking(h) ? '찾는 중' : '넣기';
   return `${COMMUTE_MODES[h.mode].label} ${!h.minEdited && !pickedRoute(h) ? '약 ' : ''}${fmt(num(h.min))}분${transfersOf(h) ? ', ' + transferText(transfersOf(h)) : ''}`;
 }
 // 고른 경로의 환승 횟수. 경로를 못 받아 모르면 null
@@ -462,6 +463,7 @@ function waysOf(h) {
 // '통근'을 열었을 때의 안내. 한 줄에 하나씩
 function wayNotes(h) {
   if (h.place === 'none') return ['건물 위치를 찾지 못했어요.'];
+  if (h.place === 'quota') return ['오늘 조회를 다 썼어요.'];
   if (h.place === 'fail') return ['카카오에 연결하지 못했어요.'];
   if (!S.work || !located(h.b)) return [];
   const job = currentJob(h), r = pickedRoute(h), far = kmToWork(h) > FAR_KM, notes = [];
@@ -474,8 +476,9 @@ function wayNotes(h) {
     notes.push({ none: '경로를 찾지 못했어요.', quota: '오늘 경로 조회를 다 썼어요.', fail: '카카오에 연결하지 못했어요.' }[job.status]);
     if (!far) notes.push('직선거리로 어림한 시간이에요.');
   }
-  const blank = [h.min === '' && '통근 시간', h.fare === '' && h.mode !== 'walk' && '교통비'].filter(Boolean);
+  const car = h.mode === 'car' && noFare(h), blank = [h.min === '' && '통근 시간', !car && noFare(h) && '교통비'].filter(Boolean);
   if (blank.length) notes.push(fillInText(blank));
+  if (car) notes.push('교통비에 기름값과 주차비를 넣어 주세요.');
   return notes;
 }
 
@@ -509,7 +512,7 @@ function finder(input, onPick) {
   const f = S.find, msg = el('p', { class: 'mute msg', role: 'status', hidden: true }), list = el('ul', { class: 'scroll' }), filters = el('div', { class: 'filters' });
   const addr = el('button', { class: 'item addr', type: 'button', hidden: true, on: { click: () => findAddress() } }, '주소로 찾기');
   const q = () => input.value.trim(), say = text => { msg.textContent = text; msg.hidden = !text; };
-  let timer, asked = 0;                                 // asked: 마지막에 물어본 번호. 늦게 온 옛 답은 버림
+  let timer, asked = 0, drawn = -1;                     // asked: 마지막에 물어본 번호. 늦게 온 옛 답은 버림. drawn: 지금 목록이 몇 번째로 물어본 답인지
   const choose = b => { stop(); onPick(b); };
   function stop() { clearTimeout(timer); asked++; }
   function drawFilters() {
@@ -534,7 +537,7 @@ function finder(input, onPick) {
       const rows = await getJson('/buildings?' + params);
       if (mine !== asked) return;
       if (!rows.length && hasNumber(word)) { findAddress(true); return; }              // 건물이 없으면 누르지 않아도 주소를 찾아 줌
-      list.replaceChildren(...buildingRows(rows, choose));
+      list.replaceChildren(...buildingRows(rows, choose)); drawn = mine;
       say(!rows.length ? '찾는 건물이 없어요. 번지까지 넣어 보세요.' : rows.length === MAX_BUILDINGS ? `${MAX_BUILDINGS}곳까지만 보여요. 지역을 골라 보세요.` : '');
     } catch (err) {
       if (mine !== asked) return;
@@ -554,7 +557,7 @@ function finder(input, onPick) {
       if (mine !== asked) return;
       if (results.length === 1 && !auto) { home(results[0]); return; }
       say(results.length >= MAX_PLACES ? '더 자세히 넣으면 좁혀져요.' : auto ? '이 주소로 고를 수 있어요.' : '');
-      list.replaceChildren(...results.map(r => item(() => home(r), el('span', { class: 'cut', style: 'font-weight:500' }, r.name), el('span', { class: 'mute cut' }, r.address))));
+      list.replaceChildren(...results.map(r => item(() => home(r), el('span', { class: 'cut', style: 'font-weight:500' }, r.name), el('span', { class: 'mute cut' }, r.address)))); drawn = mine;
     } catch (err) {
       if (mine !== asked) return;
       if (err.status !== 404) addr.hidden = false;       // 연결이 안 된 것이면 다시 누를 수 있게
@@ -562,7 +565,8 @@ function finder(input, onPick) {
     }
   }
   input.oninput = () => { stop(); timer = setTimeout(search, 300); };                  // 0.3초 동안 입력이 없을 때만 요청
-  input.onkeydown = e => { const first = list.querySelector('button'); if (first && (e.key === 'ArrowDown' || e.key === 'Enter')) { e.preventDefault(); first.focus(); } };
+  // 글자를 새로 쳐서 아직 앞 글자의 목록이면 잡지 않음. isComposing: 한글을 조합하는 중의 Enter (맥에서는 두 번 옴)
+  input.onkeydown = e => { const first = drawn === asked && !e.isComposing && list.querySelector('button'); if (first && (e.key === 'ArrowDown' || e.key === 'Enter')) { e.preventDefault(); first.focus(); } };
   drawFilters();
   return { nodes: [filters, msg, list, addr], search, stop, drawFilters };
 }
@@ -593,7 +597,7 @@ function workFinder(input, onPick) {
     }
   }
   input.oninput = () => { stop(); enter = false; say(''); list.replaceChildren(); timer = setTimeout(search, 300); };                  // 0.3초 동안 입력이 없을 때만 요청
-  input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const found = list.querySelectorAll('button'); if (!answered) { enter = true; search(); } else if (found.length === 1) found[0].click(); else found[0].focus(); } else if (e.key === 'ArrowDown' && list.querySelector('button')) { e.preventDefault(); list.querySelector('button').focus(); } };
+  input.onkeydown = e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); const found = list.querySelectorAll('button'); if (!answered) { enter = true; search(); } else if (found.length === 1) found[0].click(); else found[0].focus(); } else if (e.key === 'ArrowDown' && list.querySelector('button')) { e.preventDefault(); list.querySelector('button').focus(); } };
   return { nodes: [msg, list], search: input.oninput, stop };
 }
 async function askWork(query) {                         // 고른 집 → 고른 지역 → 지도 한가운데에서 가까운 곳부터
@@ -729,7 +733,7 @@ function loanBody(h) {
 }
 
 /* ── 9 그리기 ── */
-const listing = k => { const h = S[k]; return { name: k, deposit: num(h.deposit), loanAmount: num(h.amt), loanRate: num(h.rate), rent: num(h.rent), mgmt: num(h.mgmt), util: num(h.util), commuteMin: num(h.min), noCommute: h.min === '', fare: num(h.fare), area: h.deal ? sizeOf(h.deal) : 0 }; };
+const listing = k => { const h = S[k]; return { name: k, deposit: num(h.deposit), loanAmount: num(h.amt), loanRate: num(h.rate), rent: num(h.rent), mgmt: num(h.mgmt), util: num(h.util), commuteMin: num(h.min), noCommute: h.min === '', fare: num(h.fare), noFare: noFare(h), area: h.deal ? sizeOf(h.deal) : 0 }; };
 function dealLine(h) {
   if (h.deal) return `${h.town ? '같은 동 ' : ''}${h.deal.deal_month}.${h.deal.deal_day} ${h.deal.contract_type || h.deal.deal_type}` + (h.deal.floor ? `, ${h.deal.floor}층` : '');
   return h.lots.length ? `건물 ${h.lots.length}곳 있음` : h.town ? '같은 동 다가구 보기' : { loading: '불러오는 중', fail: '불러오지 못함' }[h.dealState] || '없음';
@@ -751,14 +755,13 @@ function paint() {
     for (const key in boxes[k]) { const i = boxes[k][key]; i.show(h[key]); i.classList.toggle('blank', h[key] === ''); }
   });
   document.querySelectorAll('.row').forEach(x => x.setAttribute('aria-expanded', String(!!S.panel && S.panel.p === x.dataset.p && S.panel.k === x.dataset.k)));
-  const waiting = both && ['A', 'B'].some(k => S[k].min === '' && wayText(S[k]) === '찾는 중');
+  const waiting = both && ['A', 'B'].some(k => seeking(S[k]) && (S[k].min === '' || noFare(S[k])));
   const flip = transferFlip({ A: { x: raw.A, ways: waysOf(S.A) }, B: { x: raw.B, ways: waysOf(S.B) } }, ctx, cmp.winner);
   const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : resultText(cmp, both, { A: transfersOf(S.A), B: transfersOf(S.B) }, flip);
   $('say').textContent = say; $('sub').replaceChildren(...(sub.length ? sub : ['\u00a0']).map(x => el('span', {}, x))); if ($('mini')) $('mini').textContent = say;
-  const some = test => ['A', 'B'].some(k => test(S[k]));
+  const blanks = k => ({ ...S[k], noFare: noFare(S[k]) });
   $('note').textContent = !both || waiting ? '' : r.A.noCommute && r.B.noCommute ? (S.work ? '통근 시간이 빠져 있어요.' : '직장을 넣으면 통근도 비교해요.')
-    : S.work && S.work.approx ? '직장 위치가 대략적이에요.' : some(h => h.mgmt === '' || h.util === '') ? '빈칸은 0원으로 계산했어요.'
-    : some(h => h.fare === '' && h.mode !== 'walk') ? '교통비가 빠져 있어요.' : '';
+    : S.work && S.work.approx ? '직장 위치가 대략적이에요.' : blankNote(blanks('A'), blanks('B'));
   $('size').textContent = both && cmp.areaGap ? (r.A.area > r.B.area ? 'A' : 'B') + `가 ${fmt(Math.abs(r.A.pyeong - r.B.pyeong))}평 넓어요` : '';
   const max = Math.max(ok.A ? r.A.total : 0, ok.B ? r.B.total : 0) || 1;
   $('bars').replaceChildren(...['A', 'B'].map(k => {
@@ -794,7 +797,7 @@ const shown = { A: null, B: null, W: null };            // 지금 놓인 이름�
 const drawn = { A: null, B: null };                     // 지금 그린 경로 { r, lines }
 
 function initMap() {
-  if (!window.kakao || !kakao.maps) { $('mapMsg').hidden = false; return; }          // 지도 없이도 계산은 됨
+  if (!window.kakao || !kakao.maps || !kakao.maps.Map) { $('mapMsg').hidden = false; return; }          // 지도 없이도 계산은 됨. Map 이 없는 것은 둘로 나뉜 카카오 파일 중 앞의 것만 받은 때
   const box = $('kmap');
   map = new kakao.maps.Map(box, { center: new kakao.maps.LatLng(37.5666, 126.9784), level: 8 });
   ['mousedown', 'touchstart', 'wheel'].forEach(t => box.addEventListener(t, () => { mapMoved = true; }, { passive: true }));
