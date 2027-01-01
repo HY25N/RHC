@@ -321,6 +321,105 @@ def test_house_type_for_multi_household(page, monkeypatch):
     expect(message).to_have_text("찾는 건물이 없어요. 번지까지 넣어 보세요.")
 
 
+def town_home(page, monkeypatch, k="A", deals=None):
+    """무악동의 단독·다가구 거래가 있을 때, 실거래 건물이 없는 번지를 집 k 로 고름"""
+    room = dict(house_type="단독다가구", jibun="", building_name="", floor="", dong="무악동")
+    database.save_deals([deal(**room, **d) for d in deals or [
+        dict(exclusive_area=23.14, deposit=500, monthly_rent=45, deal_month=12), dict(exclusive_area=21, deposit=1000, monthly_rent=40, deal_month=11),
+        dict(exclusive_area=35, deposit=2000, monthly_rent=60, deal_month=12, deal_day=2), dict(exclusive_area=28, deposit=7000, monthly_rent=0, deal_month=10),
+        dict(exclusive_area=26, deposit=300, monthly_rent=38, deal_month=9, contract_type="갱신")]], api.DB_PATH)
+    lot = dict(region="서울 종로구", dong="무악동", jibun="7")
+    monkeypatch.setattr(api, "find_home", lambda query, region: [dict(HOUSE, lot=lot)])
+    box, found = finder(page, k)
+    box.fill("무악동 7")
+    found.locator("li button").first.click()
+
+
+def test_town_deals_of_multi_household(page, monkeypatch):
+    # 다가구: 같은 동의 거래를 보여 주되 저절로 채우지 않음. 고르면 금액과 면적이 들어오고, 유형이나 면적을 바꿔도 고른 것이 그대로
+    pick_work(page)
+    town_home(page, monkeypatch)
+    pick(page, "B", "바다")
+    expect(page.locator("#dealA")).to_have_text("같은 동에서 고르기")
+    assert money(page, "A") == ["", ""]
+    expect(page.locator("#say")).to_have_text("보증금과 월세를 넣어 주세요")
+    page.click('[data-p="deal"][data-k="A"]')
+    panel = page.locator("#panel")
+    expect(panel).to_contain_text("같은 동의 단독·다가구 거래예요. 비슷한 방을 고르세요.")
+    expect(panel.locator("th")).to_have_text(["계약일", "면적", "보증금", "월세"])
+    expect(panel.locator('select[aria-label="면적"] option')).to_have_text(["20㎡대, 2건", "30㎡대, 1건"])
+    expect(panel.locator("tbody tr")).to_have_text(["26.12.123㎡50045", "26.11.121㎡1,00040"])
+    assert money(page, "A") == ["", ""] and panel.locator("tr.on").count() == 0
+    panel.locator("tbody tr").nth(1).locator("button").click()
+    assert money(page, "A") == ["1,000", "40"]
+    expect(page.locator("#dealA")).to_have_text("같은 동 11.1 신규")
+    expect(page.locator("#sizeA")).to_have_text("21㎡, 6.4평")
+    expect(page.locator("#say")).to_contain_text("유리해요")
+    panel.locator('button:has-text("전세")').click()
+    panel.locator('button:has-text("월세")').click()
+    panel.locator('button:has-text("갱신")').click()
+    panel.locator('select[aria-label="면적"]').select_option("30")
+    assert money(page, "A") == ["1,000", "40"]
+    expect(page.locator("#dealA")).to_have_text("같은 동 11.1 신규")
+
+
+def test_town_deals_go_away_with_the_home(page, monkeypatch):
+    # 고른 다가구 거래도 다른 집으로 바꾸면 비워지고, 직접 넣은 값은 남음. 다시 동의 거래가 저절로 채워지지 않음
+    pick_work(page)
+    town_home(page, monkeypatch)
+    pick(page, "B", "바다")
+    page.fill("#mgmtA", "7")
+    page.click('[data-p="deal"][data-k="A"]')
+    page.locator("#panel tbody tr button").first.click()
+    assert money(page, "A") == ["500", "45"]
+    pick(page, "A", "하늘")
+    expect(page.locator("#depositA")).to_have_value("10,000")
+    expect(page.locator("#sizeA")).to_have_text("60㎡, 18.2평")
+    page.click('[data-p="deal"][data-k="A"]')
+    expect(page.locator("#panel th")).to_have_text(["계약일", "층", "보증금", "월세"])
+    town_home(page, monkeypatch)
+    expect(page.locator("#dealA")).to_have_text("같은 동에서 고르기")
+    assert money(page, "A") == ["", ""] and page.input_value("#mgmtA") == "7"
+
+
+def test_building_on_the_lot_comes_first(page, monkeypatch):
+    # 번지로 찾은 집이라도 그 번지에 실거래 건물이 있으면 동의 거래 대신 건물을 알려 줌
+    monkeypatch.setattr(api, "find_home", lambda query, region: [dict(HOUSE, name="무악동 89", lot=dict(region="서울 종로구", dong="무악동", jibun="89"))])
+    page.click("#fA")
+    page.select_option('.field select[aria-label="집 종류"]', label="다가구")
+    page.fill("#fA", "무악동 89")
+    page.click(".field .pop li button")
+    pick(page, "B", "바다")
+    expect(page.locator("#dealA")).to_have_text("건물 1곳 있음")
+
+
+def test_town_deals_can_fail(page, monkeypatch):
+    # 거래를 못 받으면 알리고, 다시 시도하면 나옴
+    broken = []
+    page.route("**/deals?*", lambda asked: (broken.append(1), asked.abort()) if len(broken) < 1 else asked.fallback())
+    pick_work(page)
+    town_home(page, monkeypatch)
+    expect(page.locator("#nameA")).to_have_text("무악동 7")
+    pick(page, "B", "바다")
+    expect(page.locator("#dealA")).to_have_text("불러오지 못함")
+    page.click('[data-p="deal"][data-k="A"]')
+    page.click('#panel button:has-text("다시 시도")')
+    expect(page.locator("#dealA")).to_have_text("같은 동에서 고르기")
+    expect(page.locator("#panel tbody tr")).to_have_count(2)
+
+
+@pytest.mark.parametrize("width", [1200, 1366, 1920])
+def test_town_deals_fit(page, monkeypatch, width):
+    pick_work(page)
+    town_home(page, monkeypatch, deals=[dict(exclusive_area=20 + i / 10, deposit=12345, monthly_rent=100 + i, deal_month=12, deal_day=12) for i in range(40)]
+              + [dict(exclusive_area=120, deposit=12345, monthly_rent=100, deal_month=12, contract_type="갱신")])
+    pick(page, "B", "바다")
+    page.click('[data-p="deal"][data-k="A"]')
+    page.locator("#panel tbody tr button").first.click()
+    page.click('[data-p="deal"][data-k="A"]')
+    assert check_windows(page, width) == []
+
+
 def test_many_addresses_are_listed(page, monkeypatch):
     monkeypatch.setattr(api, "find_home", lambda query, region: [dict(HOUSE, name=f"중앙로 {i}", address=f"서울 종로구 중앙로 {i}") for i in range(10)])
     page.fill("#fA", "중앙로 1")                              # 건물이 없으면 누르지 않아도 주소가 나옴

@@ -46,7 +46,7 @@ def test_parse_existing_fields_unchanged():
     assert (d["building_name"], d["dong"], d["jibun"], d["floor"]) == ("경희궁자이(2단지)", "홍파동", "199", "12")
 
 
-# ---------- 집 종류 (아파트·오피스텔·연립다세대) ----------
+# ---------- 집 종류 (아파트·오피스텔·연립다세대·단독다가구) ----------
 
 @pytest.mark.parametrize("house_type, tag", [("아파트", "aptNm"), ("오피스텔", "offiNm"), ("연립다세대", "mhouseNm")])
 def test_parse_name_tag_by_house_type(house_type, tag):
@@ -54,6 +54,13 @@ def test_parse_name_tag_by_house_type(house_type, tag):
     [d] = parse_real_estate_xml(xml(item(**{"aptNm": None, tag: "현대빌라"})), house_type)
     assert (d["building_name"], d["house_type"]) == ("현대빌라", house_type)
     assert (d["dong"], d["jibun"], d["deposit"]) == ("홍파동", "199", 80000)
+
+
+def test_parse_multi_household():
+    # 단독·다가구는 건물 이름, 번지, 층이 없고 면적 칸 이름이 다름 → 동까지만 앎
+    [d] = parse_real_estate_xml(xml(item(aptNm=None, jibun=None, excluUseAr=None, floor=None, houseType="다가구", totalFloorAr="23.14", monthlyRent="50")), "단독다가구")
+    assert (d["building_name"], d["jibun"], d["floor"]) == ("", "", "")
+    assert (d["house_type"], d["dong"], d["exclusive_area"], d["monthly_rent"]) == ("단독다가구", "홍파동", 23.14, 50)
 
 
 class FakeResponse:
@@ -75,14 +82,15 @@ def molit(monkeypatch):
     ("아파트", "RTMSDataSvcAptRent", "aptNm"),
     ("오피스텔", "RTMSDataSvcOffiRent", "offiNm"),
     ("연립다세대", "RTMSDataSvcRHRent", "mhouseNm"),
+    ("단독다가구", "RTMSDataSvcSHRent", None),
 ])
 def test_fetch_calls_api_of_house_type(molit, house_type, api, tag):
-    molit.answers = [FakeResponse(text=xml(item(**{"aptNm": None, tag: "현대빌라"})))]
+    molit.answers = [FakeResponse(text=xml(item(**({"aptNm": None, tag: "현대빌라"} if tag else {"aptNm": None}))))]
     [d], complete = fetch_real_estate_data("202612", "11500", house_type)
     assert complete
     assert molit.urls[0].startswith(f"https://apis.data.go.kr/1613000/{api}/get{api}?")      # 키가 주소에 들어가므로 꼭 https
     assert "LAWD_CD=11500" in molit.urls[0] and "DEAL_YMD=202612" in molit.urls[0]
-    assert (d["building_name"], d["house_type"]) == ("현대빌라", house_type)
+    assert (d["building_name"], d["house_type"]) == ("현대빌라" if tag else "", house_type)
 
 
 def test_429_waits_and_tries_again(molit, capsys):

@@ -51,13 +51,13 @@ def test_full_is_12_months(monkeypatch, tmp_path, capsys):
 def test_gu_with_full_any_order(monkeypatch, tmp_path, argv):
     calls, _, _ = run_main(monkeypatch, tmp_path, argv)
     assert {c for _, c, _ in calls} == {"11680"}
-    assert len(calls) == 12 * 3                                         # 12개월 × 집 종류 3개
+    assert len(calls) == 12 * 4                                         # 12개월 × 집 종류 4개
 
 
 def test_gu_only_is_3_months(monkeypatch, tmp_path):
     calls, _, _ = run_main(monkeypatch, tmp_path, ["강남구", "마포구"])
     assert {c for _, c, _ in calls} == {"11680", "11440"}
-    assert len(calls) == 2 * 3 * 3                                      # 구 2개 × 3개월 × 집 종류 3개
+    assert len(calls) == 2 * 3 * 4                                      # 구 2개 × 3개월 × 집 종류 4개
 
 
 @pytest.mark.parametrize("argv, codes", [
@@ -71,22 +71,22 @@ def test_gu_only_is_3_months(monkeypatch, tmp_path):
 def test_region_words(monkeypatch, tmp_path, argv, codes):
     calls, _, _ = run_main(monkeypatch, tmp_path, argv)
     assert list(dict.fromkeys(c for _, c, _ in calls)) == codes
-    assert len(calls) == len(codes) * 3 * 3                             # 같은 곳을 두 번 받지 않음
+    assert len(calls) == len(codes) * 3 * 4                             # 같은 곳을 두 번 받지 않음
 
 
 def test_sido_with_full(monkeypatch, tmp_path):
-    # 처음 한 번: 이미 있는 수도권은 두고 나머지만 12개월. 하루 한도(10,000번)보다 적어야 하루에 끝남
+    # 처음 한 번: 이미 있는 수도권은 두고 나머지만 12개월. 하루 한도는 집 종류마다 10,000번
     others = "부산 대구 대전 울산 세종 강원 충북 충남 전북 전남광주 경북 경남 제주".split()
     calls, _, _ = run_main(monkeypatch, tmp_path, [*others, "--full"])
     codes = {c for _, c, _ in calls}
     assert len(codes) == 173 and not any(c.startswith(("11", "41", "28")) for c in codes)
-    assert len(calls) == 173 * 12 * 3 == 6228
+    assert len(calls) == 173 * 12 * 4
 
 
 def test_collects_every_house_type(monkeypatch, tmp_path, capsys):
     calls, _, _ = run_main(monkeypatch, tmp_path, ["종로구"])
     months = molit_parser.recent_months(3)
-    for house_type in ("아파트", "오피스텔", "연립다세대"):
+    for house_type in ("아파트", "오피스텔", "연립다세대", "단독다가구"):
         assert [m for m, _, h in calls if h == house_type] == months
     out = capsys.readouterr().out
     assert f"  오피스텔 {months[0]}: 0건" in out                        # 어느 집 종류인지 화면에 보임
@@ -135,7 +135,7 @@ def test_many_failed_batches_are_shortened(monkeypatch, tmp_path, capsys):
         run_main(monkeypatch, tmp_path, ["종로구", "중구", "용산구"], deals=[new], failed=every)
     out = capsys.readouterr().out
     [line] = [x for x in out.splitlines() if x.startswith("실패한 묶음")]
-    assert line.startswith("실패한 묶음 27개: 서울 종로구 아파트 ") and line.endswith(" 외 7개") and line.count(", ") == 19
+    assert line.startswith("실패한 묶음 36개: 서울 종로구 아파트 ") and line.endswith(" 외 16개") and line.count(", ") == 19
     assert q(tmp_path / "test.db", "SELECT COUNT(*) FROM deals") == [(1,)]
 
 
