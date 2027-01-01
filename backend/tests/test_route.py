@@ -1,5 +1,5 @@
 # kakao_route.py 테스트: 카카오 대중교통 경로 요청 값, 경로 고르기(가장 빠른 것 + 추천 순서 3개), 탈것마다 걸리는 시간·요금, 오류 구별
-# 카카오 요청(session.get)은 미리 정한 응답을 돌려주는 가짜로 바꿈. 가짜 경로 모양은 12-18 사용자 PC 실측 응답을 줄인 것
+# 카카오 요청(session.get)은 미리 정한 응답을 돌려주는 가짜로 바꿈. 가짜 경로는 응답의 모양만 같고 시간·요금은 지어낸 값
 
 from datetime import datetime, timedelta, timezone
 
@@ -76,8 +76,8 @@ def times(routes):
 
 
 def test_pick_fastest_first_then_recommended():
-    routes = [route(t) for t in (3265, 2411, 2467, 3000, 2500)]
-    assert times(kr.pick_routes(routes)) == [2411, 3265, 2467, 3000]     # 가장 빠른 것 → 나머지는 카카오 추천 순서 앞 3개
+    routes = [route(t) for t in (3300, 2400, 2500, 3000, 2600)]
+    assert times(kr.pick_routes(routes)) == [2400, 3300, 2500, 3000]     # 가장 빠른 것 → 나머지는 카카오 추천 순서 앞 3개
 
 
 def test_pick_fastest_outside_top3():
@@ -86,8 +86,8 @@ def test_pick_fastest_outside_top3():
 
 
 def test_pick_no_duplicate_when_fastest_is_first():
-    routes = [route(t) for t in (1957, 2295, 3227, 2800, 2900)]
-    assert times(kr.pick_routes(routes)) == [1957, 2295, 3227, 2800]
+    routes = [route(t) for t in (1900, 2300, 3200, 2800, 2900)]
+    assert times(kr.pick_routes(routes)) == [1900, 2300, 3200, 2800]
 
 
 def test_pick_fewer_routes():
@@ -103,18 +103,18 @@ def test_pick_tie_keeps_order():
 # ---------- 탈것마다 걸리는 시간 · 요금 ----------
 
 def rides(summary):
-    """타는 구간을 짧게: [('버스 171', 6), …]"""
+    """타는 구간을 짧게: [('버스 100', 5), …]"""
     return [(r["name"], r["minutes"]) for r in summary["rides"]]
 
 
-GANGNAM = route(2411, [step("BUS", 346, "171"), step("WALKING", 262), step("SUBWAY", 1110, "3호선"),
-                       step("WALKING", 128), step("SUBWAY", 309, "신분당선")], fare={"value": 2350})
+TWO_TRANSFERS = route(2100, [step("BUS", 275, "100"), step("WALKING", 200), step("SUBWAY", 935, "1호선"),
+                             step("WALKING", 100), step("SUBWAY", 215, "2호선")], fare={"value": 1900})
 
 
 def test_summarize_subway_bus_walk():
-    # 경희궁자이 → 강남역 실측 2번 경로: 346 + 1110 + 309 = 1765초 → 29분. 하나씩 반올림하면 6 + 19 + 5 = 30분이 되어 전체(40분)와 어긋남
-    assert kr.summarize(GANGNAM) == {"minutes": 40, "walk_minutes": 11, "fare": 2350, "fare_max": None, "distance": 1000, "toll": None, "lines": [],
-                                     "rides": [{"name": "버스 171", "minutes": 6}, {"name": "3호선", "minutes": 18}, {"name": "신분당선", "minutes": 5}]}
+    # 타는 시간 275 + 935 + 215 = 1425초 → 24분. 하나씩 반올림하면 5 + 16 + 4 = 25분이 되어 전체(35분)와 어긋남
+    assert kr.summarize(TWO_TRANSFERS) == {"minutes": 35, "walk_minutes": 11, "fare": 1900, "fare_max": None, "distance": 1000, "toll": None, "lines": [],
+                                     "rides": [{"name": "버스 100", "minutes": 5}, {"name": "1호선", "minutes": 15}, {"name": "2호선", "minutes": 4}]}
 
 
 def test_minutes_round_half_up():
@@ -183,10 +183,10 @@ def test_lines_skip_steps_without_enough_points():
 
 def test_find_transit_routes_end_to_end(fake):
     _, plan = fake
-    plan += [ok(route(3265, [step("BUS", 2284, "470")], fare={"value": 1500}), GANGNAM)]
+    plan += [ok(route(3000, [step("BUS", 2400, "200")], fare={"value": 1500}), TWO_TRANSFERS)]
     found = kr.find_transit_routes(37.569, 126.966, 37.498, 127.028)
-    assert [r["minutes"] for r in found] == [40, 54]
-    assert [rides(r)[0] for r in found] == [("버스 171", 6), ("버스 470", 38)]
+    assert [r["minutes"] for r in found] == [35, 50]
+    assert [rides(r)[0] for r in found] == [("버스 100", 5), ("버스 200", 40)]
 
 
 # ---------- 도보 ----------
