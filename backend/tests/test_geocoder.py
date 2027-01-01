@@ -421,11 +421,11 @@ def test_home_road_address_has_lot(fake, lot, expected):
     assert kg.find_home("송월길 99")[0]["lot"] == expected
 
 
-def test_home_jibun_address_has_no_lot(fake):
-    # 번지로 찾은 주소는 비움: 그 번지의 건물은 방금 검색 목록에서 이미 봤음
+def test_home_jibun_address_has_lot(fake):
+    # 번지로 찾은 주소도 번지를 줌: 화면이 그 번지의 건물이나 같은 동의 다가구 거래를 찾음
     _, plan = fake
     plan += [Resp(docs=[addr("서울 종로구 홍파동 199", "REGION_ADDR", lot_of("11110", "홍파동", "199"))])]
-    assert kg.find_home("홍파동 199")[0]["lot"] is None
+    assert kg.find_home("홍파동 199")[0]["lot"] == {"region": "서울 종로구", "dong": "홍파동", "jibun": "199"}
 
 
 def test_home_never_searches_places(fake):

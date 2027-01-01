@@ -152,11 +152,11 @@ def short_address(address):
     count = 3 if parts[-2:-1] in (["산"], ["지하"]) else 2
     return " ".join(parts[-count:])
 
-def road_lot(document):
-    """도로명 주소로 찾은 집의 번지 {region, dong, jibun}. 화면이 그 번지의 실거래 건물을 찾을 때 씀. 지역 목록 표에 없는 곳이거나 번지를 모르면 None"""
+def home_lot(document):
+    """주소로 찾은 집의 번지 {region, dong, jibun}. 화면이 그 번지의 실거래 건물이나 같은 동의 다가구 거래를 찾을 때 씀. 지역 목록 표에 없는 곳이거나 번지를 모르면 None"""
     lot = document.get("address")                              # 카카오가 같이 주는 지번 주소 (없으면 None)
-    if document.get("address_type") != "ROAD_ADDR" or not lot:
-        return None                                            # 번지로 찾은 주소는 뺌: 그 번지의 건물은 방금 검색 목록에서 이미 봤음
+    if not lot:
+        return None
     region = region_name(lot["b_code"][:5])                    # 법정동 코드의 앞 5자리 = 지역 목록 표의 번호
     if not region or not lot["main_address_no"]:
         return None
@@ -169,7 +169,7 @@ def find_home(query, region=""):
     집 주소 찾기 (/address 에서 사용). 실거래 검색에 없는 집(다가구 등)의 위치. 결과는 저장하지 않음 (카카오 정책: 실시간 호출만)
     정확한 주소만, 최대 10개. 직장 찾기와 달리 장소 이름은 찾지 않음 (없는 주소를 치면 가게가 집으로 잡히므로)
     region('경기', '경기 성남시', '서울 강서구')을 주면 그 안의 주소만. 검색어에 지역 이름이 없으면 앞에 붙여서 찾음
-    결과: [{name, address, latitude, longitude, lot}], 못 찾으면 []. lot 은 도로명 주소의 번지 (road_lot). 카카오 연결·키·오류 응답이면 KakaoRequestError
+    결과: [{name, address, latitude, longitude, lot}], 못 찾으면 []. lot 은 그 주소의 번지 (home_lot). 카카오 연결·키·오류 응답이면 KakaoRequestError
     """
     if region and not any(part in query for _, _, name in REGIONS for part in name.split()):
         first, _, rest = query.partition(" ")
@@ -186,7 +186,7 @@ def find_home(query, region=""):
         if region and not address.startswith(f"{region} "):
             continue
         results.setdefault(address, {"name": short_address(address), "address": address,
-                                     "latitude": float(d["y"]), "longitude": float(d["x"]), "lot": road_lot(d)})
+                                     "latitude": float(d["y"]), "longitude": float(d["x"]), "lot": home_lot(d)})
     return list(results.values())[:HOME_RESULTS]
 
 def plain_name(name):
