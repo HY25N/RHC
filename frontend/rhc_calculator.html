@@ -82,7 +82,11 @@
   .badge { flex: none; width: 24px; height: 24px; border-radius: 6px; color: #fff; font-size: 14px; font-weight: 700; line-height: 24px; text-align: center; }
   .A { background: var(--a); } .B { background: var(--b); }
   .hour { margin-top: 6px; font-size: 14px; line-height: 1.5; } .hour span { display: block; } #startCond { margin: -14px 0 -2px; }
-  @media (min-width: 1100px) and (max-height: 719px) { #startCond .hour span + span { display: none; } }      /* 낮은 창에서 조건을 펼쳐도 스크롤이 안 생기게 첫 줄만 */
+  .mine { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; } .mine > * { display: block; }
+  @media (min-width: 1100px) {                          /* 첫 화면의 왼쪽은 꽉 차 있어서, 내 기준은 지도 왼쪽 아래에 띄움 */
+    .app.start { position: relative; } .form .mine { position: absolute; z-index: 4; left: calc(clamp(400px, 33vw, 480px) + 14px); bottom: 70px; margin: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); white-space: nowrap; }
+  }
+  @media (min-width: 1100px) and (max-height: 719px) { .hour span + span { display: none; } }      /* 낮은 창에서 조건을 펼쳐도 스크롤이 안 생기게 첫 줄만 */
   .num { display: grid; gap: 3px; min-width: 0; color: var(--mute); font-size: 14px; line-height: 1.4; white-space: nowrap; }
   .num input { width: 100%; height: var(--box); padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 16px; text-align: right; }
   .num input.blank { background: none; border: 1px dashed var(--mute); }
@@ -146,6 +150,7 @@
   .scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   .item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: clamp(34px, 4.8vh, 44px); padding: 0 12px; border: 0; border-radius: 8px; background: none; text-align: left; }
   .item:hover { background: var(--bg); } .item[aria-pressed="true"] { background: var(--bg); font-weight: 700; } .item .v { flex: none; margin-left: auto; white-space: nowrap; }
+  .town { font-size: 14px; line-height: 1.5; } .town span { display: block; }
   .dealgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 1.7fr); gap: 24px; }
   .stack { display: grid; gap: clamp(6px, 1.2vh, 12px); align-content: start; }
   .deals { width: 100%; border-collapse: collapse; }
@@ -169,7 +174,7 @@
   .pin.A { --p: #1d4e89; } .pin.B { --p: #b8432f; } .pin.W { --p: #1f7a5a; transform: translateY(12px); }
   .pin.W::after { top: -18px; bottom: auto; } .pin.B.stack { transform: translateY(-46px); } .pin.B.stack::after { display: none; }
   .pin button { flex: none; width: 26px; height: 28px; padding: 0; border: 0; background: none; font-size: 13px; }
-  .hint { position: absolute; z-index: 3; left: 14px; bottom: 14px; padding: 5px 12px; border-radius: 8px; background: var(--panel); font-size: 14px; white-space: nowrap; }
+  .hint { position: absolute; z-index: 3; left: 14px; bottom: 26px; padding: 5px 12px; border-radius: 8px; background: var(--panel); font-size: 14px; white-space: nowrap; }
   @media (pointer: coarse) { .hint { display: none; } }
   .nomap { position: absolute; inset: 0; display: grid; place-content: center; }
   .menu { position: absolute; z-index: 5; padding: 6px; min-width: 130px; } .menu p { padding: 4px 12px; white-space: nowrap; }
@@ -602,6 +607,14 @@ function hourNote() {
   const won = hourlyWage(S.cond) * 10000, t = S.cond.timeValue;
   return [`통근 1시간 = ${fmt(Math.round(won * t / 100))}원 (시급 ${fmt(Math.round(won))}원의 ${t}%)`, '출퇴근 시간이 아까울수록 시간 가치를 높게 고르세요.'].map(x => el('span', {}, x));
 }
+const costRule = () => ({ days: S.cond.days, hourly: hourlyWage(S.cond), timeValue: S.cond.timeValue, savingRate: S.cond.savingRate });
+// 그 아래의 내 기준: 집을 안 골라도, 멀어지거나 보증금이 늘 때 월세가 얼마나 싸야 하는지
+function drawMine(box) {
+  const lines = standardText(costRule());
+  box.hidden = lines.length === 0;
+  box.replaceChildren(el('strong', {}, '내 기준'), ...lines.map(x => el('span', {}, x)), el('span', { class: 'mute' }, '환승, 교통비, 대출은 빼고 계산했어요.'));
+  return box;
+}
 function condFields() {
   const c = S.cond, set = k => v => { c[k] = num(v); if (k === 'days') ['A', 'B'].forEach(syncCommute); };
   const wrap = el('div', { class: 'n3' }), draw = () => wrap.replaceChildren(
@@ -609,7 +622,7 @@ function condFields() {
     c.mode === 'wage' ? numBox('wage', '시급 원', c.wage, set('wage')).node : numBox('income', '세후 월급 만원', c.income, set('income')).node,
     numBox('hours', '하루 근무 시간', c.hours, set('hours')).node, numBox('days', '월 근무일', c.days, set('days')).node, numBox('saving', '예금리 %', c.savingRate, set('savingRate')).node,
     el('div', { class: 'num' }, el('span', {}, '시간 가치'), pick('시간 가치', TIME_VALUES.map(t => [String(t.value), t.value + '%']), String(c.timeValue), v => { c.timeValue = +v; paint(); })));
-  draw(); return el('div', {}, wrap, el('p', { class: 'mute hour' }, ...hourNote()));
+  draw(); return el('div', {}, wrap, el('p', { class: 'mute hour' }, ...hourNote()), drawMine(el('div', { class: 'mine' })));
 }
 
 /* ── 7 왼쪽 카드 ── */
@@ -684,7 +697,7 @@ function dealBody(h, k) {
   const has = t => h.deals.some(d => areaKey(d) === h.area && d.deal_type === t), now = typed(h), count = areaCounts(now);
   const fix = () => { if (!has(h.type)) h.type = otherType(h.type); h.kind = kindForArea(typed(h), h.area, h.kind); latest(h); redraw(); };       // 그 면적에 있는 유형·계약 구분으로 맞춤
   const rows = [...dealsFor(now, h.area, h.kind)].sort(SORTS[h.sort]).slice(0, MAX_ROWS);                                                        // 모두 정렬한 다음 앞의 20건
-  return [h.town ? el('p', { class: 'mute' }, '같은 동의 단독·다가구 거래예요. 비슷한 방을 고르세요.') : null, el('div', { class: 'dealgrid' },
+  return [h.town ? el('p', { class: 'mute town' }, ...['같은 동의 단독·다가구 거래예요. 자료에 이름과 번지가 없어 어느 집인지는 알 수 없어요.', '내 방과 크기가 비슷한 것을 고르세요. 아파트와 오피스텔은 건물 이름으로 찾으세요.'].map(x => el('span', {}, x))) : null, el('div', { class: 'dealgrid' },
     el('div', { class: 'stack' },
       seg('계약 유형', ['월세', '전세'].map(t => [t, t, has(t)]), h.type, t => { h.type = t; fix(); }),
       h.kind ? seg('계약 구분', KINDS.map(x => [x, x, dealsFor(now, h.area, x).length > 0]), h.kind, x => { h.kind = x; latest(h); redraw(); }) : '',
@@ -719,10 +732,10 @@ function loanBody(h) {
 const listing = k => { const h = S[k]; return { name: k, deposit: num(h.deposit), loanAmount: num(h.amt), loanRate: num(h.rate), rent: num(h.rent), mgmt: num(h.mgmt), util: num(h.util), commuteMin: num(h.min), noCommute: h.min === '', fare: num(h.fare), area: h.deal ? sizeOf(h.deal) : 0 }; };
 function dealLine(h) {
   if (h.deal) return `${h.town ? '같은 동 ' : ''}${h.deal.deal_month}.${h.deal.deal_day} ${h.deal.contract_type || h.deal.deal_type}` + (h.deal.floor ? `, ${h.deal.floor}층` : '');
-  return h.lots.length ? `건물 ${h.lots.length}곳 있음` : h.town ? '같은 동에서 고르기' : { loading: '불러오는 중', fail: '불러오지 못함' }[h.dealState] || '없음';
+  return h.lots.length ? `건물 ${h.lots.length}곳 있음` : h.town ? '같은 동 다가구 보기' : { loading: '불러오는 중', fail: '불러오지 못함' }[h.dealState] || '없음';
 }
 function paint() {
-  const c = S.cond, hourly = hourlyWage(c), ctx = { days: c.days, hourly, timeValue: c.timeValue, savingRate: c.savingRate };
+  const c = S.cond, ctx = costRule(), hourly = ctx.hourly;
   $('app').classList.toggle('start', S.view === 'start');
   const raw = { A: listing('A'), B: listing('B') }, r = { A: calcListing(raw.A, ctx), B: calcListing(raw.B, ctx) };
   const ok = { A: listingReady(raw.A), B: listingReady(raw.B) }, both = ok.A && ok.B, cmp = compareListings(r.A, r.B);
@@ -762,6 +775,7 @@ function paint() {
   const cA = cell('A'), cB = cell('B');
   $('cost').replaceChildren(...['실제 지출', '월세', '관리비, 공과금', '대출 이자', '교통비', '숨은 비용', '보증금 이자', '통근 시간', '평당 비용'].map((t, i) => el('tr', { class: i % 5 ? null : 'g' }, el('th', { scope: 'row' }, t), el('td', {}, cA[i]), el('td', {}, cB[i]))));
   document.querySelectorAll('.hour').forEach(x => x.replaceChildren(...hourNote()));
+  document.querySelectorAll('.mine').forEach(drawMine);
   const on = S.panel && S[S.panel.k];                    // 연 내용의 집. Esc 로 닫는 중이면 칸은 남아 있어도 없음
   if (on && $('notes')) $('notes').replaceChildren(...wayNotes(on).map(t => el('p', {}, t)));      // '통근'의 안내는 글자를 넣는 동안에도 바뀜
   if (on && $('pct')) { $('pct').show(on.pct); $('amt').show(on.amt); }      // 연 '대출'도 카드의 보증금을 따라감
