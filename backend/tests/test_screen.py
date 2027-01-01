@@ -224,7 +224,7 @@ def test_two_homes_open_result(page):
     expect(page.locator(".sum")).to_be_hidden()
     two_homes(page)
     expect(page.locator(".form")).to_be_hidden()
-    expect(page.locator("#say")).to_have_text("B가 월 16.6만원 싸요")
+    expect(page.locator("#say")).to_have_text("B가 월 16.6만원 유리해요")
     expect(page.locator("#bars strong")).to_have_text(["125.7만원", "109.1만원"])
     assert money(page, "A") == ["10,000", "80"] and money(page, "B") == ["1,000", "60"]
 
@@ -277,19 +277,31 @@ def test_home_by_address(page):
     pick_work(page)
     pick(page, "B", "바다")
     page.fill("#fA", "무악동 7")
-    page.click('.field .addr')
+    expect(page.locator(".field .msg")).to_have_text("이 주소로 고를 수 있어요.")
+    page.click(".field .pop li button")
     expect(page.locator("#nameA")).to_have_text("무악동 7")
     expect(page.locator("#dealA")).to_have_text("없음")
     expect(page.locator("#say")).to_have_text("보증금과 월세를 넣어 주세요")
     page.fill("#depositA", "5000")
     page.fill("#rentA", "40")
-    expect(page.locator("#say")).to_contain_text("싸요")
+    expect(page.locator("#say")).to_contain_text("유리해요")
+
+
+def test_road_address_of_traded_building(page, monkeypatch):
+    # 도로명 주소는 건물 목록에 안 나오지만, 그 번지에 거래가 있을 수 있음 → 거래가 없다고 말하지 않고, 고르면 건물이 있다고 알려 줌
+    lot = dict(region="서울 종로구", dong="무악동", jibun="89")
+    monkeypatch.setattr(api, "find_home", lambda query, region: [dict(HOUSE, name="통일로 12", address="서울 종로구 통일로 12", lot=lot)])
+    page.fill("#fA", "통일로 12")
+    expect(page.locator(".field .pop li")).to_have_count(1)
+    assert "거래" not in page.inner_text(".field .msg")
+    page.click(".field .pop li button")
+    pick(page, "B", "바다")
+    expect(page.locator("#dealA")).to_have_text("건물 1곳 있음")
 
 
 def test_many_addresses_are_listed(page, monkeypatch):
     monkeypatch.setattr(api, "find_home", lambda query, region: [dict(HOUSE, name=f"중앙로 {i}", address=f"서울 종로구 중앙로 {i}") for i in range(10)])
-    page.fill("#fA", "중앙로 1")
-    page.click(".field .addr")
+    page.fill("#fA", "중앙로 1")                              # 건물이 없으면 누르지 않아도 주소가 나옴
     expect(page.locator(".field .pop li")).to_have_count(10)
     page.click(".field .pop li >> nth=3")
     expect(page.locator("#fA")).to_have_value("중앙로 3")
@@ -300,7 +312,7 @@ def test_address_shows_buildings_on_that_lot(page, monkeypatch):
     monkeypatch.setattr(api, "find_home", lambda query, region: [dict(HOUSE, lot=dict(region="서울 종로구", dong="무악동", jibun="89"))])
     pick(page, "B", "바다")
     page.fill("#fA", "통일로 7")
-    page.click(".field .addr")
+    page.click(".field .pop li button")
     expect(page.locator("#dealA")).to_have_text("건물 1곳 있음")
     page.click('[data-p="deal"][data-k="A"]')
     page.click("#panel li button")
@@ -325,7 +337,7 @@ def test_late_answers_are_dropped(page):
     assert money(page, "A") == ["2,000", "50"]
 
 
-@pytest.mark.parametrize("error, shown", [(KakaoQuotaError("x"), "카카오에 연결하지 못했어요."), (None, "주소를 찾지 못했어요.")])
+@pytest.mark.parametrize("error, shown", [(KakaoQuotaError("x"), "카카오에 연결하지 못했어요."), (None, "찾는 건물도 주소도 없어요.")])
 def test_address_failures(page, monkeypatch, error, shown):
     def fail(query, region):
         if error:
@@ -333,8 +345,24 @@ def test_address_failures(page, monkeypatch, error, shown):
         return []
     monkeypatch.setattr(api, "find_home", fail)
     page.fill("#fA", "무악동 7")
-    page.click(".field .addr")
     expect(page.locator(".field .msg")).to_have_text(shown)
+    if error:                                             # 연결이 안 된 것이면 단추로 다시 찾을 수 있음
+        monkeypatch.setattr(api, "find_home", lambda query, region: [HOUSE])
+        page.click(".field .addr")
+        expect(page.locator("#fB")).to_be_focused()       # 하나뿐이라 바로 고르고 B 로 넘어감
+        expect(page.locator("#fA")).to_have_value("무악동 7")
+
+
+def test_address_button_stays_with_buildings(page):
+    # 건물이 있어도 주소로 고를 수 있음. 그때는 눌러야만 카카오에 묻고, 하나면 바로 고름
+    asked = []
+    page.on("request", lambda r: "/address?" in r.url and asked.append(r))
+    page.fill("#fA", "무악동 89")
+    expect(page.locator(".field .pop li")).to_have_count(1)
+    page.wait_for_timeout(200)
+    assert asked == []
+    page.click(".field .addr")
+    expect(page.locator("#fA")).to_have_value("무악동 7")
 
 
 def test_server_down(page):
@@ -363,7 +391,7 @@ def test_typed_rent_is_kept_for_address(page):
     page.fill("#rentA", "77")
     box, found = finder(page, "A")
     box.fill("무악동 7")
-    found.locator(".addr").click()
+    found.locator("li button", has_text="무악동 7").click()
     expect(page.locator("#nameA")).to_have_text("무악동 7")
     assert money(page, "A") == ["", "77"]
 
@@ -488,11 +516,11 @@ def test_route_changes_commute(page, monkeypatch):
     pick(page, "B", "바다")
     expect(page.locator("#wayA")).to_have_text("대중교통 20분")
     assert commute(page, "A") == ["20", "7.3"]
-    expect(page.locator("#panel .legs span")).to_have_text(["1호선 14분", "도보 6분"])
-    expect(two.nth(1)).to_contain_text("26분, 1,500~2,500원")
+    expect(page.locator("#panel .legs span")).to_have_text(["1호선 (14분)", "도보 (6분)"])
+    expect(two.nth(1)).to_contain_text("26분, 환승 0번, 1,500~2,500원")
     two.nth(1).click()
     assert commute(page, "A") == ["26", "6.6"]
-    expect(page.locator("#panel .legs span")).to_have_text(["버스 470 20분", "도보 6분"])
+    expect(page.locator("#panel .legs span")).to_have_text(["버스 470 (20분)", "도보 (6분)"])
 
 
 def test_commute_notes_are_in_sight(page, monkeypatch):
@@ -743,12 +771,23 @@ def test_map_comes_back_after_deals(page):
     assert map_spot(page) == [5, 37.5, 127.05]
 
 
+@pytest.mark.parametrize("width, height", [(320, 640), (390, 844), (768, 1024), (1024, 768), (1099, 700), (1200, 680), (1536, 730)])
+def test_map_is_visible_on_start(page, width, height):
+    # 처음 화면의 지도가 어느 창에서나 보임 (좁은 창에서 지도의 높이가 0이던 적이 있음)
+    page.set_viewport_size({"width": width, "height": height})
+    assert page.locator(".form h1").inner_text() == "어느 집이 유리할까요?"
+    assert page.evaluate("(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.form h1')); return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size; })()") == 1      # 제목이 한 줄
+    box, frame = page.locator("#kmap").bounding_box(), page.locator("#map").bounding_box()
+    assert box["height"] >= 300 and abs(box["height"] - frame["height"]) <= 2
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def test_works_without_map(page):
     page.route("**/dapi.kakao.com/**", lambda asked: asked.abort())
     page.reload()
     expect(page.locator("#mapMsg")).to_have_text("지도를 불러오지 못했어요.")
     two_homes(page)
-    expect(page.locator("#say")).to_have_text("B가 월 16.6만원 싸요")
+    expect(page.locator("#say")).to_have_text("B가 월 16.6만원 유리해요")
 
 
 # ---------- 결과, 조건, 대출, 계산 방법 ----------
@@ -802,7 +841,7 @@ def test_escape_while_typing(page, panel, box):
 def test_conditions(page):
     # 처음 화면과 결과 화면에서 같은 조건을 고침. 시급으로 바꾸면 그 칸이 나옴
     page.click("#condBtn")
-    page.fill("#income", "500")
+    page.get_by_label("세후 월급 만원").fill("500")
     expect(page.locator("#condText")).to_have_text("월급 500만원, 월 22일 근무")
     two_homes(page)
     before = page.inner_text("#say")
@@ -840,6 +879,51 @@ def test_open_conditions_fit(page, width, height):
         assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
         box = page.locator("#sample").bounding_box()
         assert box["y"] + box["height"] <= height
+
+
+def test_result_tells_gain_and_loss(page):
+    # 싸다고 한 집을 고르면 무엇을 얻고 잃는지. A 는 왕복 40분, B 는 왕복 100분이고, 통근 시간을 빼면 A 112.0, B 74.8
+    two_homes(page)
+    expect(page.locator("#say")).to_have_text("B가 월 16.6만원 유리해요")
+    expect(page.locator("#sub")).to_have_text("B는 돈이 월 37.2만원 덜 들지만, 출퇴근 시간이 하루 1시간 늘어요.")
+    page.fill("#rentB", "76.5")
+    expect(page.locator("#say")).to_have_text("두 집이 비슷해요")
+    expect(page.locator("#sub")).to_have_text("B는 돈이 월 20.7만원 덜 들지만, 출퇴근 시간이 하루 1시간 늘어요.")
+    expect(page.locator("#bars .save")).to_have_count(0)
+
+
+def transfer_routes(lat, *rest):
+    """A(위도 37.57)는 한 번에 가거나 갈아타고, B 는 한 번 갈아탐"""
+    direct, change = route(20, 1650), route(16, 1650, rides=[dict(name="수인분당선", minutes=4), dict(name="2호선", minutes=6)])
+    return [direct, change] if lat > 37.5 else [dict(change, minutes=50)]
+
+
+def test_transfers_are_told(page, monkeypatch):
+    # 경로마다 환승 횟수를 보여 주고, 두 집이 다르면 결과에서도 말함. 같아지면 사라짐. 차로 가면 환승이 없음
+    monkeypatch.setattr(api, "find_transit_routes", transfer_routes)
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    expect(page.locator("#wayB")).to_have_text("대중교통 50분, 환승 1번")
+    expect(page.locator("#wayA")).to_have_text("대중교통 20분")
+    expect(page.locator("#sub")).to_contain_text("환승도 1번 해야 해요.")          # B 가 싸지만 멀고, 갈아타기까지 함
+    page.click('[data-p="way"][data-k="A"]')
+    expect(page.locator("#panel .item .v")).to_have_text(["20분, 환승 0번, 1,650원", "16분, 환승 1번, 1,650원"])
+    page.locator("#panel .item").nth(1).click()
+    expect(page.locator("#wayA")).to_have_text("대중교통 16분, 환승 1번")
+    expect(page.locator("#sub")).not_to_contain_text("환승")
+
+
+@pytest.mark.parametrize("width", [1200, 1280, 1366, 1536, 1920])
+def test_long_result_fits(page, monkeypatch, width):
+    # 문장이 가장 길 때(환승이 있고 1시간이 넘게 다름)도 한 화면에 들어오고, 무엇을 열어도 안 밀림
+    monkeypatch.setattr(api, "find_transit_routes", lambda lat, *rest: [route(20, 1650)] if lat > 37.5 else [dict(transfer_routes(37)[0], minutes=95)])
+    pick_work(page)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    page.fill("#depositB", "123456")                      # 멀고 비싼 B → "A 는 싸고 가깝다"가 가장 긴 문장
+    expect(page.locator("#sub")).to_have_text(re.compile(r"^A는 돈도 월 [\d,.]+만원 덜 들고, 출퇴근 시간도 하루 2시간 30분 아낄 수 있어요\.환승도 없어요\.$"))
+    assert check_windows(page, width) == []
 
 
 def test_parts_add_up(page):
@@ -921,7 +1005,7 @@ def test_phone_opens_from_below(page, p):
     row.click()
     panel = page.locator("#panel").bounding_box()
     assert panel["y"] + panel["height"] == pytest.approx(844, abs=1) and panel["y"] > 844 * .15
-    expect(page.locator("#mini")).to_have_text("B가 월 16.6만원 싸요")
+    expect(page.locator("#mini")).to_have_text("B가 월 16.6만원 유리해요")
     expect(page.locator("#tbl")).to_have_count(1)
     assert page.evaluate("(b => b.scrollWidth <= b.clientWidth)(document.getElementById('panel'))")
     page.mouse.click(195, 40)
@@ -1137,7 +1221,7 @@ def test_phone_guidance_does_not_overflow(page, width):
     page.set_viewport_size({"width": width, "height": 800})
     pick_work(page)
     page.fill("#fA", "무악동 7")
-    page.click(".field .addr")
+    page.click(".field .pop li button")
     pick(page, "B", "바다")
     expect(page.locator("#say")).to_have_text("보증금과 월세를 넣어 주세요")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

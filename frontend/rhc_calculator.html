@@ -111,9 +111,9 @@
 
   /* 결과 */
   .sum { min-width: 0; grid-template-columns: minmax(0, 1fr); padding: clamp(14px, 2.6vh, 28px) clamp(20px, 2vw, 32px) clamp(12px, 2vh, 22px); display: grid; gap: clamp(10px, 1.9vh, 22px); }
-  .say { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+  .say { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 20px; }
   .say h1 { font-size: clamp(34px, 5.8vh, 50px); line-height: 1.2; letter-spacing: -.025em; white-space: nowrap; }
-  .say .sub { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 16px; } .say .sub span { white-space: nowrap; }
+  .say .sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 16px; } .say .sub span { white-space: nowrap; }
   .warn { color: var(--warn); white-space: nowrap; }
   .bars { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(6px, 1.3vh, 14px); }
   .who { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
@@ -181,8 +181,8 @@
     .page { height: auto; min-height: 100vh; } header { height: 60px; padding: 0 16px; } .ghost { height: 44px; }
     .app, .app.wide { display: flex; flex-direction: column; width: 100%; max-width: 640px; margin: 0 auto; padding: 12px; }
     .app .sum { order: 1; } .app .detail { order: 2; } .app .map, .app.wide .map { order: 3; display: block; height: 230px; } .app .left { order: 4; display: flex; flex-direction: column; }
-    .app.start { max-width: none; padding: 0; } .app.start .form { padding: 32px 20px; } .form h1 { font-size: 30px; } .app.start .map { height: 320px; flex: 1; }
-    .sum { padding: 22px 20px 18px; gap: 18px; } .say { display: grid; gap: 6px; } .say h1 { font-size: clamp(27px, 8.2vw, 38px); } h1, .say .sub span, .warn { white-space: normal !important; } .say .sub { font-size: clamp(14px, 4vw, 16px); }
+    .app.start { max-width: none; padding: 0; } .app.start .form { padding: 32px 20px; } .form h1 { font-size: 30px; } .app.start .map { height: auto; flex: 1 0 320px; display: flex; } .app.start .kmap { height: auto; }
+    .sum { padding: 22px 20px 18px; gap: 18px; } .say { grid-template-columns: minmax(0, 1fr); gap: 6px; } .say .warn { order: 1; } .say h1 { font-size: clamp(27px, 8.2vw, 38px); } h1, .say .sub span, .warn { white-space: normal !important; } .say .sub { font-size: clamp(14px, 4vw, 16px); }
     .key { flex-wrap: wrap; gap: 4px 16px; } .key .end { margin-left: 0; }
     .home { padding: 8px 18px 2px; gap: 10px; } .home .num:first-child { margin: 0; } .tbl { padding: 14px 20px 6px; } .cost th, .cost td { height: 36px; }
     .how { right: 12px; width: min(330px, calc(100vw - 24px)); } .how span { white-space: normal; }
@@ -211,7 +211,7 @@
   </header>
   <main class="app start" id="app">
     <section class="form" aria-label="조건 넣기">
-      <div><h1>어느 집이 더 쌀까요?</h1><p class="mute" style="font-size:16px">이자와 통근 시간까지 비교해요.</p></div>
+      <div><h1>어느 집이 유리할까요?</h1><p class="mute" style="font-size:16px">이자와 통근 시간까지 비교해요.</p></div>
       <div style="display:grid;gap:clamp(12px,2vh,18px)">
         <div class="field" data-f="W"><label for="fW">직장</label><input id="fW" type="search" maxlength="100" autocomplete="off" placeholder="역, 회사, 주소"></div>
         <div class="field" data-f="A"><label for="fA"><span class="badge A">A</span>집</label><input id="fA" type="search" maxlength="100" autocomplete="off" placeholder="건물명, 주소"></div>
@@ -232,7 +232,7 @@
       <section class="card home" id="homeB" aria-label="B 집"></section>
     </div>
     <section class="card sum" aria-label="결과">
-      <div class="say"><div style="min-width:0"><h1 id="say" aria-live="polite"></h1><p class="mute sub" id="sub"></p></div><p class="warn" id="note"></p></div>
+      <div class="say"><h1 id="say" aria-live="polite"></h1><p class="warn" id="note"></p><p class="mute sub" id="sub"></p></div>
       <div class="bars" id="bars"></div>
       <div class="key mute"><span><i></i>실제 지출</span><span><i class="h"></i>숨은 비용</span><span class="end" id="size"></span></div>
     </section>
@@ -428,7 +428,14 @@ async function loadRoutes(k) {
 function wayText(h) {
   const job = currentJob(h);
   if (h.min === '') return h.place === 'loading' || job && job.status === 'loading' ? '찾는 중' : '넣기';
-  return `${COMMUTE_MODES[h.mode].label} ${!h.minEdited && !pickedRoute(h) ? '약 ' : ''}${fmt(num(h.min))}분`;
+  return `${COMMUTE_MODES[h.mode].label} ${!h.minEdited && !pickedRoute(h) ? '약 ' : ''}${fmt(num(h.min))}분${transfersOf(h) ? ', ' + transferText(transfersOf(h)) : ''}`;
+}
+// 고른 경로의 환승 횟수. 경로를 못 받아 모르면 null
+function transfersOf(h) {
+  if (h.min === '') return null;
+  if (h.mode !== 'transit') return 0;
+  const r = pickedRoute(h);
+  return r && r.rides.length ? r.rides.length - 1 : null;
 }
 // '통근'을 열었을 때의 안내. 한 줄에 하나씩
 function wayNotes(h) {
@@ -477,7 +484,7 @@ const buildingRows = (rows, onPick) => rows.map(b => buildingRow(b, onPick, rows
 // 집 찾기: 검색칸 input 에 이어 붙는 지역·종류 칸과 결과 목록. 처음 화면과 '집 바꾸기'가 같이 씀
 function finder(input, onPick) {
   const f = S.find, msg = el('p', { class: 'mute msg', role: 'status', hidden: true }), list = el('ul', { class: 'scroll' }), filters = el('div', { class: 'filters' });
-  const addr = el('button', { class: 'item addr', type: 'button', hidden: true, on: { click: findAddress } }, '주소로 찾기');
+  const addr = el('button', { class: 'item addr', type: 'button', hidden: true, on: { click: () => findAddress() } }, '주소로 찾기');
   const q = () => input.value.trim(), say = text => { msg.textContent = text; msg.hidden = !text; };
   let timer, asked = 0;                                 // asked: 마지막에 물어본 번호. 늦게 온 옛 답은 버림
   const choose = b => { stop(); onPick(b); };
@@ -502,16 +509,18 @@ function finder(input, onPick) {
     try {
       const rows = await getJson('/buildings?' + params);
       if (mine !== asked) return;
+      if (!rows.length && hasNumber(word)) { findAddress(true); return; }              // 건물이 없으면 누르지 않아도 주소를 찾아 줌
       list.replaceChildren(...buildingRows(rows, choose));
-      say(!rows.length ? (hasNumber(word) ? '찾는 건물이 없어요.' : '찾는 건물이 없어요. 번지로도 찾아보세요.') : rows.length === MAX_BUILDINGS ? `${MAX_BUILDINGS}곳까지만 보여요. 지역을 골라 보세요.` : '');
+      say(!rows.length ? '찾는 건물이 없어요. 번지로도 찾아보세요.' : rows.length === MAX_BUILDINGS ? `${MAX_BUILDINGS}곳까지만 보여요. 지역을 골라 보세요.` : '');
     } catch (err) {
       if (mine !== asked) return;
       console.error('[RHC] /buildings 요청 실패', err);
       list.replaceChildren(); say(DOWN);
     }
   }
-  async function findAddress() {                        // 실거래에 없는 집(다가구 등): 주소로 위치만 찾음
-    stop();
+  // 실거래에 없는 집(다가구 등): 주소로 위치만 찾음. auto = 건물이 없어서 저절로 찾음 → 치는 도중이므로 하나뿐이어도 고르지 않고 보여 줌
+  async function findAddress(auto) {
+    stop(); if (auto) addr.hidden = true;
     const mine = asked, params = new URLSearchParams({ q: q() });
     if (areaCode()) params.set('region_code', areaCode());
     say('주소를 찾는 중이에요.'); list.replaceChildren();
@@ -519,12 +528,13 @@ function finder(input, onPick) {
     try {
       const { results } = await getJson('/address?' + params);
       if (mine !== asked) return;
-      if (results.length === 1) { home(results[0]); return; }
-      say(results.length >= MAX_PLACES ? '더 자세히 넣으면 좁혀져요.' : '');
+      if (results.length === 1 && !auto) { home(results[0]); return; }
+      say(results.length >= MAX_PLACES ? '더 자세히 넣으면 좁혀져요.' : auto ? '이 주소로 고를 수 있어요.' : '');
       list.replaceChildren(...results.map(r => item(() => home(r), el('span', { class: 'cut', style: 'font-weight:500' }, r.name), el('span', { class: 'mute cut' }, r.address))));
     } catch (err) {
       if (mine !== asked) return;
-      say({ 404: '주소를 찾지 못했어요.', 429: '오늘 조회를 다 썼어요.', 502: '카카오에 연결하지 못했어요.' }[err.status] || DOWN);
+      if (err.status !== 404) addr.hidden = false;       // 연결이 안 된 것이면 다시 누를 수 있게
+      say({ 404: auto ? '찾는 건물도 주소도 없어요.' : '주소를 찾지 못했어요.', 429: '오늘 조회를 다 썼어요.', 502: '카카오에 연결하지 못했어요.' }[err.status] || DOWN);
     }
   }
   input.oninput = () => { stop(); timer = setTimeout(search, 300); };                  // 0.3초 동안 입력이 없을 때만 요청
@@ -577,7 +587,7 @@ function condFields() {
   const c = S.cond, set = k => v => { c[k] = num(v); if (k === 'days') ['A', 'B'].forEach(syncCommute); };
   const wrap = el('div', { class: 'n3' }), draw = () => wrap.replaceChildren(
     el('div', { class: 'num' }, el('span', {}, '방식'), pick('소득 방식', [['income', '월급'], ['wage', '시급']], c.mode, v => { c.mode = v; draw(); paint(); })),
-    c.mode === 'wage' ? numBox('wage', '시급 원', c.wage, set('wage')).node : numBox('income', '월급 만원', c.income, set('income')).node,
+    c.mode === 'wage' ? numBox('wage', '시급 원', c.wage, set('wage')).node : numBox('income', '세후 월급 만원', c.income, set('income')).node,
     numBox('hours', '하루 근무 시간', c.hours, set('hours')).node, numBox('days', '월 근무일', c.days, set('days')).node, numBox('saving', '예금리 %', c.savingRate, set('savingRate')).node,
     el('div', { class: 'num' }, el('span', {}, '시간 가치'), pick('시간 가치', TIME_VALUES.map(t => [String(t.value), t.value + '%']), String(c.timeValue), v => { c.timeValue = +v; paint(); })));
   draw(); return el('div', {}, wrap, el('p', { class: 'mute hour' }, ...hourNote()));
@@ -675,8 +685,8 @@ function wayBody(h, k) {
     el('div', { class: 'scroll' },
       !h.b ? el('p', { class: 'mute' }, '집을 먼저 골라 주세요.') : !S.work ? el('p', { class: 'mute' }, '직장을 넣으면 경로가 나와요.') : '',
       routes.flatMap((x, i) => [el('button', { class: 'item', type: 'button', 'aria-pressed': String(x === r), on: { click: () => { Object.assign(h, { route: i, minEdited: false, fareEdited: false }); syncCommute(k); redraw(); } } },
-        el('span', { class: 'cut' }, x.rides.map(y => y.name).join(', ') || '추천 경로'), el('span', { class: 'v' }, [`${x.minutes}분`, fareText(x)].filter(Boolean).join(', '))),
-      x === r && x.rides.length ? el('p', { class: 'legs mute' }, [...x.rides, ...(x.walk_minutes ? [{ name: '도보', minutes: x.walk_minutes }] : [])].map(y => el('span', {}, `${y.name} ${y.minutes}분`))) : ''])),
+        el('span', { class: 'cut' }, x.rides.map(y => y.name).join(', ') || '추천 경로'), el('span', { class: 'v' }, [`${x.minutes}분`, x.rides.length && transferText(x.rides.length - 1), fareText(x)].filter(Boolean).join(', '))),
+      x === r && x.rides.length ? el('p', { class: 'legs mute' }, [...x.rides, ...(x.walk_minutes ? [{ name: '도보', minutes: x.walk_minutes }] : [])].map(y => el('span', {}, `${y.name} (${y.minutes}분)`))) : ''])),
     el('div', { class: 'notes mute' }, el('div', { id: 'notes' }), again ? retry(again) : ''),
     el('div', { class: 'n2' }, box('min', '편도 분', 'min'), box('fare', '월 교통비 만원', 'fare'))];
 }
@@ -708,9 +718,8 @@ function paint() {
     for (const key in boxes[k]) { const i = boxes[k][key]; i.show(h[key]); i.classList.toggle('blank', h[key] === ''); }
   });
   document.querySelectorAll('.row').forEach(x => x.setAttribute('aria-expanded', String(!!S.panel && S.panel.p === x.dataset.p && S.panel.k === x.dataset.k)));
-  const tenth = n => Math.round(n * 10) / 10, gapShown = Math.max(.1, Math.abs(tenth(r.A.total) - tenth(r.B.total)));      // 화면에 적힌 두 합계의 차이
   const waiting = both && ['A', 'B'].some(k => S[k].min === '' && wayText(S[k]) === '찾는 중');
-  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : resultText(both && cmp.winner ? { ...cmp, diff: gapShown } : cmp, both);
+  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : resultText(cmp, both, { A: transfersOf(S.A), B: transfersOf(S.B) });
   $('say').textContent = say; $('sub').replaceChildren(...(sub.length ? sub : ['\u00a0']).map(x => el('span', {}, x))); if ($('mini')) $('mini').textContent = say;
   const some = test => ['A', 'B'].some(k => test(S[k]));
   $('note').textContent = !both || waiting ? '' : r.A.noCommute && r.B.noCommute ? (S.work ? '통근 시간이 빠져 있어요.' : '직장을 넣으면 통근도 비교해요.')
@@ -721,7 +730,7 @@ function paint() {
   $('bars').replaceChildren(...['A', 'B'].map(k => {
     const x = r[k], w = v => `width:${(ok[k] ? v / max * 100 : 0).toFixed(2)}%`, gap = 1 - x.total / max;
     return el('div', { class: 'bar' + k }, el('div', { class: 'who' }, el('span', { class: 'badge ' + k }, k), el('span', { class: 'cut', style: 'font-size:16px;font-weight:500' }, S[k].b ? buildingLabel(S[k].b) : k + ' 집'), el('strong', {}, ok[k] ? fmt(x.total) + '만원' : '')),
-      el('div', { class: 'bar' }, el('i', { class: 'cash', style: w(x.cash) }), el('i', { class: 'hid', style: w(x.hidden) }), both && cmp.winner === k ? el('i', { class: 'save' }, gap > .13 ? `−${fmt(gapShown)}만원` : '') : ''));
+      el('div', { class: 'bar' }, el('i', { class: 'cash', style: w(x.cash) }), el('i', { class: 'hid', style: w(x.hidden) }), both && cmp.winner === k ? el('i', { class: 'save' }, gap > .13 ? `−${fmt(cmp.diff)}만원` : '') : ''));
   }));
   // 여섯 항목을 이어서 반올림 → 항목의 합 = 소계, 소계의 합 = 막대의 합계
   const cell = k => {
