@@ -10,11 +10,13 @@ load_dotenv()
 REQUEST_TIMEOUT = 10    # 국토부 응답을 기다리는 최대 시간(초). 없으면 응답이 안 올 때 끝없이 기다림
 LIMIT_WAITS = (10, 30, 60)      # 국토부가 '요청이 너무 많음'(HTTP 429)이라고 하면 기다렸다 다시 부르는 시간(초)
 
-# 집 종류 → (국토부 API 이름, 응답에서 건물 이름이 든 칸). 나머지 칸은 세 API가 같음
+# 집 종류 → (국토부 API 이름, 응답에서 건물 이름이 든 칸, 면적이 든 칸). 나머지 칸은 네 API가 같음
+# 단독다가구에는 건물 이름·번지·층이 없음 → 이름과 번지를 빈칸으로 두어, DB에서 동 하나가 건물 하나가 됨
 HOUSE_TYPES = {
-    "아파트": ("RTMSDataSvcAptRent", "aptNm"),
-    "오피스텔": ("RTMSDataSvcOffiRent", "offiNm"),
-    "연립다세대": ("RTMSDataSvcRHRent", "mhouseNm"),
+    "아파트": ("RTMSDataSvcAptRent", "aptNm", "excluUseAr"),
+    "오피스텔": ("RTMSDataSvcOffiRent", "offiNm", "excluUseAr"),
+    "연립다세대": ("RTMSDataSvcRHRent", "mhouseNm", "excluUseAr"),
+    "단독다가구": ("RTMSDataSvcSHRent", None, "totalFloorAr"),
 }
 
 session = requests.Session()    # 연결을 한 번 맺어 계속 씀 (요청마다 새로 맺으면 4배쯤 느림)
@@ -23,7 +25,7 @@ class DailyLimitError(Exception):
     """공공데이터포털 호출 한도 초과 (하루 한도, 또는 기다려도 계속 HTTP 429)"""
 
 def parse_real_estate_xml(xml_data, house_type="아파트"):
-    name_tag = HOUSE_TYPES[house_type][1]
+    _, name_tag, area_tag = HOUSE_TYPES[house_type]
     root = ET.fromstring(xml_data)
     items = root.findall(".//item")
 
@@ -31,10 +33,10 @@ def parse_real_estate_xml(xml_data, house_type="아파트"):
     for item in items:
         deposit_str = item.findtext("deposit", "0").strip().replace(",", "")
         monthly_rent_str = item.findtext("monthlyRent", "0").strip().replace(",", "")
-        area_str = item.findtext("excluUseAr", "0").strip()
+        area_str = item.findtext(area_tag, "0").strip().replace(",", "")
 
         parsed_list.append({
-            "building_name": item.findtext(name_tag, "").strip(),
+            "building_name": item.findtext(name_tag, "").strip() if name_tag else "",
             "house_type": house_type,
             "region_code": item.findtext("sggCd", "").strip(),
             "dong": item.findtext("umdNm", "").strip(),

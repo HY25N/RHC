@@ -228,7 +228,7 @@ function splitRounded(parts) {
 /* ── 거래 목록 거르기 (신규/갱신 버튼, 면적 목록) ──
    거래 d 는 서버 /deals 의 한 줄 (최신순). d.contract_type 은 '신규' / '갱신' / '' (모름) */
 const KINDS = ['신규', '갱신'];
-const areaKey = d => Math.round(d.exclusive_area);     // 84.8 → 85 처럼 1㎡ 단위로 묶음
+const areaKey = d => d.band || Math.round(d.exclusive_area);     // 84.8 → 85 처럼 1㎡ 단위로 묶음. band 는 아래 townDeals 가 붙인 10㎡ 단위
 const otherKind = kind => (kind === '신규' ? '갱신' : '신규');
 
 // 계약 구분이 있는 거래가 하나라도 있는지 (다시 수집하기 전 DB 는 전부 빈칸 → false → 버튼 숨김)
@@ -270,6 +270,18 @@ function startPick(deals) {
   const first = deals.find(d => d.contract_type === '신규') || deals.find(d => d.contract_type === '갱신');
   if (first) return { kind: first.contract_type, area: areaKey(first) };
   return { kind: null, area: deals.length ? areaKey(deals[0]) : null };
+}
+
+/* ── 다가구 ── 국토부의 단독·다가구 자료에는 건물 이름과 번지가 없어, 내 집이 아니라 같은 동의 거래만 앎 */
+const TOWN_TYPE = '단독다가구';                                  // 서버가 부르는 이름. 이 종류는 동 하나가 건물 하나처럼 들어 있음 (번지와 이름은 빈칸)
+// 방 크기가 제각각이라 10㎡씩 묶음: 23.1 → 20(㎡대). 10 보다 작으면 10, 100 이 넘으면 모두 100
+const townDeals = deals => deals.map(d => ({ ...d, band: Math.max(10, Math.min(100, Math.floor(d.exclusive_area / 10) * 10)) }));
+const areaLabel = (area, town) => (!town ? `${area}㎡` : area >= 100 ? '100㎡ 이상' : `${area}㎡대`);
+
+// 같은 동의 거래를 열었을 때 시작할 종류와 면적: 신규가 있으면 신규(없으면 갱신) 가운데 거래가 가장 많은 크기
+function townStart(deals) {
+  const { kind } = startPick(deals), count = areaCounts(deals), n = a => count[a][kind || '전체'];
+  return { kind, area: areaList(deals).reduce((a, b) => (n(b) > n(a) ? b : a)) };
 }
 
 // 면적·유형을 바꿨을 때 종류: 그 면적에 지금 종류가 있으면 그대로, 없으면 다른 종류 (빈 표가 안 생기게). 둘 다 없으면 null
@@ -379,6 +391,6 @@ function workplaceNear(homes, codes, center) {
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
   module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, INTEREST_TAX, fmt, numberOf, hourlyWage, distanceKm, estimateCommute, calcListing, listingReady, compareListings, resultText, transferFlip, transferText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
-    areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, buildingLabel, hasNumber, dealLeftovers,
+    TOWN_TYPE, townDeals, townStart, areaLabel, areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, buildingLabel, hasNumber, dealLeftovers,
     shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, regionLevel, workplaceNear };
 }

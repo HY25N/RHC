@@ -358,6 +358,27 @@ test('resultText: one commute missing, no money yet', () => {
   assert.deepEqual(calc.resultText(cmp(), false), { say: '보증금과 월세를 넣어 주세요', sub: [] });
 });
 
+// 다가구: 번지가 없어 같은 동의 거래만 앎. 방 크기가 제각각이라 10㎡씩 묶음
+const room = (area, type = '월세', contract = '신규') => ({ exclusive_area: area, deal_type: type, contract_type: contract });
+
+test('townDeals: rooms are grouped by 10㎡', () => {
+  const rooms = calc.townDeals([room(9.5), room(18), room(23.14), room(29.9), room(30), room(99.9), room(240)]);
+  assert.deepEqual(rooms.map(calc.areaKey), [10, 10, 20, 20, 30, 90, 100]);
+  assert.equal(calc.areaKey(room(23.5)), 24);                                // 건물의 거래는 전처럼 1㎡씩
+  assert.deepEqual(calc.areaList(rooms), [10, 20, 30, 90, 100]);
+  assert.equal(calc.dealsFor(rooms, 20, '신규').length, 2);
+  assert.equal(calc.areaLabel(20, true), '20㎡대');
+  assert.equal(calc.areaLabel(100, true), '100㎡ 이상');
+  assert.equal(calc.areaLabel(85, false), '85㎡');
+});
+
+test('townStart: opens on the most common size', () => {
+  const rooms = calc.townDeals([room(45), room(12), room(21), room(25), room(18, '월세', '갱신'), room(19, '월세', '갱신'), room(14, '월세', '갱신')]);
+  assert.deepEqual(calc.townStart(rooms), { kind: '신규', area: 20 });        // 신규만 셈
+  assert.deepEqual(calc.townStart(calc.townDeals([room(18, '월세', '갱신'), room(33, '월세', '')])), { kind: '갱신', area: 10 });
+  assert.deepEqual(calc.townStart(calc.townDeals([room(33, '월세', '')])), { kind: null, area: 30 });
+});
+
 // 환승의 부담: 돈으로 세지 않고, 환승 1번을 몇 분으로 치면 결과가 바뀌는지만 구함
 // way(분, 환승, 월 교통비): 집에서 직장까지 가는 길 하나. 맨 앞이 지금 화면에 보이는 길
 const way = (minutes, transfers, fare = 6.8) => ({ minutes, transfers, fare });

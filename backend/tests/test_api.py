@@ -245,6 +245,17 @@ def test_same_name_and_jibun_split_by_house_type(search):
     assert deposits("오피스텔") == [1000, 2000]
 
 
+def test_multi_household_by_town(search):
+    # 단독·다가구는 동까지만 앎 → 건물 검색에는 나오지 않고, 동으로 거래를 받음
+    rooms = dict(house_type="단독다가구", region_code="11620", jibun="", building_name="", floor="")
+    find = search([deal(**rooms, dong="신림동", deposit=500, exclusive_area=20), deal(**rooms, dong="신림동", deposit=700, exclusive_area=20),
+                   deal(**rooms, dong="봉천동", deposit=900, exclusive_area=20), deal(region_code="11620", dong="신림동", building_name="신림아파트")])
+    assert [name for name, _, _ in find(q="신림동")] == ["신림아파트"]
+    assert find(q="관악구 봉천동") == [] and find(q="신림동", house_type="단독다가구") == []
+    res = TestClient(api.app).get("/deals", params=dict(region_code="11620", house_type="단독다가구", dong="신림동", jibun="", building_name=""))
+    assert sorted(d["deposit"] for d in res.json()) == [500, 700]
+
+
 def test_house_type_checked(client):
     no_type = {k: v for k, v in BIG.items() if k != "house_type"}
     assert client.get("/deals", params=no_type).status_code == 422            # 빠뜨리면 거래가 섞이므로 꼭 있어야 함

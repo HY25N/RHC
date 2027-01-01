@@ -56,7 +56,7 @@ CALC_FILE = FRONTEND_FILE.parent / "rhc_calc.js"     # 화면이 불러 쓰는 �
 NO_CACHE = {"Cache-Control": "no-cache"}
 
 # 집 종류 (molit_parser.HOUSE_TYPES 와 같아야 함). 다른 글자가 오면 422
-HouseType = Literal["아파트", "오피스텔", "연립다세대"]
+HouseType = Literal["아파트", "오피스텔", "연립다세대", "단독다가구"]
 
 
 def get_connection():
@@ -120,12 +120,13 @@ def search_buildings(
     """
     건물 목록 (건물 단위로 묶어서 반환). 검색어를 띄어쓰기로 나눠 모든 낱말이 이름·동·지번·지역 중 어딘가에 맞는 건물을 찾음
     순서: 지번이 딱 맞는 건물 → 이름에 맞는 낱말이 많은 건물 → 이름순
+    단독다가구는 건물 이름과 번지가 없어(동까지만 앎) 나오지 않음. 거래는 /deals 에 지번과 이름을 빈칸으로 보내 동 전체를 받음
     """
     q = re.sub(r"전남\s+(?=광주(시|광역시)?(\s|$))", "전남", q)     # '전남 광주' → '전남광주' (2026-07에 합쳐진 이름을 띄어 친 것)
     words = list(dict.fromkeys(q.split()))     # 같은 낱말은 한 번만 찾음 (되풀이할수록 느려졌음)
     if not words:                  # 빈칸만 보낸 경우
         return []
-    where, params = [], []
+    where, params = ["house_type <> '단독다가구'"], []
     for word in words:
         sql, values = word_condition(word, alone=len(words) == 1)
         where.append(sql)
