@@ -237,6 +237,11 @@ function resultText(cmp, ready, { A = null, B = null } = {}, flip = null, day = 
   };
 }
 
+// 한 집만 볼 때의 결과 문구. 견줄 집이 없으므로 그 집의 한 달 금액과 내역을 말함. 금액은 표에 적힌 값(만원)
+function soloText(who, total, cash, hidden) {
+  return { say: `${who}는 월 ${fmt(total)}만원 들어요`, sub: [hidden ? `실제 지출 ${fmt(cash)}만원에 숨은 비용 ${fmt(hidden)}만원을 더한 값이에요.` : '모두 실제로 나가는 돈이에요.'] };
+}
+
 // 결과 옆의 빈칸 안내 한 줄. A, B 는 입력칸 그대로 { deposit, rent, mgmt, util, noFare }. 한 집만 빈 것은 그 집이 싸 보이므로 어느 집인지 말함
 function blankNote(A, B) {
   if (A.noFare && B.noFare) return '교통비가 빠져 있어요.';                            // 먼 집일수록 더 들므로 먼저 말함. 한 집만 비었으면 큰 글씨가 말함
@@ -423,7 +428,7 @@ function workplaceNear(homes, codes, center) {
 
 // Node(테스트)에서 불렀을 때만 함수를 내보냄. 브라우저에서는 위 함수들이 그냥 전역으로 쓰임
 if (typeof module !== 'undefined') {
-  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_WAGE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, INTEREST_TAX, fmt, numberOf, hourlyWage, commuteDays, homeDays, distanceKm, estimateCommute, calcListing, myStandard, standardText, listingReady, compareListings, resultText, blankNote, transferFlip, transferText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
+  module.exports = { COMMUTE_MODES, FAR_KM, TIME_VALUES, DEFAULT_TIME_VALUE, DEFAULT_WAGE, DEFAULT_SAVING_RATE, SAVING_RATE_NOTE, INTEREST_TAX, fmt, numberOf, hourlyWage, commuteDays, homeDays, distanceKm, estimateCommute, calcListing, myStandard, standardText, listingReady, compareListings, resultText, soloText, blankNote, transferFlip, transferText, splitRounded, toPyeong, fareText, routeNote, fillInText, walkGaps, monthlyFare,
     TOWN_TYPE, townDeals, townStart, areaLabel, areaKey, otherKind, hasContractInfo, dealsFor, areaCounts, areaList, listedDeals, startPick, kindForArea, otherType, startType, buildingLabel, hasNumber, dealLeftovers,
     shortSido, lotOf, sameLot, placeFromAddress, regionNames, regionCode, regionLevel, workplaceNear };
 }
