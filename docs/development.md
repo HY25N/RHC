@@ -101,7 +101,7 @@ pytest
 node --test "frontend/tests/*.test.js"
 ```
 
-pytest 635개, Node 80개입니다. 가짜 DB와 가짜 API 응답을 써서 진짜 DB·키·인터넷이 필요 없습니다. pytest 중 162개는 컴퓨터에 설치된 크롬(없으면 엣지)으로 화면을 열어 확인합니다. PR마다, 그리고 `main`·`develop`에 병합될 때 GitHub Actions가 자동으로 돌립니다.
+pytest 644개, Node 85개입니다. 가짜 DB와 가짜 API 응답을 써서 진짜 DB·키·인터넷이 필요 없습니다. pytest 중 171개는 컴퓨터에 설치된 크롬(없으면 엣지)으로 화면을 열어 확인합니다. PR마다, 그리고 `main`·`develop`에 병합될 때 GitHub Actions가 자동으로 돌립니다.
 
 ## API
 
