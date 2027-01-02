@@ -67,7 +67,7 @@
   .app.start .sum, .app.start .detail, .app.start .left { display: none; }
   .app:not(.start) .form { display: none; }
   .app.start .map { border: 0; border-radius: 0; }
-  .form { grid-area: left; padding: clamp(16px, 5vh, 56px) 40px 12px; background: var(--panel); display: flex; flex-direction: column; gap: clamp(14px, 3vh, 30px); }
+  .form { grid-area: left; padding: clamp(16px, 5vh, 56px) clamp(20px, calc(16.5vw - 180px), 40px) 12px; background: var(--panel); display: flex; flex-direction: column; gap: clamp(14px, 3vh, 30px); }
   .form h1 { font-size: 34px; line-height: 1.3; letter-spacing: -.02em; white-space: nowrap; }
   .field { position: relative; display: grid; gap: 6px; }
   .field > label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
@@ -81,7 +81,8 @@
   /* 입력 */
   .badge { flex: none; width: 24px; height: 24px; border-radius: 6px; color: #fff; font-size: 14px; font-weight: 700; line-height: 24px; text-align: center; }
   .A { background: var(--a); } .B { background: var(--b); }
-  .hour { margin-top: 6px; font-size: 14px; line-height: 1.5; } .hour span { display: block; } #startCond { margin: -14px 0 -2px; }
+  .more { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 8px; margin-top: 6px; font-size: 14px; line-height: 1.5; } .more .link { margin-left: auto; min-height: 0; line-height: inherit; }
+  .hour { white-space: nowrap; } .hour span { display: block; } #startCond { margin: -14px 0 -2px; }
   .mine { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; } .mine > * { display: block; }
   @media (min-width: 1100px) {                          /* 첫 화면의 왼쪽은 꽉 차 있어서, 내 기준은 지도 왼쪽 아래에 띄움 */
     .app.start { position: relative; } .form .mine { position: absolute; z-index: 4; left: calc(clamp(400px, 33vw, 480px) + 14px); bottom: 70px; margin: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); white-space: nowrap; }
@@ -92,6 +93,7 @@
   .num input.blank { background: none; border: 1px dashed var(--mute); }
   input::placeholder { color: var(--mute); opacity: 1; }
   .n2, .n3, .n4 { display: grid; gap: 8px 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); } .n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .rest { margin-top: 8px; } .main .sel select, .rest .sel select { padding: 0 21px 0 8px; } .main .sel svg, .rest .sel svg { right: 4px; }      /* 조건의 여덟 칸은 모두 같은 크기. 좁은 칸에서도 '직접 입력'이 안 잘리게 */
   .sel { position: relative; display: flex; min-width: 0; flex: 1; }
   .sel select { appearance: none; width: 100%; height: var(--box); padding: 0 26px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); text-overflow: ellipsis; }
   .sel svg { position: absolute; right: 8px; top: calc(50% - 8px); pointer-events: none; }
@@ -181,6 +183,9 @@
 
   /* 좁은 창·휴대폰: 결과 → 표 → 지도 → 넣는 곳 순서로 쌓고, 연 내용은 아래에서 올라옴 */
   .veil { display: none; }
+  @media (min-width: 1100px) and (max-width: 1279px) { .app:not(.start) { grid-template-columns: 370px minmax(0, 1.1fr) minmax(0, 1fr); } }      /* 조건의 칸 이름이 안 잘리게 지도보다 조금 넓게 */
+  @media (min-width: 1100px) and (max-width: 1199px) { .panel .n4.main, .panel .n4.rest { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 419px) { .n4.main, .n4.rest { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 1099px) {
     :root { --row: 46px; --box: 44px; --gap: 12px; --bar: 34px; }
     .page { height: auto; min-height: 100vh; } header { height: 60px; padding: 0 16px; } .ghost { height: 44px; }
@@ -194,7 +199,7 @@
     .veil { display: block; position: fixed; inset: 0; z-index: 40; border: 0; background: rgba(10, 18, 24, .45); }
     .panel { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-width: 640px; margin: 0 auto; max-height: 82vh; max-height: 82dvh; border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding: 0 20px 20px; }
     .mini { display: block; margin: 0 -20px; padding: 12px 20px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 17px; }
-    .ph .link { min-height: 44px; } .item { min-height: 46px; } .deals td { height: 44px; }
+    .ph .link, .more .link { min-height: 44px; } .hour { white-space: normal; } .item { min-height: 46px; } .deals td { height: 44px; }
     .dealgrid { display: flex; flex-direction: column; gap: 10px; } .stack { gap: 8px; }
   }
 </style>
@@ -222,7 +227,7 @@
         <div class="field" data-f="A"><label for="fA"><span class="badge A">A</span>집</label><input id="fA" type="search" maxlength="100" autocomplete="off" placeholder="건물명, 주소"></div>
         <div class="field" data-f="B"><label for="fB"><span class="badge B">B</span>집</label><input id="fB" type="search" maxlength="100" autocomplete="off" placeholder="건물명, 주소"></div>
       </div>
-      <div style="display:grid;gap:8px">
+      <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px">
         <div class="line"><span class="mute cut" id="condText"></span><button class="link" id="condBtn" type="button" aria-expanded="false">바꾸기</button></div>
         <div id="startCond" hidden></div>
         <button class="sample" id="sample" type="button">예시 보기</button>
@@ -304,7 +309,8 @@ const blankHome = () => ({
   place: '', paths: null,                               // 위치를 받은 상태, 받은 경로 { b, w, jobs: { 수단: { status, routes, departure } } }
 });
 const S = { view: 'start', work: null, A: blankHome(), B: blankHome(), panel: null, find: { sido: '', place: '', type: '' },
-  cond: { mode: 'income', income: 330, wage: 12000, hours: 8, days: 22, savingRate: DEFAULT_SAVING_RATE, timeValue: DEFAULT_TIME_VALUE } };
+  cond: { mode: 'income', income: 330, wage: DEFAULT_WAGE, hours: 8, days: 22, wfh: 'none', go: '', savingRate: DEFAULT_SAVING_RATE, timeValue: DEFAULT_TIME_VALUE } };
+const goDays = () => commuteDays(S.cond.days, S.cond.go);       // 통근을 세는 날. wfh 는 고른 재택근무, go 는 월 출근일 ('' 이면 근무일마다)
 const other = k => (k === 'A' ? 'B' : 'A');
 const typed = h => h.deals.filter(d => d.deal_type === h.type);
 const areaCode = () => { const [city, gu] = S.find.place.split('|'); return regionCode(regions, S.find.sido, city, gu); };
@@ -418,7 +424,7 @@ function syncCommute(k) {
   const job = currentJob(h), r = pickedRoute(h);
   if (!job) { set('', ''); loadRoutes(k); return; }
   if (job.status === 'loading') { set('', ''); return; }      // 다른 수단의 시간이 남아 있지 않게
-  const min = r ? r.minutes : estimateCommute(kmToWork(h), h.mode), fare = r ? monthlyFare(r.fare, S.cond.days) : null;
+  const min = r ? r.minutes : estimateCommute(kmToWork(h), h.mode), fare = r ? monthlyFare(r.fare, goDays()) : null;
   set(min === null ? '' : min, fare === null ? '' : fare);
 }
 async function loadRoutes(k) {
@@ -440,7 +446,8 @@ async function loadRoutes(k) {
   syncCommute(k); refresh(k, 'way');
 }
 const seeking = h => { const job = currentJob(h); return h.place === 'loading' || !!job && job.status === 'loading'; };      // 위치나 경로를 기다리는 중인지
-const noFare = h => h.fare === '' && h.mode !== 'walk';                                                                   // 교통비를 모르는지. 걸으면 0원
+const noMin = h => h.min === '' && goDays() > 0;                                                                         // 통근 시간을 모르는지. 출근을 안 하면 몰라도 됨
+const noFare = h => h.fare === '' && h.mode !== 'walk' && goDays() > 0;                                                   // 교통비를 모르는지. 걸으면 0원
 function wayText(h) {
   if (h.min === '') return seeking(h) ? '찾는 중' : '넣기';
   return `${COMMUTE_MODES[h.mode].label} ${!h.minEdited && !pickedRoute(h) ? '약 ' : ''}${fmt(num(h.min))}분${transfersOf(h) ? ', ' + transferText(transfersOf(h)) : ''}`;
@@ -458,7 +465,7 @@ function waysOf(h) {
   if (t === null || h.mode === 'car') return null;
   if (h.mode === 'walk' || h.route !== null || h.minEdited || h.fareEdited) return [now];      // 길을 직접 골랐거나 값을 고쳤으면 그 길만 봄
   const others = currentJob(h).routes.filter(r => r.rides.length && r.rides.length - 1 < t && (r.fare != null || h.fare === ''));
-  return [now, ...others.map(r => ({ minutes: r.minutes, transfers: r.rides.length - 1, fare: h.fare === '' ? 0 : monthlyFare(r.fare, S.cond.days) }))];
+  return [now, ...others.map(r => ({ minutes: r.minutes, transfers: r.rides.length - 1, fare: h.fare === '' ? 0 : monthlyFare(r.fare, goDays()) }))];
 }
 // '통근'을 열었을 때의 안내. 한 줄에 하나씩
 function wayNotes(h) {
@@ -476,9 +483,10 @@ function wayNotes(h) {
     notes.push({ none: '경로를 찾지 못했어요.', quota: '오늘 경로 조회를 다 썼어요.', fail: '카카오에 연결하지 못했어요.' }[job.status]);
     if (!far) notes.push('직선거리로 어림한 시간이에요.');
   }
-  const car = h.mode === 'car' && noFare(h), blank = [h.min === '' && '통근 시간', !car && noFare(h) && '교통비'].filter(Boolean);
+  const car = h.mode === 'car' && noFare(h), blank = [noMin(h) && '통근 시간', !car && noFare(h) && '교통비'].filter(Boolean);
   if (blank.length) notes.push(fillInText(blank));
   if (car) notes.push('교통비에 기름값과 주차비를 넣어 주세요.');
+  if (h.fareEdited && h.fare !== '' && goDays() < S.cond.days) notes.push('넣은 교통비는 출근일을 바꿔도 그대로예요.');
   return notes;
 }
 
@@ -611,7 +619,7 @@ function hourNote() {
   const won = hourlyWage(S.cond) * 10000, t = S.cond.timeValue;
   return [`통근 1시간 = ${fmt(Math.round(won * t / 100))}원 (시급 ${fmt(Math.round(won))}원의 ${t}%)`, '출퇴근 시간이 아까울수록 시간 가치를 높게 고르세요.'].map(x => el('span', {}, x));
 }
-const costRule = () => ({ days: S.cond.days, hourly: hourlyWage(S.cond), timeValue: S.cond.timeValue, savingRate: S.cond.savingRate });
+const costRule = () => ({ days: goDays(), hourly: hourlyWage(S.cond), timeValue: S.cond.timeValue, savingRate: S.cond.savingRate });
 // 그 아래의 내 기준: 집을 안 골라도, 멀어지거나 보증금이 늘 때 월세가 얼마나 싸야 하는지
 function drawMine(box) {
   const lines = standardText(costRule());
@@ -619,14 +627,33 @@ function drawMine(box) {
   box.replaceChildren(el('strong', {}, '내 기준'), ...lines.map(x => el('span', {}, x)), el('span', { class: 'mute' }, '환승, 교통비, 대출은 빼고 계산했어요.'));
   return box;
 }
+const WFH = [['none', '없음'], ...[1, 2, 3, 4].map(n => [String(n), `주 ${n}일`]), ['all', '매일'], ['self', '직접 입력']], MOST_DAYS = 31;
+// 늘 보이는 네 칸 + '더 보기'에 접어 둔 네 칸. 칸을 더할 때: 대부분이 바꾸는 값이면 위에, 아니면 접는 쪽에
 function condFields() {
-  const c = S.cond, set = k => v => { c[k] = num(v); if (k === 'days') ['A', 'B'].forEach(syncCommute); };
-  const wrap = el('div', { class: 'n3' }), draw = () => wrap.replaceChildren(
-    el('div', { class: 'num' }, el('span', {}, '방식'), pick('소득 방식', [['income', '월급'], ['wage', '시급']], c.mode, v => { c.mode = v; draw(); paint(); })),
-    c.mode === 'wage' ? numBox('wage', '시급 원', c.wage, set('wage')).node : numBox('income', '세후 월급 만원', c.income, set('income')).node,
-    numBox('hours', '하루 근무 시간', c.hours, set('hours')).node, numBox('days', '월 근무일', c.days, set('days')).node, numBox('saving', '예금리 %', c.savingRate, set('savingRate')).node,
-    el('div', { class: 'num' }, el('span', {}, '시간 가치'), pick('시간 가치', TIME_VALUES.map(t => [String(t.value), t.value + '%']), String(c.timeValue), v => { c.timeValue = +v; paint(); })));
-  draw(); return el('div', {}, wrap, el('p', { class: 'mute hour' }, ...hourNote()), drawMine(el('div', { class: 'mine' })));
+  const c = S.cond, set = k => v => { c[k] = num(v); };
+  // 숫자를 넣는 칸이 최대를 넘으면 치는 도중에 바로 최대로 되돌림
+  const upTo = (most, v, box) => { if (num(v) <= most) return num(v); box.input.value = String(most); return most; };
+  // 고른 재택근무에 맞는 월 출근일. '없음'이면 빈칸 '' (근무일마다), 재택하는 날은 근무일에서 뺌
+  const goFor = wfh => (wfh === 'none' ? '' : wfh === 'all' ? 0 : Math.max(0, c.days - homeDays(+wfh)));
+  const setGo = (wfh, go) => { Object.assign(c, { wfh, go }); ['A', 'B'].forEach(syncCommute); };
+  const named = (name, control, cls = '') => el('div', { class: 'num ' + cls }, el('span', {}, name), control);
+  const payBox = () => (c.mode === 'wage' ? numBox('wage', '시급 원', c.wage, set('wage')) : numBox('income', '세후 월급 만원', c.income, set('income'))).node;
+  let pay = payBox();
+  const go = numBox('go', '월 출근일', goDays(), v => (hasNumber(v) ? setGo('self', upTo(c.days, v, go)) : setGo('none', '')));      // 비우면 근무일마다 출근
+  go.input.addEventListener('blur', () => { if (c.wfh === 'self' && c.go === '') { setGo('none', ''); paint(); } });       // '직접 입력'을 고르고 안 넣었을 때
+  const days = numBox('days', '월 근무일', c.days, v => { c.days = upTo(MOST_DAYS, v, days); setGo(c.wfh, c.wfh === 'self' ? c.go : goFor(c.wfh)); });
+  go.node.classList.add('goday'); days.node.classList.add('workday');
+  const wfh = pick('재택근무', WFH, c.wfh, v => { setGo(v, v === 'self' ? '' : goFor(v)); if (v === 'self') { go.input.focus(); go.input.value = ''; } paint(); });      // '직접 입력'은 옆 칸을 비우고 옮겨 감
+  const top = el('div', { class: 'n4 main' }, pay, days.node, named('재택근무', wfh, 'wfh'), go.node);
+  const rest = el('div', { class: 'n4 rest' },
+    named('방식', pick('소득 방식', [['income', '월급'], ['wage', '시급']], c.mode, v => { c.mode = v; const next = payBox(); pay.replaceWith(next); pay = next; paint(); })),
+    numBox('hours', '하루 근무 시간', c.hours, set('hours')).node,
+    named('시간 가치', pick('시간 가치', TIME_VALUES.map(t => [String(t.value), t.value + '%']), String(c.timeValue), v => { c.timeValue = +v; paint(); })),
+    numBox('saving', '예금리 %', c.savingRate, set('savingRate')).node);
+  const hour = el('p', { class: 'mute hour' }, ...hourNote()), more = el('button', { class: 'link', type: 'button', on: { click: () => open(rest.hidden) } });
+  const open = on => { rest.hidden = hour.hidden = !on; more.textContent = on ? '접기' : '더 보기'; more.setAttribute('aria-expanded', String(on)); };
+  open(c.mode !== 'income' || c.hours !== 8 || c.timeValue !== DEFAULT_TIME_VALUE || c.savingRate !== DEFAULT_SAVING_RATE);      // 접힌 값을 바꿨으면 잊지 않게 펼쳐 둠
+  return el('div', {}, top, rest, el('div', { class: 'more' }, hour, more), drawMine(el('div', { class: 'mine' })));
 }
 
 /* ── 7 왼쪽 카드 ── */
@@ -733,7 +760,7 @@ function loanBody(h) {
 }
 
 /* ── 9 그리기 ── */
-const listing = k => { const h = S[k]; return { name: k, deposit: num(h.deposit), loanAmount: num(h.amt), loanRate: num(h.rate), rent: num(h.rent), mgmt: num(h.mgmt), util: num(h.util), commuteMin: num(h.min), noCommute: h.min === '', fare: num(h.fare), noFare: noFare(h), area: h.deal ? sizeOf(h.deal) : 0 }; };
+const listing = k => { const h = S[k]; return { name: k, deposit: num(h.deposit), loanAmount: num(h.amt), loanRate: num(h.rate), rent: num(h.rent), mgmt: num(h.mgmt), util: num(h.util), commuteMin: num(h.min), noCommute: noMin(h), fare: num(h.fare), noFare: noFare(h), area: h.deal ? sizeOf(h.deal) : 0 }; };
 function dealLine(h) {
   if (h.deal) return `${h.town ? '같은 동 ' : ''}${h.deal.deal_month}.${h.deal.deal_day} ${h.deal.contract_type || h.deal.deal_type}` + (h.deal.floor ? `, ${h.deal.floor}층` : '');
   return h.lots.length ? `건물 ${h.lots.length}곳 있음` : h.town ? '같은 동 다가구 보기' : { loading: '불러오는 중', fail: '불러오지 못함' }[h.dealState] || '없음';
@@ -744,7 +771,9 @@ function paint() {
   const raw = { A: listing('A'), B: listing('B') }, r = { A: calcListing(raw.A, ctx), B: calcListing(raw.B, ctx) };
   const ok = { A: listingReady(raw.A), B: listingReady(raw.B) }, both = ok.A && ok.B, cmp = compareListings(r.A, r.B);
   const pay = c.mode === 'wage' ? `시급 ${fmt(c.wage)}원` : `월급 ${fmt(c.income)}만원`;
-  $('condText').textContent = `${pay}, 월 ${c.days}일 근무`; $('vCond').textContent = `${pay}, 월 ${c.days}일`;
+  const office = ctx.days < c.days ? `, ${ctx.days}일 출근` : '';
+  $('condText').textContent = `${pay}, 월 ${c.days}일 근무${office}`; $('vCond').textContent = `${pay}, 월 ${c.days}일${office}`;
+  document.querySelectorAll('.workday input').forEach(i => i.show(c.days)); document.querySelectorAll('.goday input').forEach(i => i.show(ctx.days)); document.querySelectorAll('.wfh select').forEach(s => { s.value = c.wfh; });
   $('vWork').textContent = S.work ? S.work.name : '넣기';
   ['A', 'B'].forEach(k => {
     const h = S[k];
@@ -755,9 +784,9 @@ function paint() {
     for (const key in boxes[k]) { const i = boxes[k][key]; i.show(h[key]); i.classList.toggle('blank', h[key] === ''); }
   });
   document.querySelectorAll('.row').forEach(x => x.setAttribute('aria-expanded', String(!!S.panel && S.panel.p === x.dataset.p && S.panel.k === x.dataset.k)));
-  const waiting = both && ['A', 'B'].some(k => seeking(S[k]) && (S[k].min === '' || noFare(S[k])));
+  const waiting = both && ['A', 'B'].some(k => seeking(S[k]) && (noMin(S[k]) || noFare(S[k])));
   const flip = transferFlip({ A: { x: raw.A, ways: waysOf(S.A) }, B: { x: raw.B, ways: waysOf(S.B) } }, ctx, cmp.winner);
-  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : resultText(cmp, both, { A: transfersOf(S.A), B: transfersOf(S.B) }, flip);
+  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : resultText(cmp, both, { A: transfersOf(S.A), B: transfersOf(S.B) }, flip, ctx.days < c.days ? '출근하는 날' : '하루');
   $('say').textContent = say; $('sub').replaceChildren(...(sub.length ? sub : ['\u00a0']).map(x => el('span', {}, x))); if ($('mini')) $('mini').textContent = say;
   const blanks = k => ({ ...S[k], noFare: noFare(S[k]) });
   $('note').textContent = !both || waiting ? '' : r.A.noCommute && r.B.noCommute ? (S.work ? '통근 시간이 빠져 있어요.' : '직장을 넣으면 통근도 비교해요.')

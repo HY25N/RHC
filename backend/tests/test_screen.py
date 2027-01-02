@@ -198,9 +198,14 @@ def test_fits_every_window(page, width):
         page.set_viewport_size({"width": width, "height": height})
         assert page.evaluate(BAD_SPOTS) == [], height
     page.click("#condBtn")                                # 처음 화면에서 조건을 펼쳐도 한 화면
-    for height in HEIGHTS:
-        page.set_viewport_size({"width": width, "height": height})
-        assert page.evaluate(BAD_SPOTS) == [], ("조건", height)
+    for more in (False, True):                            # 접힌 채로도, '더 보기'를 눌러도
+        if more:
+            page.click("#startCond .more button")
+        for height in HEIGHTS:
+            page.set_viewport_size({"width": width, "height": height})
+            assert page.evaluate(BAD_SPOTS) == [], ("조건", more, height)
+    page.select_option("#startCond .wfh select", "3")     # 가장 긴 글자: 재택근무를 고르고, 접힌 값도 바꿔서 펼쳐진 채로 봄
+    page.select_option('#startCond select[aria-label="시간 가치"]', "100")
     two_homes(page)
     assert check_windows(page, width) == []
 
@@ -973,16 +978,129 @@ def test_conditions(page):
     before = page.inner_text("#say")
     page.click('[data-p="cond"]')
     assert page.input_value("#income") == "500"
+    page.click("#panel .more button")
     page.select_option('#panel select[aria-label="소득 방식"]', "wage")
+    expect(page.locator("#wage")).to_have_value("10,700")      # 2027년 최저임금
     page.fill("#wage", "20000")
     expect(page.locator("#vCond")).to_have_text("시급 20,000원, 월 22일")
     expect(page.locator("#panel .hour")).to_contain_text("통근 1시간 = 10,000원 (시급 20,000원의 50%)")
     assert page.inner_text("#say") != before
 
 
+def work_from_home(page):
+    """'조건'의 [월 근무일, 재택근무, 월 출근일]"""
+    return [page.input_value("#panel #days"), page.input_value("#panel .wfh select"), page.input_value("#panel #go")]
+
+
+def test_work_from_home(page):
+    # 재택근무와 월 출근일이 서로 따라 바뀜. 시급은 그대로이고 통근 시간과 교통비만 줄어듦. 두 집 요금은 1,650원과 2,800원
+    two_homes(page)
+    cost = lambda name: page.locator("#cost tr", has_text=name).locator("td").all_inner_texts()
+    assert [cost("교통비"), cost("통근 시간")] == [["7.3", "12.3"], ["13.7", "34.3"]]
+    page.click('[data-p="cond"]')
+    assert work_from_home(page) == ["22", "none", "22"]
+    assert page.locator("#panel .wfh option").all_inner_texts() == ["없음", "주 1일", "주 2일", "주 3일", "주 4일", "매일", "직접 입력"]
+    for home, days in (("1", "18"), ("3", "9"), ("4", "5"), ("all", "0"), ("2", "13")):      # 주 1일 재택이면 한 달에 4일 덜 나감
+        page.select_option("#panel .wfh select", home)
+        assert work_from_home(page) == ["22", home, days]
+    expect(page.locator("#vCond")).to_have_text("월급 330만원, 월 22일, 13일 출근")
+    expect(page.locator("#sub")).to_contain_text("출근하는 날 왕복 1시간 늘어요.")
+    page.click("#panel .more button")
+    expect(page.locator("#panel .hour")).to_contain_text("시급 18,750원")
+    page.click('[data-p="cond"]')
+    assert [cost("교통비"), cost("통근 시간")] == [["4.3", "7.3"], ["8.1", "20.3"]]
+
+
+def test_office_days_typed(page):
+    # 직접 고치면 '직접 입력', 비우면 '없음'. 근무일보다 많이 나갈 수는 없고, '없음'이면 근무일을 따라감
+    two_homes(page)
+    page.click('[data-p="cond"]')
+    page.fill("#panel #go", "11")
+    assert work_from_home(page) == ["22", "self", "11"]
+    page.fill("#panel #go", "30")                         # 넘치면 치는 도중에 바로 최대로
+    assert work_from_home(page) == ["22", "self", "22"]
+    page.fill("#panel #go", "")
+    page.press("#panel #go", "Tab")
+    assert work_from_home(page) == ["22", "none", "22"]
+    page.fill("#panel #days", "20")
+    assert work_from_home(page) == ["20", "none", "20"]
+    page.select_option("#panel .wfh select", "1")         # 재택을 고른 채 근무일을 바꾸면 출근일도 다시 셈
+    page.fill("#panel #days", "26")
+    assert work_from_home(page) == ["26", "1", "22"]
+    page.fill("#panel #days", "3")
+    assert work_from_home(page) == ["3", "1", "0"]
+    page.fill("#panel #days", "22")
+    assert work_from_home(page) == ["22", "1", "18"]
+    page.select_option("#panel .wfh select", "none")
+    assert work_from_home(page) == ["22", "none", "22"]
+    page.select_option("#panel .wfh select", "self")      # 바로 숫자를 칠 수 있게 옆 칸을 비우고 옮겨 감
+    expect(page.locator("#panel #go")).to_be_focused()
+    assert work_from_home(page) == ["22", "self", ""]
+    page.keyboard.type("12")
+    assert work_from_home(page) == ["22", "self", "12"]
+    page.select_option("#panel .wfh select", "self")
+    page.press("#panel #go", "Tab")                       # 안 넣고 나오면 '없음'
+    assert work_from_home(page) == ["22", "none", "22"]
+    page.select_option("#panel .wfh select", "none")      # 한 달은 31일까지
+    page.fill("#panel #days", "40")
+    expect(page.locator("#vCond")).to_have_text("월급 330만원, 월 31일")
+    assert work_from_home(page) == ["31", "none", "31"]
+
+
+def test_fully_remote(page):
+    # 출근이 0일이면 직장이 없어도 비교하고, 통근 이야기를 하지 않음
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    page.fill("#rentB", "70")
+    expect(page.locator("#note")).to_have_text("직장을 넣으면 통근도 비교해요.")
+    page.click('[data-p="cond"]')
+    page.fill("#panel #go", "0")
+    expect(page.locator("#vCond")).to_have_text("월급 330만원, 월 22일, 0일 출근")
+    expect(page.locator("#note")).to_have_text("빈칸은 0원으로 계산했어요.")
+    pick_work(page)
+    expect(page.locator("#wayB")).to_have_text("대중교통 50분")
+    expect(page.locator("#sub")).to_have_text("\u00a0")
+    assert commute(page, "B") == ["50", "0"]
+    page.click("#panel .seg >> text=자가용")               # 교통비가 비어도 판정이 나옴
+    expect(page.locator("#say")).to_contain_text("유리해요")
+
+
+def test_typed_fare_stays(page):
+    # 직접 넣은 교통비는 출근일을 바꿔도 그대로이고, 그렇다고 알려 줌
+    two_homes(page)
+    commute(page, "A")
+    page.fill("#fare", "10")
+    expect(page.locator("#notes")).not_to_contain_text("출근일")
+    page.click('[data-p="cond"]')
+    page.select_option("#panel .wfh select", "3")
+    assert commute(page, "A") == ["20", "10"] and commute(page, "B") == ["50", "5"]
+    commute(page, "A")
+    expect(page.locator("#notes")).to_contain_text("넣은 교통비는 출근일을 바꿔도 그대로예요.")
+
+
+def test_changed_conditions_stay_open(page):
+    # 처음에는 자주 바꾸는 네 칸만. 접힌 값을 바꿨으면 다음에 열 때 펼쳐져 있음
+    page.click("#condBtn")
+    rest, more = page.locator("#startCond .rest"), page.locator("#startCond .more button")
+    expect(rest).to_be_hidden()
+    expect(more).to_have_text("더 보기")
+    more.click()
+    expect(rest).to_be_visible()
+    expect(more).to_have_text("접기")
+    two_homes(page)
+    page.click('[data-p="cond"]')
+    expect(page.locator("#panel .rest")).to_be_hidden()
+    page.click("#panel .more button")
+    page.fill("#panel #hours", "7")
+    page.click('[data-p="cond"]')
+    page.click('[data-p="cond"]')
+    expect(page.locator("#panel .rest")).to_be_visible()
+
+
 def test_time_value_is_explained(page):
     # 시간 가치가 무엇의 몇 % 인지, 언제 높게 고르는지. 처음 화면과 결과 화면 모두에서, 값을 바꾸면 따라 바뀜
     page.click("#condBtn")
+    page.click("#startCond .more button")
     hour = page.locator(".hour >> visible=true")
     expect(hour).to_contain_text("통근 1시간 = 9,375원 (시급 18,750원의 50%)")
     expect(hour).to_contain_text("출퇴근 시간이 아까울수록 시간 가치를 높게 고르세요.")
@@ -997,6 +1115,7 @@ def test_time_value_is_explained(page):
 def test_my_standard(page):
     # 집을 안 골라도 내 조건만으로 기준을 알려 줌. 조건을 바꾸면 따라 바뀌고, 돈이 안 되는 것은 빠짐
     page.click("#condBtn")
+    page.click("#startCond .more button")
     mine = page.locator(".mine >> visible=true")
     expect(mine).to_contain_text("내 기준")
     expect(mine).to_contain_text("편도 10분 멀어지면 월세가 6.9만원 싸야 본전")
@@ -1027,12 +1146,35 @@ def test_open_conditions_fit(page, width, height):
     # 처음 화면에서 조건을 펼쳐도 칸 이름이 안 잘리고 옆으로 안 넘침. PC 에서는 스크롤도 안 생김
     page.set_viewport_size({"width": width, "height": height})
     page.click("#condBtn")
+    page.click("#startCond .more button")
     assert page.evaluate("[...document.querySelectorAll('#startCond .num > span')].every(x => x.scrollWidth <= x.clientWidth || x.getBoundingClientRect().width <= x.parentElement.clientWidth)")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if width >= 1200:
         assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
         box = page.locator("#sample").bounding_box()
         assert box["y"] + box["height"] <= height
+
+
+@pytest.mark.parametrize("width", [1200, 1280, 1536, 1920])
+def test_condition_boxes_are_same_size(page, width):
+    # 조건의 여덟 칸은 크기가 모두 같고, 칸 이름과 고르는 칸의 가장 긴 글자가 잘리지 않음. 처음 화면과 결과 화면 모두
+    sizes = """where => [...document.querySelectorAll(where + ' :is(.main, .rest) :is(input, select)')].map(x => {
+        const r = x.getBoundingClientRect(), name = x.closest('.num').firstElementChild, pen = document.createElement('canvas').getContext('2d'), s = getComputedStyle(x);
+        pen.font = s.font;
+        const text = x.tagName === 'SELECT' ? Math.max(...[...x.options].map(o => pen.measureText(o.text).width)) : 0;
+        const fits = name.scrollWidth <= name.clientWidth && text <= x.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+        return [Math.round(r.width), Math.round(r.height), fits]; })"""
+    page.set_viewport_size({"width": width, "height": 730})
+    page.click("#condBtn")
+    page.click("#startCond .more button")
+    for where in ("#startCond", "#panel"):
+        if where == "#panel":
+            two_homes(page)
+            page.click('[data-p="cond"]')
+            page.click("#panel .more button")
+        boxes = page.evaluate(sizes, where)
+        assert len(boxes) == 8 and all(fits for *_, fits in boxes), (where, boxes)
+        assert max(w for w, *_ in boxes) - min(w for w, *_ in boxes) <= 1 and len({h for _, h, _ in boxes}) == 1, (where, boxes)
 
 
 def test_result_tells_gain_and_loss(page):
@@ -1483,6 +1625,7 @@ def test_rate_keeps_two_decimals(page):
     page.press("#rate", "Tab")
     assert page.input_value("#rate") == "3.75"
     page.click('[data-p="cond"]')
+    page.click("#panel .more button")
     page.fill("#saving", "3.25")
     page.press("#saving", "Tab")
     assert page.input_value("#saving") == "3.25"
