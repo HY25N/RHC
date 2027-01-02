@@ -122,6 +122,7 @@
   .say { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 20px; }
   .say h1 { font-size: clamp(34px, 5.8vh, 50px); line-height: 1.2; letter-spacing: -.025em; white-space: nowrap; }
   .say .sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 16px; } .say .sub span { white-space: nowrap; }
+  .side { text-align: right; line-height: 1.45; white-space: nowrap; } .side .mute { font-size: 14px; }
   .warn { color: var(--warn); white-space: nowrap; }
   .bars { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(6px, 1.3vh, 14px); }
   .who { display: flex; align-items: center; gap: 8px; min-height: 26px; margin-bottom: 4px; }
@@ -196,7 +197,7 @@
     .app, .app.wide { display: flex; flex-direction: column; width: 100%; max-width: 640px; margin: 0 auto; padding: 12px; }
     .app .sum { order: 1; } .app .detail { order: 2; } .app .map, .app.wide .map { order: 3; display: block; height: 230px; } .app .left { order: 4; display: flex; flex-direction: column; }
     .app.start { max-width: none; padding: 0; } .app.start .form { padding: 32px 20px; } .form h1 { font-size: 30px; } .app.start .map { height: auto; flex: 1 0 320px; display: flex; } .app.start .kmap { height: auto; }
-    .sum { padding: 22px 20px 18px; gap: 18px; } .say { grid-template-columns: minmax(0, 1fr); gap: 6px; } .say .warn { order: 1; } .say h1 { font-size: clamp(27px, 8.2vw, 38px); } h1, .say .sub span, .warn { white-space: normal !important; } .say .sub { font-size: clamp(14px, 4vw, 16px); }
+    .sum { padding: 22px 20px 18px; gap: 18px; } .say { grid-template-columns: minmax(0, 1fr); gap: 6px; } .say .side { order: 1; text-align: left; } .say h1 { font-size: clamp(27px, 8.2vw, 38px); } h1, .say .sub span, .warn { white-space: normal !important; } .say .sub { font-size: clamp(14px, 4vw, 16px); }
     .key { flex-wrap: wrap; gap: 4px 16px; } .key .end { margin-left: 0; }
     .home { padding: 8px 18px 2px; gap: 10px; } .home .num:first-child { margin: 0; } .tbl { padding: 14px 20px 6px; } .cost th, .cost td { height: 36px; }
     .how { right: 12px; width: min(330px, calc(100vw - 24px)); } .how span { white-space: normal; }
@@ -215,7 +216,7 @@
     <button class="ghost" id="howBtn" type="button" aria-expanded="false">계산 방법</button>
     <div class="how pop" id="how" hidden>
       <p><strong>실제 지출</strong><span class="mute">월세, 관리비, 공과금, 대출 이자, 교통비</span></p>
-      <p><strong>숨은 비용</strong><span class="mute">보증금 이자, 통근 시간</span></p>
+      <p><strong>숨은 비용</strong><span class="mute">보증금 이자, 통근 시간</span><span class="mute">통장에서 나가지는 않는, 추정한 값이에요</span></p>
       <p><strong>계산식</strong><span class="mute">대출 이자 = 대출 × 금리 ÷ 12</span><span class="mute">보증금 이자 = (보증금 − 대출) × 예금리 ÷ 12</span><span class="mute">통근 시간 = 시급 × 시간 가치 × 왕복 시간</span></p>
       <p><strong>시간 가치</strong><span class="mute" id="timeNote"></span></p>
       <p><strong>예금리 기본값</strong><span class="mute" id="rateNote"></span><span class="mute" id="taxNote"></span></p>
@@ -246,7 +247,7 @@
       <section class="card home" id="homeB" aria-label="B 집"></section>
     </div>
     <section class="card sum" aria-label="결과">
-      <div class="say"><h1 id="say" aria-live="polite"></h1><p class="warn" id="note"></p><p class="mute sub" id="sub"></p></div>
+      <div class="say"><h1 id="say" aria-live="polite"></h1><div class="side"><p class="mute" id="basis"></p><p class="warn" id="note"></p></div><p class="mute sub" id="sub"></p></div>
       <div class="bars" id="bars"></div>
       <div class="key mute"><span><i></i>실제 지출</span><span><i class="h"></i>숨은 비용</span><span class="end" id="size"></span></div>
     </section>
@@ -806,8 +807,9 @@ function paint() {
     const x = r[k], h = S[k], v = splitRounded([num(h.rent), num(h.mgmt) + num(h.util), x.loanInterest, x.fare, x.depositLoss, x.timeCost]), sum = (a, b) => one(v.slice(a, b).reduce((p, q) => p + q, 0));
     return [sum(0, 4), one(v[0]), h.mgmt === '' && h.util === '' ? '-' : one(v[1]), one(v[2]), one(v[3]), sum(4, 6), one(v[4]), one(v[5]), x.area ? one(x.perPyeong) : '-'];
   };
-  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : solo ? soloText(solo, r[solo].total, num(cell(solo)[0]), num(cell(solo)[5])) : resultText(cmp, both, { A: transfersOf(S.A), B: transfersOf(S.B) }, flip, ctx.days < c.days ? '출근하는 날' : '하루');
+  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : solo ? soloText(solo, num(cell(solo)[0]), r[solo].total, { interest: num(cell(solo)[6]) > 0, time: num(cell(solo)[7]) > 0 }) : resultText(cmp, both, { A: transfersOf(S.A), B: transfersOf(S.B) }, flip, ctx.days < c.days);
   $('say').textContent = say; $('sub').replaceChildren(...(sub.length ? sub : ['\u00a0']).map(x => el('span', {}, x))); if ($('mini')) $('mini').textContent = say;
+  $('basis').textContent = !waiting && (solo ? !r[solo].noCommute : both && cmp.minutes !== null) ? basisText(ctx) : '';
   const blanks = k => ({ ...S[k], noFare: noFare(S[k]) });
   $('note').textContent = solo && !waiting ? (r[solo].noCommute ? (S.work ? '통근 시간이 빠져 있어요.' : '직장을 넣으면 통근도 더해 드려요.') : S.work && S.work.approx ? '직장 위치가 대략적이에요.' : blankNote(blanks(solo), blanks(solo)))
     : !both || waiting ? '' : r.A.noCommute && r.B.noCommute ? (S.work ? '통근 시간이 빠져 있어요.' : '직장을 넣으면 통근도 비교해요.')

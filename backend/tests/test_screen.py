@@ -846,8 +846,8 @@ def test_remove_one_home(page, where):
     expect(page.locator("#homeA .x")).to_be_hidden()
     expect(page.locator("#panel")).to_be_hidden()           # 지운 집의 내용을 열어 두었으면 닫음
     expect(page.locator(".pin.A")).to_have_count(0)
-    expect(page.locator("#say")).to_have_text("B는 월 109.1만원 들어요")
-    expect(page.locator("#sub")).to_have_text("실제 지출 72.3만원에 숨은 비용 36.8만원을 더한 값이에요.")
+    expect(page.locator("#say")).to_have_text("B는 월 72.3만원 나가요")
+    expect(page.locator("#sub")).to_have_text("보증금 이자와 출퇴근 시간까지 더하면 109.1만원이에요.")
     expect(page.locator("#note")).to_have_text("빈칸은 0원으로 계산했어요.")
     expect(page.locator("#bars strong:visible")).to_have_text(["109.1만원"])
     assert page.locator("#tbl thead th:visible").all_inner_texts() == ["만원/월", "B"]
@@ -887,7 +887,7 @@ def test_remove_home_typed_by_hand(page):
     expect(page.locator("#homeB .x")).to_be_visible()
     page.click("#homeA .x")
     expect(page.locator(".sum")).to_be_visible()
-    expect(page.locator("#say")).to_have_text("B는 월 50만원 들어요")
+    expect(page.locator("#say")).to_have_text("B는 월 50만원 나가요")
     page.click("#homeB .x")
     expect(page.locator(".form")).to_be_visible()
 
@@ -899,10 +899,10 @@ def test_one_home_from_start(page):
     expect(page.locator("#sample")).to_have_text("이 집만 보기")
     page.click("#sample")
     expect(page.locator("#nameA")).to_have_text("하늘아파트")
-    expect(page.locator("#say")).to_have_text("A는 월 104.7만원 들어요")
+    expect(page.locator("#say")).to_have_text("A는 월 80만원 나가요")
     expect(page.locator("#note")).to_have_text("직장을 넣으면 통근도 더해 드려요.")
     pick_work(page)
-    expect(page.locator("#say")).to_have_text("A는 월 125.7만원 들어요")
+    expect(page.locator("#say")).to_have_text("A는 월 87.3만원 나가요")
 
 
 def test_emptied_box_removes_choice(page):
@@ -1118,7 +1118,7 @@ def test_work_from_home(page):
         page.select_option("#panel .wfh select", home)
         assert work_from_home(page) == ["22", home, days]
     expect(page.locator("#vCond")).to_have_text("월급 330만원, 월 22일, 13일 출근")
-    expect(page.locator("#sub")).to_contain_text("출근하는 날 왕복 1시간 늘어요.")
+    expect(page.locator("#sub")).to_contain_text("출근하는 날 출퇴근이 1시간 더 걸려요.")
     page.click("#panel .more button")
     expect(page.locator("#panel .hour")).to_contain_text("시급 18,750원")
     page.click('[data-p="cond"]')
@@ -1173,7 +1173,7 @@ def test_fully_remote(page):
     expect(page.locator("#note")).to_have_text("빈칸은 0원으로 계산했어요.")
     pick_work(page)
     expect(page.locator("#wayB")).to_have_text("대중교통 50분")
-    expect(page.locator("#sub")).to_have_text("\u00a0")
+    expect(page.locator("#sub")).to_have_text("나가는 돈은 월 10만원 적고, 묶이는 내 돈도 9,000만원 적어요.")
     assert commute(page, "B") == ["50", "0"]
     page.click("#panel .seg >> text=자가용")               # 교통비가 비어도 판정이 나옴
     expect(page.locator("#say")).to_contain_text("유리해요")
@@ -1291,15 +1291,88 @@ def test_condition_boxes_are_same_size(page, width):
         assert max(w for w, *_ in boxes) - min(w for w, *_ in boxes) <= 1 and len({h for _, h, _ in boxes}) == 1, (where, boxes)
 
 
+def test_result_says_what_time_was_counted_as(page):
+    # 유리하다는 금액에는 추정한 시간 값이 들어 있으므로 1시간을 얼마로 계산했는지 늘 같이 보임. 시간을 안 셌으면 말하지 않음
+    basis = page.locator("#basis")
+    two_homes(page)
+    expect(basis).to_have_text("출퇴근 1시간을 9,375원으로 계산했어요.")
+    page.click('[data-p="cond"]')
+    page.fill("#income", "660")
+    expect(basis).to_have_text("출퇴근 1시간을 18,750원으로 계산했어요.")
+    page.click("#homeA .x")
+    expect(basis).to_have_text("출퇴근 1시간을 18,750원으로 계산했어요.")
+    page.select_option("#panel .wfh select", "all")
+    expect(basis).to_have_text("")
+    expect(page.locator("#sub")).to_have_text("보증금 이자까지 더하면 62.5만원이에요.")
+    page.select_option("#panel .wfh select", "none")
+    page.click(".pin.W button")                           # 통근 시간을 모르면 센 것이 없음
+    expect(basis).to_have_text("")
+
+
 def test_result_tells_gain_and_loss(page):
-    # 싸다고 한 집을 고르면 무엇을 얻고 잃는지. A 는 왕복 40분, B 는 왕복 100분이고, 통근 시간을 빼면 A 112.0, B 74.8
+    # 유리하다고 한 집을 고르면 실제로 무엇을 얻고 잃는지. A 는 왕복 40분·보증금 1억, B 는 왕복 100분·보증금 1,000만원이고, 실제 지출은 A 87.3, B 72.3
     two_homes(page)
     expect(page.locator("#say")).to_have_text("B가 월 16.6만원 유리해요")
-    expect(page.locator("#sub")).to_have_text("B는 돈이 월 37.2만원 덜 들지만, 출퇴근 시간이 하루 왕복 1시간 늘어요.")
+    expect(page.locator("#sub")).to_have_text("나가는 돈은 월 15만원 적고, 묶이는 내 돈도 9,000만원 적어요.대신 출퇴근이 하루 1시간 더 걸려요.")
     page.fill("#rentB", "76.5")
     expect(page.locator("#say")).to_have_text("두 집이 비슷해요")
-    expect(page.locator("#sub")).to_have_text("B는 돈이 월 20.7만원 덜 들지만, 출퇴근 시간이 하루 왕복 1시간 늘어요.")
+    expect(page.locator("#sub")).to_have_text("A는 나가는 돈이 월 1.5만원 적고, 출퇴근도 하루 1시간 덜 걸려요.대신 묶이는 내 돈이 9,000만원 많아요.")
     expect(page.locator("#bars .save")).to_have_count(0)
+
+
+def read_result(page):
+    """결과 문장을 숫자로 되읽음 → {"cash": 나가는 돈(만원), "own": 묶이는 내 돈(만원), "time": 하루 출퇴근(분)}. 적으면 +, 많으면 -"""
+    got, text = {}, page.inner_text("#sub")
+    number = lambda t: float(t.replace(",", ""))
+    for amount, way in re.findall(r"나가는 돈[은이도] 월 ([\d,.]+)만원 ([적많])", text):
+        got["cash"] = number(amount) * (1 if way == "적" else -1)
+    for eok, man, way in re.findall(r"묶이는 내 돈[이도] (?:([\d,]+)억)? ?(?:([\d,]+)만)?원 ([적많])", text):
+        got["own"] = (number(eok or "0") * 10000 + number(man or "0")) * (1 if way == "적" else -1)
+    for hours, minutes, way in re.findall(r"출퇴근[이도] (?:하루 )?(?:(\d+)시간)? ?(?:(\d+)분)? (덜|더) 걸려요", text):
+        got["time"] = (int(hours or 0) * 60 + int(minutes or 0)) * (1 if way == "덜" else -1)
+    return got
+
+
+def test_result_sentence_matches_the_table(page):
+    # 보증금·월세·대출 비율·금리·시간 가치·재택을 바꿔 가며, 문장의 숫자가 늘 화면의 표와 입력칸에서 나온 것인지 봄
+    two_homes(page)
+    row = lambda name: [float(x.replace("-", "0").replace(",", "")) for x in page.locator("#cost tr", has_text=name).locator("td").all_inner_texts()]
+    seen = set()
+    for value, wfh in (("50", "none"), ("0", "none"), ("100", "3"), ("70", "all")):
+        page.click('[data-p="cond"]')
+        page.select_option("#panel .wfh select", wfh)
+        if not page.is_visible('#panel select[aria-label="시간 가치"]'):
+            page.click("#panel .more button")
+        page.select_option('#panel select[aria-label="시간 가치"]', value)
+        for a, b in (((10000, 80, 0), (1000, 60, 0)), ((20000, 0, 0), (1000, 80, 0)), ((20000, 0, 80), (1000, 80, 0)), ((50000, 0, 100), (30000, 0, 50)),
+                     ((30000, 0, 70), (9000, 0, 0)), ((1000, 50, 0), (1100, 50, 0)), ((1000, 80, 0), (1000, 40, 30)), ((5000, 50, 150), (5000, 50, 0))):
+            own = {}
+            for k, (deposit, rent, percent) in (("A", a), ("B", b)):
+                page.fill(f"#deposit{k}", str(deposit))
+                page.fill(f"#rent{k}", str(rent))
+                page.click(f'[data-p="loan"][data-k="{k}"]')
+                page.fill("#pct", str(percent))
+                own[k] = deposit * (1 - min(percent, 100) / 100)
+            say, sub = page.inner_text("#say"), page.inner_text("#sub")
+            if sub == "나가는 돈이 같아요.":                 # 비슷하고 출퇴근도 안 하면 더 말할 것이 없음
+                assert (say, wfh) == ("두 집이 비슷해요", "all") and len(set(row("실제 지출"))) == 1, (say, sub)
+                continue
+            named = re.search(r"([AB])는 ", sub)
+            who = say[0] if "유리해요" in say else named[1]
+            assert ("유리해요" in say) != bool(named), (say, sub)
+            sign = 1 if who == "A" else -1                 # 표의 차이(B − A)를 말하는 집 쪽에서 본 것으로
+            total = [float(x.removesuffix("만원").replace(",", "")) for x in page.locator("#bars strong").all_inner_texts()]
+            gap = round((total[1] - total[0]) * sign, 1)
+            assert say == f"{who}가 월 {gap:g}만원 유리해요" if "유리해요" in say else abs(gap) < 1, (say, total)
+            cash, interest, got = round((row("실제 지출")[1] - row("실제 지출")[0]) * sign, 1), (row("보증금 이자")[1] - row("보증금 이자")[0]) * sign, read_result(page)
+            assert got.get("cash", 0) == cash, (say, sub, cash)
+            assert got.get("time", 0) == (0 if wfh == "all" else 60 * sign), (say, sub)
+            if abs(interest) > .65:                        # 이자로 월 5천원 넘게 다르면 묶이는 돈을 말함 (0.15 는 반올림 몫)
+                assert got["own"] == round((own["B"] - own["A"]) * sign), (say, sub, own)
+            if abs(interest) < .35:
+                assert "own" not in got, (say, sub)
+            seen.add(re.sub(r"[\d,.]+", "#", sub))
+    assert len(seen) >= 10, seen
 
 
 def transfer_routes(lat, *rest):
@@ -1344,7 +1417,7 @@ def test_transfer_can_change_the_answer(page, monkeypatch):
     say, sub = page.locator("#say"), page.locator("#sub")
     same_rent(page, monkeypatch, near=[(6, 1), (16, 0)], far=[(11, 0)])
     expect(say).to_have_text("환승에 따라 달라요")
-    expect(sub).to_have_text("비용은 같지만, B는 출퇴근 시간을 하루 왕복 10분 아낄 수 있어요.대신 환승을 1번 해야 해요.환승 한 번이 5분보다 부담되면 A가 유리해요.")
+    expect(sub).to_have_text("나가는 돈은 같고, B는 출퇴근이 하루 10분 덜 걸려요.대신 환승을 1번 해야 해요.환승 한 번이 5분보다 부담되면 A가 유리해요.")
     page.fill("#rentA", "70")                             # 금액이 크게 다르면 환승으로는 바뀌지 않음
     expect(say).to_contain_text("B가 월 23.4만원 유리해요")
     expect(sub).not_to_contain_text("부담되면")
@@ -1378,10 +1451,11 @@ def test_direct_way_keeps_the_answer(page, monkeypatch):
 
 @pytest.mark.parametrize("width", [1200, 1280, 1366, 1536, 1920])
 def test_longest_transfer_sentence_fits(page, monkeypatch, width):
-    # 환승 문장까지 세 문장이 다 나와도 한 화면에 들어옴
+    # 좋은 점, 나쁜 점, 환승까지 네 문장이 다 나와도 한 화면에 들어옴
     same_rent(page, monkeypatch, near=[(95, 2), (130, 2)], far=[(128, 1), (136, 0)])
-    page.fill("#rentB", "65.5")
-    expect(page.locator("#sub")).to_have_text(re.compile(r"^B는 돈이 월 15\.5만원 더 들지만, 출퇴근 시간을 하루 왕복 1시간 6분 아낄 수 있어요\.대신 환승을 1번 더 해야 해요\.환승 한 번이 \d+분보다 부담되면, 환승 없이 136분 걸리는 A가 유리해요\.$"))
+    page.fill("#rentB", "64.7")
+    page.fill("#depositB", "1300")
+    expect(page.locator("#sub")).to_have_text(re.compile(r"^B는 출퇴근이 하루 1시간 6분 덜 걸려요\.대신 나가는 돈은 월 14\.7만원 많고, 묶이는 내 돈도 300만원 많아요\.환승도 1번 더 해야 해요\.환승 한 번이 \d+분보다 부담되면, 환승 없이 136분 걸리는 A가 유리해요\.$"))
     assert check_windows(page, width) == []
 
 
@@ -1392,8 +1466,9 @@ def test_long_result_fits(page, monkeypatch, width):
     pick_work(page)
     pick(page, "A", "하늘")
     pick(page, "B", "바다")
-    page.fill("#depositB", "123456")                      # 멀고 비싼 B → "A 는 싸고 가깝다"가 가장 긴 문장
-    expect(page.locator("#sub")).to_have_text(re.compile(r"^A는 돈도 월 [\d,.]+만원 덜 들고, 출퇴근 시간도 하루 왕복 2시간 30분 아낄 수 있어요\.환승도 없어요\.$"))
+    page.fill("#rentB", "234.5")
+    page.fill("#depositB", "123456")                      # 멀고 비싼 B → A 가 셋 다 나은 것이 가장 긴 한 문장
+    expect(page.locator("#sub")).to_have_text(re.compile(r"^나가는 돈은 월 [\d,.]+만원 적고, 묶이는 내 돈도 11억 3,456만원 적고, 출퇴근도 하루 2시간 30분 덜 걸려요\.환승도 없어요\.$"))
     assert check_windows(page, width) == []
 
 

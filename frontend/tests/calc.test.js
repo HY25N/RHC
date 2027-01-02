@@ -51,7 +51,7 @@ test('new formula yongsan', () => {
   near(a.cash, 105.521, 0.001);
   near(a.hidden, 27.815625, 1e-9);
   near(a.total, 133.336, 0.001);
-  near(a.nonTime, 114.774, 0.001);
+  near(a.own, 3750, 1e-9);                      // 보증금에서 대출을 뺀, 묶이는 내 돈
   near(b.cash, 47, 1e-9);
   near(b.depositLoss, 8.690535, 1e-9);
   near(b.hidden, 39.628035, 1e-9);
@@ -84,7 +84,7 @@ test('loan larger than deposit', () => {
 test('empty inputs give zeros', () => {
   const zero = { name: '', deposit: 0, loanAmount: 0, loanRate: 0, rent: 0, mgmt: 0, util: 0, commuteMin: 0, fare: 0 };
   const r = calc.calcListing(zero, ctx50);
-  for (const k of ['fixed', 'loanInterest', 'depositLoss', 'fare', 'commuteHours', 'timeCost', 'cash', 'hidden', 'total', 'nonTime'])
+  for (const k of ['fixed', 'loanInterest', 'depositLoss', 'fare', 'commuteHours', 'timeCost', 'cash', 'hidden', 'total'])
     assert.equal(r[k], 0, k);
 });
 
@@ -117,7 +117,8 @@ test('compare yongsan', () => {
   const c = calc.compareListings(yA(), yB());
   assert.equal(c.winner, 'B');
   near(c.diff, 46.7, 1e-9);                       // 화면에 적힌 두 합계 133.3 과 86.6 의 차이
-  near(c.money, -59.1, 1e-9);                     // 통근 시간을 뺀 비용은 A 가 114.8, B 가 55.7
+  near(c.cash, -58.5, 1e-9);                      // 표의 '실제 지출'은 A 가 105.5, B 가 47.0
+  assert.equal(c.own, -228);                      // 묶이는 내 돈은 A 가 3,750만원, B 가 3,522만원
   assert.equal(c.minutes, 36);                    // 왕복 54분과 90분 → 하루에 A 가 36분 덜 걸림
 });
 
@@ -125,14 +126,14 @@ test('fast side also cheaper', () => {
   const a = calc.calcListing({ ...B, commuteMin: 10, fare: 5 }, ctx50), b = yB();   // 같은 집인데 A 가 통근도 짧고 교통비도 적음
   const c = calc.compareListings(a, b);
   assert.equal(c.winner, 'A');
-  assert.ok(c.money > 0 && c.minutes > 0);
+  assert.ok(c.cash > 0 && c.minutes > 0);
 });
 
 test('identical listings', () => {
   const a = yA(), b = yA();
   const c = calc.compareListings(a, b);
   assert.equal(c.winner, null);
-  assert.deepEqual([c.diff, c.money, c.minutes], [0, 0, 0]);
+  assert.deepEqual([c.diff, c.cash, c.own, c.minutes], [0, 0, 0, 0]);
 });
 
 test('less than 10,000 won a month apart is a tie', () => {
@@ -193,23 +194,81 @@ test('zero commute that was typed in is a real value', () => {
   assert.equal(calc.compareListings(home, b).minutes, 90);
 });
 
-test('sentence always explains the verdict', () => {
-  // 무작위 두 집 5,000쌍 (늘 같은 순서): 싸다고 한 집은 돈이든 시간이든 하나는 나아야 하고, 문장의 방향이 숫자와 맞아야 함
-  let seed = 1;
-  const rnd = max => { seed = seed * 48271 % 2147483647; return seed % (max + 1); };
-  const home = () => ({ name: '집', deposit: rnd(50000), loanAmount: rnd(50000), loanRate: rnd(60) / 10, rent: rnd(300), mgmt: rnd(40), util: rnd(30), commuteMin: rnd(120), fare: rnd(30) });
-  const seen = new Set();
-  for (let i = 0; i < 5000; i++) {
-    const [a, b] = [home(), home()].map(x => calc.calcListing(x, { ...ctx50, timeValue: [0, 50, 100][i % 3] })), c = calc.compareListings(a, b);
-    if (!c.winner || !c.minutes) continue;                 // 비슷하거나 통근 시간이 같으면 다른 문장
-    const [w, o] = c.winner === 'A' ? [a, b] : [b, a], text = calc.resultText(c, true).sub[0];
-    assert.ok(w.total < o.total);
-    assert.equal(/만원 덜 들/.test(text), c.winner === 'A' ? c.money > 0 : c.money < 0, text);
-    assert.equal(/아낄 수/.test(text), w.dayMinutes < o.dayMinutes, text);
-    assert.equal(/늘어요/.test(text), w.dayMinutes > o.dayMinutes, text);
-    seen.add(text.replace(/[\d,.]+/g, '#'));
+test('own money is told only when its interest matters', () => {
+  // 묶이는 내 돈(보증금 - 대출)의 차이는 이자로 월 5천원 넘게 다를 때만 말함. 1만원이면 대출 없이 405만원, 5천원이면 203만원
+  const at = (a, b) => calc.compareListings(...[a, b].map(x => calc.calcListing({ ...B, ...x }, ctx50))).own;
+  assert.equal(at({ deposit: 1000 }, { deposit: 1200 }), 0);
+  assert.equal(at({ deposit: 1000 }, { deposit: 1300 }), 300);
+  assert.equal(at({ deposit: 1300 }, { deposit: 1000 }), -300);
+  assert.equal(at({ deposit: 20000, loanAmount: 20000 }, { deposit: 3000 }), 3000);          // 보증금은 커도 모두 대출이면 내 돈은 안 묶임
+  assert.equal(at({ deposit: 20000, loanAmount: 30000 }, { deposit: 3000 }), 3000);          // 대출을 보증금보다 크게 넣어도
+});
+
+// 문장을 숫자로 되읽음. 못 읽는 말이 하나라도 있으면 실패 → 새 문구가 생기면 여기도 고쳐야 함
+function readBack(sub) {
+  const won = t => { const m = /^(?:([\d,]+)억)?\s*(?:([\d,]+)만)?원$/.exec(t); assert.ok(m && (m[1] || m[2]), t); return Number((m[1] || '0').replace(/,/g, '')) * 10000 + Number((m[2] || '0').replace(/,/g, '')); };
+  const mins = t => { const m = /^(?:(\d+)시간)?\s*(?:(\d+)분)?$/.exec(t); assert.ok(m && (m[1] || m[2]), t); assert.ok(!m[2] || Number(m[2]) < 60, t); return Number(m[1] || 0) * 60 + Number(m[2] || 0); };
+  const got = { who: null, cash: null, own: null, minutes: null, order: [] };
+  const put = (key, value, bad) => { assert.equal(got[key], null, '같은 말을 두 번: ' + sub.join(' ')); got[key] = value; got.order.push(bad ? '-' : value ? '+' : '0'); };
+  for (let line of sub) {
+    const but = line.startsWith('대신 ');
+    line = line.replace(/^대신 /, '').replace(/^나가는 돈은 같고, /, () => { put('cash', 0); return ''; }).replace(/^([AB])는 /, (_, k) => { got.who = k; return ''; });
+    for (const part of line.replace(/\.$/, '').split(', ')) {
+      let m;
+      if (m = /^나가는 돈[은이] 월 ([\d,.]+)만원 (적|많)(고|아요|어요)$/.exec(part)) put('cash', Number(m[1].replace(/,/g, '')) * (m[2] === '적' ? 1 : -1), but);
+      else if (m = /^묶이는 내 돈[이도] (.+?) (적|많)(고|아요|어요)$/.exec(part)) put('own', won(m[1]) * (m[2] === '적' ? 1 : -1), but);
+      else if (m = /^출퇴근[이도] 하루 (.+) (덜|더) 걸려요$/.exec(part)) put('minutes', mins(m[1]) * (m[2] === '덜' ? 1 : -1), but);
+      else if (part === '출퇴근 시간은 같아요') put('minutes', 0);
+      else assert.fail('못 읽는 말: ' + part + ' ← ' + sub.join(' '));
+      if (m) assert.equal(/적어요|많아요|걸려요|적고|많고/.test(part), true, part);              // '적아요', '많어요' 같은 말이 없음
+    }
   }
-  assert.ok(seen.size >= 4, [...seen].join(' / '));
+  return got;
+}
+
+test('the sentences say exactly what the numbers say', () => {
+  // 무작위 두 집 40,000쌍 (늘 같은 순서). 정답은 calcListing 을 안 쓰고 여기서 따로 계산함: 문장의 숫자·방향이 맞고, 적힌 것만으로 왜 유리한지 알 수 있어야 함
+  let seed = 7;
+  const rnd = max => { seed = seed * 48271 % 2147483647; return seed % (max + 1); }, one = list => list[rnd(list.length - 1)], r1 = n => Math.round(n * 10) / 10;
+  const home = () => {
+    const jeonse = rnd(2) === 0, deposit = jeonse ? rnd(600) * 100 : rnd(150) * 100;
+    return { name: '집', deposit, loanAmount: deposit * one([0, 0, 0, 30, 50, 75, 80, 100, 120]) / 100, loanRate: one([0, 2, 3.5, 4.2, 6]), rent: jeonse ? 0 : rnd(150), mgmt: rnd(25), util: rnd(15), commuteMin: rnd(110), fare: rnd(300) / 10, area: 0 };
+  };
+  const seen = {}, count = key => { seen[key] = (seen[key] || 0) + 1; };
+  for (let i = 0; i < 40000; i++) {
+    const ctx = { days: one([22, 22, 20, 13, 9, 1]), hourly: one([1.07, 1.875, 3.2]), timeValue: one([0, 30, 50, 70, 100]), savingRate: one([0, 2, 3.5, 5]) };
+    const x = { A: home(), B: home() };
+    if (rnd(9) === 0) x.B = { ...x.A, rent: x.A.rent + rnd(2) };                                      // 거의 같은 두 집
+    if (rnd(9) === 0) x.B.commuteMin = x.A.commuteMin;
+    if (rnd(9) === 0) x.B = { ...x.A, commuteMin: x.B.commuteMin };
+    if (rnd(19) === 0) x.B = { ...x.A, deposit: x.A.deposit + rnd(400), loanAmount: 0 };
+    const t = {};
+    for (const k of 'AB') {
+      const h = x[k], loan = Math.min(h.loanAmount, h.deposit), half = v => Math.abs(v * 10 % 1 - .5) < 1e-6;
+      const interest = (h.deposit - loan) * ctx.savingRate / 1200 * .846, time = h.commuteMin / 30 * ctx.days * ctx.hourly * ctx.timeValue / 100;
+      const cash = () => h.rent + h.mgmt + h.util + h.fare + loan * h.loanRate / 1200;
+      while (half(cash()) || half(cash() + interest + time)) h.rent += .02;                          // 딱 x.x5 는 더하는 차례에 따라 반올림이 갈림(컴퓨터의 소수 오차)
+      t[k] = { cash: cash(), interest, time, own: h.deposit - loan, minutes: h.commuteMin * 2, total: cash() + interest + time };
+    }
+    const cmp = calc.compareListings(calc.calcListing(x.A, ctx), calc.calcListing(x.B, ctx)), { say, sub } = calc.resultText(cmp, true);
+    const gap = r1(r1(t.B.total) - r1(t.A.total)), win = Math.abs(gap) < 1 ? null : gap > 0 ? 'A' : 'B', where = JSON.stringify({ x, ctx, say, sub });
+    assert.equal(say, win ? `${win}가 월 ${Math.abs(gap).toLocaleString('ko-KR')}만원 유리해요` : '두 집이 비슷해요', where);
+    if (!win && /^(나가는 돈도 출퇴근 시간도 같아요\.)$/.test(sub.join(' '))) { assert.ok(r1(t.A.cash) === r1(t.B.cash) && t.A.minutes === t.B.minutes, where); count('모두 같음'); continue; }
+    const got = readBack(sub), who = win || got.who;
+    assert.ok(who && (win ? got.who === null : true), where);                                       // 큰 글씨에 집이 없으면 아래 줄에서 말함
+    const w = t[who], o = t[who === 'A' ? 'B' : 'A'], cash = r1(r1(o.cash) - r1(w.cash)), own = Math.round(o.own - w.own), minutes = o.minutes - w.minutes, interest = o.interest - w.interest;
+    assert.equal(got.cash === null ? 0 : got.cash, cash, where);
+    assert.equal(got.minutes === null ? 0 : got.minutes, minutes, where);
+    if (got.own !== null) assert.equal(got.own, own, where);
+    else assert.ok(Math.abs(interest) < .56, where);                                                // 말하지 않은 이자는 월 5천원쯤보다 작음 (0.1 은 반올림)
+    if (got.own !== null) assert.ok(Math.abs(interest) > .44, where);
+    assert.match(got.order.join(''), /^0?\+*0?-*$/, where);                                           // 좋은 점 먼저, 나쁜 점은 '대신' 뒤에
+    for (const [v, said] of [[cash, got.cash], [own, got.own], [minutes, got.minutes]]) if (said) assert.equal(said > 0, v > 0, where);
+    assert.ok(sub.filter(s => s.startsWith('대신 ')).length === (Math.min(got.cash, got.own, got.minutes) < 0 ? 1 : 0), where);
+    if (win) assert.ok((got.cash > 0 && cash > 0) || (got.minutes > 0 && w.time < o.time) || (got.own > 0 && interest > 0), '왜 유리한지 안 보임 ' + where);
+    count(got.order.join('') + (win ? '' : ' 비슷'));
+  }
+  assert.ok(Object.keys(seen).length >= 12 && Object.values(seen).every(n => n >= 3), JSON.stringify(seen));
 });
 
 // 면적 · 평 환산 · 면적 경고 (1평 = 400/121 ㎡ ≈ 3.3058㎡)
@@ -327,57 +386,86 @@ test('splitRounded parts add up to the rounded total', () => {
   }
 });
 
-// money: 통근 시간을 뺀 비용이 A 가 그만큼 쌈(만원), minutes: 하루 통근이 A 가 그만큼 짧음(분)
-const cmp = (kw = {}) => ({ winner: 'A', diff: 3.8, money: -10, minutes: 40, areaGap: null, noCommute: null, ...kw });
-const sub = (kw, transfers) => calc.resultText(cmp(kw), true, transfers).sub.join(' ');
+// cash: 나가는 돈이 A 가 그만큼 적음(만원), own: 묶이는 내 돈이 A 가 그만큼 적음(만원, 이자가 작으면 0), minutes: 하루 통근이 A 가 그만큼 짧음(분)
+const cmp = (kw = {}) => ({ winner: 'A', diff: 17.6, cash: -3.7, own: 0, minutes: 62, areaGap: null, noCommute: null, ...kw });
+const sub = (kw, transfers, flip, home) => calc.resultText(cmp(kw), true, transfers, flip, home).sub.join(' ');
 
-test('resultText: what the cheaper home gives and takes', () => {
-  assert.deepEqual(calc.resultText(cmp(), true), { say: 'A가 월 3.8만원 유리해요', sub: ['A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 왕복 40분 아낄 수 있어요.'] });
-  assert.equal(sub({ winner: 'B', diff: 56.7, money: -67.8, minutes: 32 }), 'B는 돈이 월 67.8만원 덜 들지만, 출퇴근 시간이 하루 왕복 32분 늘어요.');
-  assert.equal(sub({ diff: 23.8, money: 10 }), 'A는 돈도 월 10만원 덜 들고, 출퇴근 시간도 하루 왕복 40분 아낄 수 있어요.');
-  assert.equal(sub({ diff: 3.4, money: 0, minutes: 10 }), '비용은 같지만, A는 출퇴근 시간을 하루 왕복 10분 아낄 수 있어요.');
-  assert.equal(sub({ diff: 10, money: 10, minutes: 0 }), '출퇴근 시간은 같아요.');
-  assert.equal(sub({ diff: 10, money: 10, minutes: null }), '');                                     // 직장을 아직 안 넣음
-  assert.equal(sub({ minutes: 80 }), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 왕복 1시간 20분 아낄 수 있어요.');
-  assert.match(sub({ minutes: 60 }), /하루 왕복 1시간 아낄/);
-  assert.equal(sub({ minutes: 120 }), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 왕복 2시간 아낄 수 있어요.');
+test('resultText: good points first, then what it costs', () => {
+  assert.deepEqual(calc.resultText(cmp(), true), { say: 'A가 월 17.6만원 유리해요', sub: ['출퇴근이 하루 1시간 2분 덜 걸려요.', '대신 나가는 돈은 월 3.7만원 많아요.'] });
+  // B 가 이기면 숫자의 방향이 뒤집힘
+  assert.equal(sub({ winner: 'B', cash: -15, own: -9000, minutes: 60 }), '나가는 돈은 월 15만원 적고, 묶이는 내 돈도 9,000만원 적어요. 대신 출퇴근이 하루 1시간 더 걸려요.');
+  assert.equal(sub({ winner: 'B', cash: 25, own: -29000, minutes: 60 }), '묶이는 내 돈이 2억 9,000만원 적어요. 대신 나가는 돈은 월 25만원 많고, 출퇴근도 하루 1시간 더 걸려요.');
 });
 
-test('resultText: a tie still tells the difference', () => {
-  const tie = (money, minutes) => calc.resultText(cmp({ winner: null, diff: 0.8, money, minutes }), true);
-  assert.deepEqual(tie(13, -40), { say: '두 집이 비슷해요', sub: ['A는 돈이 월 13만원 덜 들지만, 출퇴근 시간이 하루 왕복 40분 늘어요.'] });
-  assert.equal(tie(-13, 40).sub[0], 'B는 돈이 월 13만원 덜 들지만, 출퇴근 시간이 하루 왕복 40분 늘어요.');
-  assert.equal(tie(0.4, 1).sub[0], 'A는 돈도 월 0.4만원 덜 들고, 출퇴근 시간도 하루 왕복 1분 아낄 수 있어요.');
-  assert.equal(tie(0, -2).sub[0], '비용은 같지만, B는 출퇴근 시간을 하루 왕복 2분 아낄 수 있어요.');
-  assert.equal(tie(0.8, 0).sub[0], '출퇴근 시간도 같아요.');
-  assert.equal(tie(0.8, null).sub[0], '한 달 비용이 거의 같아요.');
+test('resultText: every mix of better and worse', () => {
+  const all = (cash, own, minutes) => sub({ cash, own, minutes });
+  const C = '나가는 돈은 월 10만원', M = '하루 40분';
+  assert.equal(all(10, 500, 40), `${C} 적고, 묶이는 내 돈도 500만원 적고, 출퇴근도 ${M} 덜 걸려요.`);
+  assert.equal(all(10, 500, -40), `${C} 적고, 묶이는 내 돈도 500만원 적어요. 대신 출퇴근이 ${M} 더 걸려요.`);
+  assert.equal(all(10, -500, 40), `${C} 적고, 출퇴근도 ${M} 덜 걸려요. 대신 묶이는 내 돈이 500만원 많아요.`);
+  assert.equal(all(10, -500, -40), `${C} 적어요. 대신 묶이는 내 돈이 500만원 많고, 출퇴근도 ${M} 더 걸려요.`);
+  assert.equal(all(-10, 500, 40), `묶이는 내 돈이 500만원 적고, 출퇴근도 ${M} 덜 걸려요. 대신 ${C} 많아요.`);
+  assert.equal(all(-10, 500, -40), `묶이는 내 돈이 500만원 적어요. 대신 ${C} 많고, 출퇴근도 ${M} 더 걸려요.`);
+  assert.equal(all(-10, -500, 40), `출퇴근이 ${M} 덜 걸려요. 대신 ${C} 많고, 묶이는 내 돈도 500만원 많아요.`);
+  assert.equal(all(10, 0, 40), `${C} 적고, 출퇴근도 ${M} 덜 걸려요.`);
+  assert.equal(all(10, 0, -40), `${C} 적어요. 대신 출퇴근이 ${M} 더 걸려요.`);
 });
 
-test('resultText: transfers follow the commute sentence', () => {
-  // 01-01 사용자가 정한 표. 줄마다: 문장이 말하는 집(A)의 환승이 B 보다 많음(B 는 0번) · 많음(B 도 있음) · 0번 · 적음
+test('resultText: something is the same', () => {
+  assert.equal(sub({ cash: 0, minutes: 10 }), '나가는 돈은 같고, 출퇴근이 하루 10분 덜 걸려요.');
+  assert.equal(sub({ cash: 0, own: 500, minutes: -10 }), '나가는 돈은 같고, 묶이는 내 돈이 500만원 적어요. 대신 출퇴근이 하루 10분 더 걸려요.');
+  assert.equal(sub({ cash: 10, minutes: 0 }), '나가는 돈은 월 10만원 적어요. 출퇴근 시간은 같아요.');
+  assert.equal(sub({ cash: 80, own: -19000, minutes: 0 }), '나가는 돈은 월 80만원 적어요. 대신 묶이는 내 돈이 1억 9,000만원 많아요.');
+  assert.equal(sub({ cash: 10, minutes: null }), '나가는 돈은 월 10만원 적어요.');                       // 직장을 아직 안 넣었거나 모두 재택: 출퇴근은 말하지 않음
+  assert.equal(sub({ cash: 80, own: -19000, minutes: null }), '나가는 돈은 월 80만원 적어요. 대신 묶이는 내 돈이 1억 9,000만원 많아요.');
+});
+
+test('resultText: amounts and times are easy to read', () => {
+  const own = n => /내 돈이 (.+) 많/.exec(sub({ cash: 99, own: -n }))[1], time = n => /하루 (.+) 덜/.exec(sub({ minutes: n }))[1];
+  assert.deepEqual([203, 9999, 10000, 10001, 29000, 120000].map(own), ['203만원', '9,999만원', '1억원', '1억 1만원', '2억 9,000만원', '12억원']);
+  assert.deepEqual([1, 59, 60, 61, 120].map(time), ['1분', '59분', '1시간', '1시간 1분', '2시간']);
+});
+
+test('resultText: a tie says which home it talks about', () => {
+  const tie = (cash, minutes, own = 0) => calc.resultText(cmp({ winner: null, diff: 0.8, cash, own, minutes }), true);
+  assert.deepEqual(tie(13, -40), { say: '두 집이 비슷해요', sub: ['A는 나가는 돈이 월 13만원 적어요.', '대신 출퇴근이 하루 40분 더 걸려요.'] });
+  const text = (...x) => tie(...x).sub.join(' ');
+  assert.equal(text(-13, 40), 'B는 나가는 돈이 월 13만원 적어요. 대신 출퇴근이 하루 40분 더 걸려요.');          // 나가는 돈이 적은 집을 말함
+  assert.equal(text(0.4, 1), 'A는 나가는 돈이 월 0.4만원 적고, 출퇴근도 하루 1분 덜 걸려요.');
+  assert.equal(text(0, -2), '나가는 돈은 같고, B는 출퇴근이 하루 2분 덜 걸려요.');
+  assert.equal(text(0.8, 0), 'A는 나가는 돈이 월 0.8만원 적어요. 출퇴근 시간은 같아요.');
+  assert.equal(text(0.8, null), 'A는 나가는 돈이 월 0.8만원 적어요.');
+  assert.equal(text(-5, 0, 2000), 'B는 나가는 돈이 월 5만원 적어요. 대신 묶이는 내 돈이 2,000만원 많아요.');
+  assert.equal(text(0, 0, -300), '나가는 돈은 같고, B는 묶이는 내 돈이 300만원 적어요. 출퇴근 시간은 같아요.');
+  assert.equal(text(0, 0), '나가는 돈도 출퇴근 시간도 같아요.');
+  assert.equal(text(0, null), '나가는 돈이 같아요.');
+});
+
+test('resultText: transfers follow the last sentence', () => {
+  // 줄마다: 말하는 집(A)의 환승이 B 보다 많음(B 는 0번) · 많음(B 도 있음) · 0번 · 적음
   const counts = [{ A: 1, B: 0 }, { A: 2, B: 1 }, { A: 0, B: 1 }, { A: 1, B: 2 }];
-  const all = kw => counts.map(x => calc.resultText(cmp(kw), true, x).sub[1]);
-  const near = ['대신 환승을 1번 해야 해요.', '대신 환승을 1번 더 해야 해요.', '환승은 없어요.', '환승이 1번뿐이에요.'];
-  const far = ['환승도 1번 해야 해요.', '환승도 1번 더 해야 해요.', '대신 환승은 없어요.', '대신 환승은 1번이에요.'];
-  const good = [near[0], near[1], '환승도 없어요.', '환승도 1번뿐이에요.'];
-  assert.deepEqual(all(), near);                                                                     // ① 더 들지만 가까움
-  assert.deepEqual(all({ money: 0 }), near);                                                         // ② 비용은 같고 가까움
-  assert.deepEqual(all({ money: 10 }), good);                                                        // ③ 덜 들고 가까움
-  assert.deepEqual(all({ money: 50, minutes: -30 }), far);                                           // ④ 덜 들지만 멂
-  const same = ['A는 환승을 1번 해야 해요.', 'A는 환승을 1번 더 해야 해요.', 'A는 환승이 없어요.', 'A는 환승이 1번뿐이에요.'];
-  assert.deepEqual(all({ money: 10, minutes: 0 }), ['대신 ' + same[0], '대신 ' + same[1], same[2], same[3]]);          // ⑤ 출퇴근 시간이 같음
-  const tie = { winner: null, diff: 0.8 };                                                           // ⑥ 비슷함: 위와 같고, 출퇴근 시간도 같으면 좋은 점이 없으므로 '다만'
-  assert.deepEqual(all({ ...tie, money: 13, minutes: -40 }), far);
-  assert.deepEqual(all({ ...tie, money: 0, minutes: 2 }), near);
-  assert.deepEqual(all({ ...tie, money: 0.4, minutes: 1 }), good);
-  assert.deepEqual(all({ ...tie, money: 0.8, minutes: 0 }), ['다만 ' + same[0], '다만 ' + same[1], same[2], same[3]]);
+  const all = kw => counts.map(x => calc.resultText(cmp(kw), true, x).sub.slice(-1)[0]);
+  const good = ['대신 환승을 1번 해야 해요.', '대신 환승을 1번 더 해야 해요.', '환승도 없어요.', '환승도 1번뿐이에요.'];           // 앞이 좋은 점으로 끝남
+  const bad = ['환승도 1번 해야 해요.', '환승도 1번 더 해야 해요.', '환승은 없어요.', '환승은 1번뿐이에요.'];                       // 앞이 '대신 …'으로 끝남 → '대신'을 두 번 쓰지 않음
+  const same = [good[0], good[1], bad[2], bad[3]];                                                    // 앞이 '출퇴근 시간은 같아요'로 끝남
+  for (const tie of [{}, { winner: null, diff: .8 }]) {
+    assert.deepEqual(all({ ...tie, cash: 10, minutes: 40 }), good);
+    assert.deepEqual(all({ ...tie, cash: 0, minutes: 40 }), good);
+    assert.deepEqual(all({ ...tie, cash: 10, minutes: -40 }), bad);
+    assert.deepEqual(all({ ...tie, cash: 10, own: -500, minutes: 40 }), bad);
+    assert.deepEqual(all({ ...tie, cash: 10, own: -500, minutes: 0 }), bad);
+    assert.deepEqual(all({ ...tie, cash: 10, minutes: 0 }), same);
+  }
+  assert.deepEqual(all({}), bad);
+  assert.deepEqual(all({ winner: null, cash: 0, minutes: 0 }), ['다만 A는 환승을 1번 해야 해요.', '다만 A는 환승을 1번 더 해야 해요.', 'A는 환승이 없어요.', 'A는 환승이 1번뿐이에요.']);      // 두 집이 똑같아 어느 집인지 아직 안 말함
 });
 
 test('resultText: transfers of the home being told, only when they differ', () => {
-  const last = (transfers, kw) => calc.resultText(cmp(kw), true, transfers).sub[1];
-  assert.equal(last({ A: 0, B: 1 }, { winner: 'B', money: 0, minutes: -10 }), '대신 환승을 1번 해야 해요.');
-  assert.equal(last({ A: 0, B: 1 }, { winner: null, money: -13, minutes: 40 }), '환승도 1번 해야 해요.');
-  for (const same of [{ A: 0, B: 0 }, { A: 1, B: 1 }, { A: null, B: 1 }, { A: 1, B: null }, undefined]) assert.equal(last(same), undefined);
+  const lines = (transfers, kw) => calc.resultText(cmp(kw), true, transfers).sub;
+  assert.equal(lines({ A: 0, B: 1 }, { winner: 'B', cash: 0, minutes: -10 }).slice(-1)[0], '대신 환승을 1번 해야 해요.');
+  assert.equal(lines({ A: 0, B: 1 }, { winner: null, cash: -13, minutes: 40 }).slice(-1)[0], '환승도 1번 해야 해요.');
+  for (const same of [{ A: 0, B: 0 }, { A: 1, B: 1 }, { A: null, B: 1 }, { A: 1, B: null }, undefined]) assert.equal(lines(same).join('').includes('환승'), false);
+  assert.equal(lines({ A: 1, B: 0 }, { cash: 10, minutes: null }).join('').includes('환승'), false);      // 출근을 안 하면 환승도 없음
 });
 
 test('resultText: one commute missing, no money yet', () => {
@@ -461,12 +549,36 @@ test('transferFlip: what it says is true for random homes', () => {
 });
 
 test('resultText: transfers could change the answer', () => {
-  const say = (f, kw, transfers = { A: 1, B: 0 }) => calc.resultText(cmp({ money: 0, minutes: 10, ...kw }), true, transfers, f);
-  assert.deepEqual(say({ home: 'B', minutes: 5, way: null }), { say: '환승에 따라 달라요',
-    sub: ['비용은 같지만, A는 출퇴근 시간을 하루 왕복 10분 아낄 수 있어요.', '대신 환승을 1번 해야 해요.', '환승 한 번이 5분보다 부담되면 B가 유리해요.'] });
-  assert.equal(say({ home: 'B', minutes: 8, way: way(57, 0) }, {}, { A: 2, B: 2 }).sub[1], '환승 한 번이 8분보다 부담되면, 환승 없이 57분 걸리는 B가 유리해요.');
-  assert.equal(say({ home: 'B', minutes: 8, way: way(57, 1) }, {}, { A: 2, B: 2 }).sub[1], '환승 한 번이 8분보다 부담되면, 환승 1번에 57분 걸리는 B가 유리해요.');
-  assert.equal(say(null).say, 'A가 월 3.8만원 유리해요');
+  const say = (f, kw, transfers = { A: 1, B: 0 }) => calc.resultText(cmp({ cash: 0, minutes: 10, ...kw }), true, transfers, f);
+  assert.deepEqual(say({ home: 'B', minutes: 5, way: null }), { say: '환승에 따라 달라요',                    // 큰 글씨에 집이 없으므로 아래 줄에서 어느 집인지 말함
+    sub: ['나가는 돈은 같고, A는 출퇴근이 하루 10분 덜 걸려요.', '대신 환승을 1번 해야 해요.', '환승 한 번이 5분보다 부담되면 B가 유리해요.'] });
+  assert.deepEqual(say({ home: 'B', minutes: 5, way: null }, { cash: -3, minutes: 40 }).sub.slice(0, 2), ['A는 출퇴근이 하루 40분 덜 걸려요.', '대신 나가는 돈은 월 3만원 많아요.']);
+  const last = (...x) => say(...x).sub.slice(-1)[0];
+  assert.equal(last({ home: 'B', minutes: 8, way: way(57, 0) }, {}, { A: 2, B: 2 }), '환승 한 번이 8분보다 부담되면, 환승 없이 57분 걸리는 B가 유리해요.');
+  assert.equal(last({ home: 'B', minutes: 8, way: way(57, 1) }, {}, { A: 2, B: 2 }), '환승 한 번이 8분보다 부담되면, 환승 1번에 57분 걸리는 B가 유리해요.');
+  assert.equal(say(null).say, 'A가 월 17.6만원 유리해요');
+});
+
+test('resultText: every combination reads well', () => {
+  // 돈·묶이는 돈·시간·환승·재택의 모든 조합: '대신'은 한 번만, 큰 글씨에 집이 없으면 아래 줄에서 한 번 말하고, 깨진 글자가 없음
+  let n = 0;
+  for (const winner of ['A', 'B', null]) for (const cash of [-12.3, 0, 12.3]) for (const own of [-10500, 0, 300]) for (const minutes of [-61, 0, 40, null])
+    for (const ways of [{}, { A: 1, B: 1 }, { A: 2, B: 0 }, { A: 0, B: 2 }, { A: 2, B: 1 }, { A: 1, B: 2 }]) for (const home of [false, true]) for (const flips of [false, true]) {
+      const flip = flips && winner ? { home: winner === 'A' ? 'B' : 'A', minutes: 5, way: null } : null, side = winner === 'B' ? -1 : 1;
+      if (winner && !(cash * side > 0 || own * side > 0 || minutes * side > 0)) continue;                 // 좋은 점이 없는 집은 이길 수 없음 (위의 무작위 검사)
+      const { say, sub } = calc.resultText(cmp({ winner, cash, own, minutes }), true, ways, flip, home), text = sub.join(' '), body = flip ? sub.slice(0, -1).join(' ') : text, where = JSON.stringify({ winner, cash, own, minutes, ways, home, text });
+      assert.ok(sub.length >= 1 && sub.length <= 4, where);
+      assert.ok((text.match(/대신/g) || []).length <= 1, where);
+      assert.doesNotMatch(say + text, /undefined|NaN|null|false|  |\.\.|,\.|-\d/, where);
+      assert.ok(sub.every(x => /^\S.*요\.$/.test(x)), where);
+      assert.ok(!text.includes('나가는 돈이') || /는 나가는 돈이|^나가는 돈이 같아요/.test(text), where);              // '돈이'는 'A는' 바로 뒤에서만. '대신 나가는 돈이'는 어색함
+      const same = !cash && !own && !minutes, named = (body.match(/[AB]는 /g) || []).length;
+      assert.equal(named, same ? (body.includes('환승') ? 1 : 0) : /[AB]가/.test(say) ? 0 : 1, where);
+      assert.equal(body.includes('환승'), minutes !== null && ways.A !== undefined && ways.A !== ways.B, where);
+      assert.equal(text.includes('출근하는 날'), home && !!minutes, where);
+      n += 1;
+    }
+  assert.ok(n > 1500, String(n));
 });
 
 test('transferText', () => {
@@ -526,16 +638,24 @@ test('fully remote: the commute is left out of the answer', () => {
   const ctx = { ...ctx50, days: 0 }, x = { deposit: 0, loanAmount: 0, loanRate: 0, rent: 50, mgmt: 0, util: 0, commuteMin: 20, fare: 0, area: 0 };
   const cmp = calc.compareListings(calc.calcListing(x, ctx), calc.calcListing({ ...x, rent: 60, commuteMin: 50 }, ctx));
   assert.equal(cmp.minutes, null);
-  assert.deepEqual(calc.resultText(cmp, true, { A: 1, B: 0 }), { say: 'A가 월 10만원 유리해요', sub: [] });
+  assert.deepEqual(calc.resultText(cmp, true, { A: 1, B: 0 }), { say: 'A가 월 10만원 유리해요', sub: ['나가는 돈은 월 10만원 적어요.'] });
 });
 
 test('resultText: some days at home, so not every day', () => {
-  const say = day => calc.resultText({ winner: 'A', diff: 3.8, money: -10, minutes: 40 }, true, {}, null, day).sub[0];
-  assert.equal(say(), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 왕복 40분 아낄 수 있어요.');
-  assert.equal(say('출근하는 날'), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 출근하는 날 왕복 40분 아낄 수 있어요.');
+  assert.equal(sub({}, {}, null, true), '출근하는 날 출퇴근이 1시간 2분 덜 걸려요. 대신 나가는 돈은 월 3.7만원 많아요.');
+  assert.equal(sub({ cash: 10 }, {}, null, true), '나가는 돈은 월 10만원 적고, 출근하는 날 출퇴근도 1시간 2분 덜 걸려요.');
+  assert.equal(sub({ cash: 10, minutes: -40 }, {}, null, true), '나가는 돈은 월 10만원 적어요. 대신 출근하는 날 출퇴근이 40분 더 걸려요.');
 });
 
-test('soloText: one home only', () => {
-  assert.deepEqual(calc.soloText('B', 109.1, 72.3, 36.8), { say: 'B는 월 109.1만원 들어요', sub: ['실제 지출 72.3만원에 숨은 비용 36.8만원을 더한 값이에요.'] });
-  assert.deepEqual(calc.soloText('A', 60, 60, 0), { say: 'A는 월 60만원 들어요', sub: ['모두 실제로 나가는 돈이에요.'] });
+test('soloText: what leaves the account comes first, the rest is an estimate', () => {
+  const say = (interest, time) => calc.soloText('B', 72.3, 109.1, { interest, time });
+  assert.deepEqual(say(true, true), { say: 'B는 월 72.3만원 나가요', sub: ['보증금 이자와 출퇴근 시간까지 더하면 109.1만원이에요.'] });
+  assert.deepEqual(say(true, false).sub, ['보증금 이자까지 더하면 109.1만원이에요.']);
+  assert.deepEqual(say(false, true).sub, ['출퇴근 시간까지 더하면 109.1만원이에요.']);
+  assert.deepEqual(say(false, false).sub, []);
+});
+
+test('basisText: what an hour of commuting was counted as', () => {
+  assert.equal(calc.basisText(ctx50), '출퇴근 1시간을 9,375원으로 계산했어요.');
+  for (const none of [{ timeValue: 0 }, { days: 0 }, { hourly: 0 }]) assert.equal(calc.basisText({ ...ctx50, ...none }), '');      // 시간을 돈으로 안 셌으면 말하지 않음
 });
