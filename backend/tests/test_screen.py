@@ -822,6 +822,120 @@ def test_map_shows_pins_and_routes(page):
     assert money(page, "A") == ["", ""]
 
 
+# ---------- 집 지우기, 한 집만 보기 ----------
+
+def amounts(page, k):
+    return [page.input_value(f"#{key}{k}") for key in ("deposit", "rent", "mgmt", "util")]
+
+
+@pytest.mark.parametrize("where", ["#homeA .x", ".pin.A button"], ids=["card", "map"])
+def test_remove_one_home(page, where):
+    # 카드의 X 와 지도의 X 는 똑같이 그 집의 값을 모두 비움. 직접 넣은 값도 남지 않고, 남은 집의 값만 보여 줌
+    two_homes(page)
+    page.fill("#rentA", "85")
+    page.fill("#mgmtA", "8")
+    page.click('[data-p="loan"][data-k="A"]')
+    page.fill("#pct", "50")
+    commute(page, "A")
+    page.fill("#min", "45")
+    height = page.locator(".sum").bounding_box()["height"]
+    page.click(where)
+    assert amounts(page, "A") == ["", "", "", ""]
+    expect(page.locator("#nameA")).to_have_text("집 고르기")
+    assert [page.inner_text(f"#{row}A") for row in ("size", "deal", "way", "loan")] == ["", "없음", "넣기", "없음"]
+    expect(page.locator("#homeA .x")).to_be_hidden()
+    expect(page.locator("#panel")).to_be_hidden()           # 지운 집의 내용을 열어 두었으면 닫음
+    expect(page.locator(".pin.A")).to_have_count(0)
+    expect(page.locator("#say")).to_have_text("B는 월 109.1만원 들어요")
+    expect(page.locator("#sub")).to_have_text("실제 지출 72.3만원에 숨은 비용 36.8만원을 더한 값이에요.")
+    expect(page.locator("#note")).to_have_text("빈칸은 0원으로 계산했어요.")
+    expect(page.locator("#bars strong:visible")).to_have_text(["109.1만원"])
+    assert page.locator("#tbl thead th:visible").all_inner_texts() == ["만원/월", "B"]
+    assert page.locator("#cost tr", has_text="실제 지출").locator("td:visible").all_inner_texts() == ["72.3"]
+    assert abs(page.locator(".sum").bounding_box()["height"] - height) <= 1      # 결과 상자의 크기는 그대로
+    page.click("#bars button")                              # 빈 자리를 누르면 두 번째 집을 고름
+    page.fill("#panel .find", "하늘")
+    page.locator("#panel li button", has_text="하늘").first.click()
+    expect(page.locator("#say")).to_have_text("B가 월 16.6만원 유리해요")
+    expect(page.locator("#bars strong")).to_have_count(2)
+
+
+def test_remove_both_homes(page):
+    # 둘 다 지우면 처음 화면으로. 직장과 조건은 남음
+    two_homes(page)
+    page.click('[data-p="cond"]')
+    page.fill("#income", "400")
+    page.click("#homeB .x")
+    expect(page.locator("#panel")).to_be_visible()          # 다른 내용을 열어 두었으면 그대로
+    expect(page.locator("#say")).to_contain_text("A는 월")
+    page.click("#homeA .x")
+    expect(page.locator(".form")).to_be_visible()
+    assert [page.input_value(box) for box in ("#fW", "#fA", "#fB")] == ["우리회사", "", ""]
+    expect(page.locator("#condText")).to_contain_text("월급 400만원")
+    expect(page.locator("#sample")).to_have_text("예시 보기")
+    expect(page.locator(".pin")).to_have_count(1)
+    pick(page, "A", "하늘")
+    pick(page, "B", "바다")
+    expect(page.locator("#say")).to_contain_text("유리해요")
+
+
+def test_remove_home_typed_by_hand(page):
+    # 집을 안 고르고 금액만 넣은 것도 집으로 봄: 지울 수 있고, 남은 하나로 보여 줌
+    two_homes(page)
+    page.click("#homeB .x")
+    page.fill("#rentB", "50")
+    expect(page.locator("#homeB .x")).to_be_visible()
+    page.click("#homeA .x")
+    expect(page.locator(".sum")).to_be_visible()
+    expect(page.locator("#say")).to_have_text("B는 월 50만원 들어요")
+    page.click("#homeB .x")
+    expect(page.locator(".form")).to_be_visible()
+
+
+def test_one_home_from_start(page):
+    # 집을 하나만 골라도 결과를 볼 수 있고, '예시 보기'가 고른 집을 덮어쓰지 않음
+    expect(page.locator("#sample")).to_have_text("예시 보기")
+    pick(page, "A", "하늘")
+    expect(page.locator("#sample")).to_have_text("이 집만 보기")
+    page.click("#sample")
+    expect(page.locator("#nameA")).to_have_text("하늘아파트")
+    expect(page.locator("#say")).to_have_text("A는 월 104.7만원 들어요")
+    expect(page.locator("#note")).to_have_text("직장을 넣으면 통근도 더해 드려요.")
+    pick_work(page)
+    expect(page.locator("#say")).to_have_text("A는 월 125.7만원 들어요")
+
+
+def test_emptied_box_removes_choice(page):
+    # 처음 화면의 칸이 비면 그 순간 지도에서도 지움. 치다 만 글자는 원래 이름으로 돌아옴
+    two_homes(page)
+    page.click("#logo")
+    page.click("#fA")
+    page.fill("#fA", "바")
+    page.mouse.click(1000, 300)
+    expect(page.locator("#fA")).to_have_value("하늘아파트")
+    page.click("#fA")
+    page.fill("#fA", "")
+    expect(page.locator(".pin.A")).to_have_count(0)
+    page.click("#fW")
+    page.fill("#fW", "")
+    expect(page.locator(".pin.W")).to_have_count(0)
+    page.mouse.click(1000, 300)
+    assert [page.input_value(box) for box in ("#fW", "#fA", "#fB")] == ["", "", "바다 오피스텔"]
+    expect(page.locator("#sample")).to_have_text("이 집만 보기")
+
+
+def test_one_home_fits(page):
+    # 한 집만 볼 때와 금액이 없을 때도 한 화면에 들어옴
+    two_homes(page)
+    page.click("#homeA .x")
+    assert check_windows(page, 1200) == []
+    page.fill("#depositB", "")
+    page.fill("#rentB", "")
+    expect(page.locator("#say")).to_have_text("보증금과 월세를 넣어 주세요")
+    page.set_viewport_size({"width": 1200, "height": 680})
+    assert page.evaluate(BAD_SPOTS) == []
+
+
 def test_same_building_pins_do_not_overlap(page):
     # 같은 건물이면 B 이름표를 위로 쌓아 둘 다 지울 수 있게
     pick_work(page)
@@ -1309,6 +1423,8 @@ def test_notes_about_blanks(page):
         page.fill(f"#{box}", "0")
     expect(note).to_be_empty()
     expect(page.locator("#size")).to_have_text("A가 10.6평 넓어요")
+    color = "s => getComputedStyle(document.querySelector(s)).color"
+    assert page.evaluate(color, "#size") == page.evaluate(color, "#note")      # 빈칸 안내와 같은 색
 
 
 def test_how_it_is_counted(page):

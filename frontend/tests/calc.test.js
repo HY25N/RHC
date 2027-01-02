@@ -534,3 +534,8 @@ test('resultText: some days at home, so not every day', () => {
   assert.equal(say(), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 왕복 40분 아낄 수 있어요.');
   assert.equal(say('출근하는 날'), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 출근하는 날 왕복 40분 아낄 수 있어요.');
 });
+
+test('soloText: one home only', () => {
+  assert.deepEqual(calc.soloText('B', 109.1, 72.3, 36.8), { say: 'B는 월 109.1만원 들어요', sub: ['실제 지출 72.3만원에 숨은 비용 36.8만원을 더한 값이에요.'] });
+  assert.deepEqual(calc.soloText('A', 60, 60, 0), { say: 'A는 월 60만원 들어요', sub: ['모두 실제로 나가는 돈이에요.'] });
+});

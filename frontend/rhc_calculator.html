@@ -109,6 +109,8 @@
   .home > div:last-child { display: grid; grid-auto-rows: minmax(var(--row), 1fr); } .home .row { height: auto; min-height: var(--row); }
   .row { display: flex; align-items: center; gap: 10px; width: 100%; height: var(--row); padding: 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; }
   .row.first { border-top: 0; }
+  .top { display: flex; align-items: center; gap: 6px; min-width: 0; margin-right: -8px; } .top .first { flex: 1; min-width: 0; height: 100%; } .top .name + svg { margin-left: -4px; }
+  .x { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--mute); font-size: 14px; } .x:hover { background: var(--bg); color: var(--ink); }
   .row .v { margin-left: auto; }
   .row svg, .sel svg { flex: none; stroke: var(--mute); }
   .row:hover .v, .row:hover .name { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--edge); }
@@ -122,15 +124,16 @@
   .say .sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 16px; } .say .sub span { white-space: nowrap; }
   .warn { color: var(--warn); white-space: nowrap; }
   .bars { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(6px, 1.3vh, 14px); }
-  .who { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .who { display: flex; align-items: center; gap: 8px; min-height: 26px; margin-bottom: 4px; }
   .who strong { margin-left: auto; font-size: 20px; line-height: 1.3; white-space: nowrap; }
   .bar { display: flex; height: var(--bar); border-radius: 6px; overflow: hidden; }
   .bar i { min-width: 0; transition: width .25s; }
   .bar .cash { background: var(--c); }
   .bar .hid { border: 1.5px solid var(--c); border-left: 0; background: repeating-linear-gradient(135deg, var(--c) 0 1px, var(--ct) 1px 6px); }
   .bar .save { flex: 1; display: flex; align-items: center; justify-content: center; border: 1.5px dashed var(--ok); border-left: 0; border-radius: 0 6px 6px 0; color: var(--ok); font-size: 14px; font-style: normal; font-weight: 700; white-space: nowrap; }
+  .bar.add { width: 100%; align-items: center; justify-content: center; border: 1.5px dashed var(--edge); background: none; color: var(--link); font-size: 14px; font-weight: 500; }
   .barA { --c: var(--a); --ct: var(--at); } .barB { --c: var(--b); --ct: var(--bt); }
-  .key { display: flex; gap: 18px; font-size: 14px; line-height: 1.4; white-space: nowrap; } .key span { display: flex; align-items: center; gap: 6px; } .key .end { margin-left: auto; }
+  .key { display: flex; gap: 18px; font-size: 14px; line-height: 1.4; white-space: nowrap; } .key span { display: flex; align-items: center; gap: 6px; } .key .end { margin-left: auto; color: var(--warn); }      /* 면적이 다른 것도 빈칸 안내처럼 눈에 띄게 */
   .key i { width: 16px; height: 12px; border-radius: 3px; border: 1px solid var(--mute); background: var(--mute); } .key i.h { background: repeating-linear-gradient(135deg, var(--mute) 0 1px, var(--well) 1px 5px); }
   @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
 
@@ -140,6 +143,7 @@
   .cost th, .cost td { padding: 0; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; white-space: nowrap; }
   .cost th:first-child { text-align: left; color: var(--mute); padding-left: 14px; }
   .cost thead th { height: 32px; border-bottom-color: var(--ink); font-weight: 700; } .cost thead th:first-child { padding-left: 0; font-weight: 400; }
+  [data-solo="B"] :is(td, thead th):nth-child(2), [data-solo="A"] :is(td, thead th):nth-child(3) { display: none; }      /* 한 집만 볼 때 */
   .cost .g th, .cost .g td { font-weight: 700; } .cost .g th:first-child { color: var(--ink); padding-left: 0; }
   .cost tbody tr:last-child > * { border-bottom: 0; } .cost tbody tr:last-child th { padding-left: 0; }
   .cost tbody tr:nth-last-child(2) > * { border-bottom-color: var(--ink); }   /* 평당 비용은 위의 합에 들어가지 않으므로 선으로 나눔 */
@@ -199,7 +203,7 @@
     .veil { display: block; position: fixed; inset: 0; z-index: 40; border: 0; background: rgba(10, 18, 24, .45); }
     .panel { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-width: 640px; margin: 0 auto; max-height: 82vh; max-height: 82dvh; border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding: 0 20px 20px; }
     .mini { display: block; margin: 0 -20px; padding: 12px 20px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 17px; }
-    .ph .link, .more .link { min-height: 44px; } .hour { white-space: normal; } .item { min-height: 46px; } .deals td { height: 44px; }
+    .ph .link, .more .link { min-height: 44px; } .top { margin-right: -14px; } .x { width: 44px; height: 44px; } .hour { white-space: normal; } .item { min-height: 46px; } .deals td { height: 44px; }
     .dealgrid { display: flex; flex-direction: column; gap: 10px; } .stack { gap: 8px; }
   }
 </style>
@@ -335,7 +339,13 @@ function dropDeals(h) {
   Object.assign(h, { deals: [], dealState: '', lots: [], town: false, type: null, kind: null, area: null, deal: null, sort: 'recent' });
   setLoan(h);
 }
-function clearHome(k) { dropDeals(S[k]); Object.assign(S[k], { b: null, place: '', paths: null }); syncCommute(k); }
+const isBlank = k => !S[k].b && ['deposit', 'rent', 'mgmt', 'util'].every(key => S[k][key] === '');      // 집도 금액도 없는 칸인지
+// 집 k 의 값을 모두 비움 (직접 넣은 값도). 다른 집으로 바꿀 때는 setHome 이 직접 넣은 값을 남김. 둘 다 비면 처음 화면으로
+function clearHome(k) {
+  Object.assign(S[k], blankHome(), { order: 0 });
+  if (S.panel && S.panel.k === k) { S.panel = null; drawPanel(); }
+  if (S.view === 'result' && isBlank('A') && isBlank('B')) goStart();
+}
 
 async function loadDeals(k) {
   const h = S[k], b = h.b, { region_code, house_type, dong, jibun, building_name } = b;
@@ -661,11 +671,13 @@ const boxes = { A: {}, B: {} };
 ['A', 'B'].forEach(k => {
   const make = (key, label) => { const x = numBox(key + k, label, S[k][key], v => { S[k][key] = v; if (key === 'deposit') setLoan(S[k]); }, { placeholder: '만원' }); boxes[k][key] = x.input; return x.node; };
   $('home' + k).append(
-    el('button', { class: 'row first', type: 'button', 'data-p': 'find', 'data-k': k }, el('span', { class: 'badge ' + k }, k), el('span', { class: 'name cut', id: 'name' + k }), el('span', { class: 'v mute', id: 'size' + k, style: 'white-space:nowrap;font-size:14px' })),
+    el('div', { class: 'top' }, el('button', { class: 'row first', type: 'button', 'data-p': 'find', 'data-k': k }, el('span', { class: 'badge ' + k }, k), el('span', { class: 'name cut', id: 'name' + k }), el('span', { class: 'v mute', id: 'size' + k, style: 'white-space:nowrap;font-size:14px' })),
+      el('button', { class: 'x', id: 'x' + k, type: 'button', 'aria-label': k + ' 집 지우기', on: { click: () => { clearHome(k); paint(); if (S.view === 'result') document.querySelector(`#home${k} .first`).focus({ preventScroll: true }); } } }, '✕')),
     el('div', { class: 'n4' }, make('deposit', '보증금'), make('rent', '월세'), make('mgmt', '관리비'), make('util', '공과금')),
     el('div', {}, [['deal', '거래'], ['way', '통근'], ['loan', '대출']].map(([p, t]) => el('button', { class: 'row', type: 'button', 'data-p': p, 'data-k': k }, el('span', { class: 'mute' }, t), el('span', { class: 'v cut', id: p + k })))));
 });
-document.querySelectorAll('.row').forEach(r => { r.append(icon(RIGHT)); r.addEventListener('click', () => togglePanel(r.dataset.p, r.dataset.k, r)); });
+document.querySelectorAll('.row').forEach(r => { (r.querySelector('.name') || r.lastElementChild).after(icon(RIGHT));      // 집 이름의 화살표는 이름 바로 옆에 (오른쪽 끝은 X)
+  r.addEventListener('click', () => togglePanel(r.dataset.p, r.dataset.k, r)); });
 
 /* ── 8 연 내용 (표 자리, 거래는 지도 자리까지) ── */
 let opener = null, finding = null;                      // 눌렀던 줄, 지금 열린 찾기
@@ -783,27 +795,32 @@ function paint() {
     $('loan' + k).textContent = num(h.amt) ? `${fmt(Math.min(100, num(h.pct)))}%, 연 ${h.rate}%` : '없음';
     for (const key in boxes[k]) { const i = boxes[k][key]; i.show(h[key]); i.classList.toggle('blank', h[key] === ''); }
   });
+  ['A', 'B'].forEach(k => { $('x' + k).hidden = isBlank(k); });
+  const solo = ok.A && isBlank('B') ? 'A' : ok.B && isBlank('A') ? 'B' : null;      // 한 집만 보는 중이면 그 집
   document.querySelectorAll('.row').forEach(x => x.setAttribute('aria-expanded', String(!!S.panel && S.panel.p === x.dataset.p && S.panel.k === x.dataset.k)));
-  const waiting = both && ['A', 'B'].some(k => seeking(S[k]) && (noMin(S[k]) || noFare(S[k])));
+  const waiting = (both || solo) && (solo ? [solo] : ['A', 'B']).some(k => seeking(S[k]) && (noMin(S[k]) || noFare(S[k])));
   const flip = transferFlip({ A: { x: raw.A, ways: waysOf(S.A) }, B: { x: raw.B, ways: waysOf(S.B) } }, ctx, cmp.winner);
-  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : resultText(cmp, both, { A: transfersOf(S.A), B: transfersOf(S.B) }, flip, ctx.days < c.days ? '출근하는 날' : '하루');
-  $('say').textContent = say; $('sub').replaceChildren(...(sub.length ? sub : ['\u00a0']).map(x => el('span', {}, x))); if ($('mini')) $('mini').textContent = say;
-  const blanks = k => ({ ...S[k], noFare: noFare(S[k]) });
-  $('note').textContent = !both || waiting ? '' : r.A.noCommute && r.B.noCommute ? (S.work ? '통근 시간이 빠져 있어요.' : '직장을 넣으면 통근도 비교해요.')
-    : S.work && S.work.approx ? '직장 위치가 대략적이에요.' : blankNote(blanks('A'), blanks('B'));
-  $('size').textContent = both && cmp.areaGap ? (r.A.area > r.B.area ? 'A' : 'B') + `가 ${fmt(Math.abs(r.A.pyeong - r.B.pyeong))}평 넓어요` : '';
-  const max = Math.max(ok.A ? r.A.total : 0, ok.B ? r.B.total : 0) || 1;
-  $('bars').replaceChildren(...['A', 'B'].map(k => {
-    const x = r[k], w = v => `width:${(ok[k] ? v / max * 100 : 0).toFixed(2)}%`, gap = 1 - x.total / max;
-    return el('div', { class: 'bar' + k }, el('div', { class: 'who' }, el('span', { class: 'badge ' + k }, k), el('span', { class: 'cut', style: 'font-size:16px;font-weight:500' }, S[k].b ? buildingLabel(S[k].b) : k + ' 집'), el('strong', {}, ok[k] ? fmt(x.total) + '만원' : '')),
-      el('div', { class: 'bar' }, el('i', { class: 'cash', style: w(x.cash) }), el('i', { class: 'hid', style: w(x.hidden) }), both && cmp.winner === k ? el('i', { class: 'save' }, gap > .13 ? `−${fmt(cmp.diff)}만원` : '') : ''));
-  }));
   // 여섯 항목을 이어서 반올림 → 항목의 합 = 소계, 소계의 합 = 막대의 합계
   const cell = k => {
     if (!ok[k]) return Array(9).fill('-');
     const x = r[k], h = S[k], v = splitRounded([num(h.rent), num(h.mgmt) + num(h.util), x.loanInterest, x.fare, x.depositLoss, x.timeCost]), sum = (a, b) => one(v.slice(a, b).reduce((p, q) => p + q, 0));
     return [sum(0, 4), one(v[0]), h.mgmt === '' && h.util === '' ? '-' : one(v[1]), one(v[2]), one(v[3]), sum(4, 6), one(v[4]), one(v[5]), x.area ? one(x.perPyeong) : '-'];
   };
+  const { say, sub } = waiting ? { say: '통근 경로를 찾고 있어요', sub: [] } : solo ? soloText(solo, r[solo].total, num(cell(solo)[0]), num(cell(solo)[5])) : resultText(cmp, both, { A: transfersOf(S.A), B: transfersOf(S.B) }, flip, ctx.days < c.days ? '출근하는 날' : '하루');
+  $('say').textContent = say; $('sub').replaceChildren(...(sub.length ? sub : ['\u00a0']).map(x => el('span', {}, x))); if ($('mini')) $('mini').textContent = say;
+  const blanks = k => ({ ...S[k], noFare: noFare(S[k]) });
+  $('note').textContent = solo && !waiting ? (r[solo].noCommute ? (S.work ? '통근 시간이 빠져 있어요.' : '직장을 넣으면 통근도 더해 드려요.') : S.work && S.work.approx ? '직장 위치가 대략적이에요.' : blankNote(blanks(solo), blanks(solo)))
+    : !both || waiting ? '' : r.A.noCommute && r.B.noCommute ? (S.work ? '통근 시간이 빠져 있어요.' : '직장을 넣으면 통근도 비교해요.')
+    : S.work && S.work.approx ? '직장 위치가 대략적이에요.' : blankNote(blanks('A'), blanks('B'));
+  $('size').textContent = both && cmp.areaGap ? (r.A.area > r.B.area ? 'A' : 'B') + `가 ${fmt(Math.abs(r.A.pyeong - r.B.pyeong))}평 넓어요` : '';
+  const max = Math.max(ok.A ? r.A.total : 0, ok.B ? r.B.total : 0) || 1;
+  $('bars').replaceChildren(...['A', 'B'].map(k => {
+    if (solo && k !== solo) return el('div', { class: 'bar' + k }, el('div', { class: 'who' }, el('span', { class: 'badge ' + k }, k), el('span', { class: 'mute', style: 'font-size:16px' }, k + ' 집'), el('strong', { hidden: true })), el('button', { class: 'bar add', type: 'button', on: { click: () => togglePanel('find', k, document.querySelector(`#home${k} .first`)) } }, '집을 하나 더 골라 비교하기'));
+    const x = r[k], w = v => `width:${(ok[k] ? v / max * 100 : 0).toFixed(2)}%`, gap = 1 - x.total / max;
+    return el('div', { class: 'bar' + k }, el('div', { class: 'who' }, el('span', { class: 'badge ' + k }, k), el('span', { class: 'cut', style: 'font-size:16px;font-weight:500' }, S[k].b ? buildingLabel(S[k].b) : k + ' 집'), el('strong', {}, ok[k] ? fmt(x.total) + '만원' : '')),
+      el('div', { class: 'bar' }, el('i', { class: 'cash', style: w(x.cash) }), el('i', { class: 'hid', style: w(x.hidden) }), both && cmp.winner === k ? el('i', { class: 'save' }, gap > .13 ? `−${fmt(cmp.diff)}만원` : '') : ''));
+  }));
+  $('tbl').dataset.solo = solo || '';
   const cA = cell('A'), cB = cell('B');
   $('cost').replaceChildren(...['실제 지출', '월세', '관리비, 공과금', '대출 이자', '교통비', '숨은 비용', '보증금 이자', '통근 시간', '평당 비용'].map((t, i) => el('tr', { class: i % 5 ? null : 'g' }, el('th', { scope: 'row' }, t), el('td', {}, cA[i]), el('td', {}, cB[i]))));
   document.querySelectorAll('.hour').forEach(x => x.replaceChildren(...hourNote()));
@@ -813,7 +830,8 @@ function paint() {
   if (on && $('pct')) { $('pct').show(on.pct); $('amt').show(on.amt); }      // 연 '대출'도 카드의 보증금을 따라감
   if (on && $('loanText')) { const x = r[S.panel.k]; $('loanText').replaceChildren(...[['대출 이자', x.loanInterest], ['보증금 이자', x.depositLoss]].map(([t, v]) => el('p', {}, el('span', { class: 'mute' }, t), el('span', {}, `월 ${fmt(v)}만원`)))); }
   $('mapHint').hidden = S.view !== 'start' || !map;
-  $('sample').textContent = S.A.b && S.B.b ? '결과 보기' : '예시 보기';
+  const picked = ['A', 'B'].filter(k => !isBlank(k)).length;
+  $('sample').textContent = ['예시 보기', '이 집만 보기', '결과 보기'][picked];
   syncMap();
 }
 
@@ -963,6 +981,7 @@ document.querySelectorAll('.field').forEach(f => {
   };
   input.addEventListener('focus', () => { input.select(); open(); });
   input.addEventListener('input', open, true);
+  input.addEventListener('input', () => { if (input.value === '' && (k === 'W' ? S.work : !isBlank(k))) { if (k === 'W') setWork(null); else clearHome(k); paint(); } });      // 칸이 비면 지도에서도 바로 지움
 });
 const how = on => { $('how').hidden = !on; $('howBtn').setAttribute('aria-expanded', String(on)); };
 document.addEventListener('mousedown', e => { if (list && !e.target.closest('.field')) closeList(); if (!e.target.closest('#how, #howBtn')) how(false); });
@@ -970,12 +989,13 @@ document.addEventListener('mousedown', e => { if (!$('menu').contains(e.target))
 $('howBtn').onclick = () => how($('how').hidden);
 $('condBtn').onclick = () => { const on = $('startCond').hidden; $('startCond').hidden = !on; $('condBtn').setAttribute('aria-expanded', String(on)); $('startCond').replaceChildren(...(on ? [condFields()] : [])); };
 $('sample').onclick = async () => {
-  if (S.A.b && S.B.b) { S.view = 'result'; paint(); scrollTo(0, 0); return; }      // 로고로 돌아왔을 때: 고른 것 그대로 결과로
+  if (!isBlank('A') || !isBlank('B')) { S.view = 'result'; paint(); scrollTo(0, 0); return; }      // 하나라도 골랐으면 예시로 덮어쓰지 않고 그대로 결과로
   setHome('A', { ...EXAMPLE.A }); setHome('B', { ...EXAMPLE.B }); syncFields(); paint(); scrollTo(0, 0);
   if (S.work) return;
   try { const found = await askWork(EXAMPLE.work); if (!S.work) { setWork(found[0]); syncFields(); paint(); } } catch (err) { console.error('[RHC] /geocode 요청 실패', err); }
 };
-$('logo').onclick = () => { S.panel = null; drawPanel(); $('startCond').hidden = false; $('condBtn').click(); S.view = 'start'; syncFields(); paint(); };
+function goStart() { S.panel = null; drawPanel(); $('startCond').hidden = false; $('condBtn').click(); S.view = 'start'; syncFields(); paint(); }
+$('logo').onclick = goStart;
 $('veil').onclick = closePanel;
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (list) e.preventDefault(); closeList(); how(false); closeMenu(); closePanel(); } });
 wide.addEventListener('change', () => { $('tbl').hidden = !!S.panel && wide.matches; });
