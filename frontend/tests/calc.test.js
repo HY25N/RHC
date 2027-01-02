@@ -497,3 +497,40 @@ test('my standard leaves out what costs nothing', () => {
   assert.deepEqual(calc.standardText({ ...ctx, savingRate: 0 }), ['편도 10분 멀어지면 월세가 6.9만원 싸야 본전']);
   assert.deepEqual(calc.standardText({ ...ctx, hourly: 0, savingRate: 0 }), []);
 });
+
+/* ── 재택근무: 시급은 월 근무일로, 통근은 월 출근일로 ── */
+test('commuteDays: blank means every working day, 0 means fully remote', () => {
+  assert.equal(calc.commuteDays(22, ''), 22);
+  assert.equal(calc.commuteDays(22, 13), 13);
+  assert.equal(calc.commuteDays(22, 0), 0);        // 0 은 빈칸이 아님: 한 번도 안 나감
+  assert.equal(calc.commuteDays(10, 17), 10);      // 일하는 날보다 많이 나갈 수는 없음
+  assert.equal(calc.commuteDays(22, 22), 22);
+});
+
+test('homeDays: days a week to days a month', () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map(calc.homeDays), [4, 9, 13, 17, 22]);
+});
+
+test('working from home: fewer trips, same hourly wage', () => {
+  // 월세 63만·28분·1,550원과 52만·59분·3,200원. 덜 나갈수록 먼 집이 나아지고, 한 달 5일이면 뒤집힘
+  const near1 = { deposit: 1000, loanAmount: 0, loanRate: 0, rent: 63, mgmt: 0, util: 0, commuteMin: 28, area: 0 }, far = { ...near1, rent: 52, commuteMin: 59 };
+  const hourly = calc.hourlyWage({ mode: 'income', income: 330, hours: 8, days: 22 });
+  const nearWins = go => {                          // 가까운 집이 몇 만원 덜 드는지 (반올림 전)
+    const ctx = { ...ctx50, hourly, days: calc.commuteDays(22, go) }, total = (x, won) => calc.calcListing({ ...x, fare: calc.monthlyFare(won, ctx.days) }, ctx).total;
+    return total(far, 3200) - total(near1, 1550);
+  };
+  near(nearWins(''), 17.61); near(nearWins(13), 5.89); near(nearWins(9), 0.72); near(nearWins(5), -4.56);
+});
+
+test('fully remote: the commute is left out of the answer', () => {
+  const ctx = { ...ctx50, days: 0 }, x = { deposit: 0, loanAmount: 0, loanRate: 0, rent: 50, mgmt: 0, util: 0, commuteMin: 20, fare: 0, area: 0 };
+  const cmp = calc.compareListings(calc.calcListing(x, ctx), calc.calcListing({ ...x, rent: 60, commuteMin: 50 }, ctx));
+  assert.equal(cmp.minutes, null);
+  assert.deepEqual(calc.resultText(cmp, true, { A: 1, B: 0 }), { say: 'A가 월 10만원 유리해요', sub: [] });
+});
+
+test('resultText: some days at home, so not every day', () => {
+  const say = day => calc.resultText({ winner: 'A', diff: 3.8, money: -10, minutes: 40 }, true, {}, null, day).sub[0];
+  assert.equal(say(), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 하루 왕복 40분 아낄 수 있어요.');
+  assert.equal(say('출근하는 날'), 'A는 돈이 월 10만원 더 들지만, 출퇴근 시간을 출근하는 날 왕복 40분 아낄 수 있어요.');
+});
